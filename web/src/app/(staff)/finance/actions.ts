@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireFinance } from "@/lib/session";
 import { getFinance } from "@/lib/server";
 import type { Entity } from "@/lib/types-finance";
+import { todayISO } from "@/lib/format";
 
 const refresh = () => revalidatePath("/finance", "layout");
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -137,7 +138,7 @@ export async function maintenanceAction(unitId: string, tenancyId: string, form:
   const { getStore } = await import("@/lib/session");
   await (await getStore()).insert("maintenance_requests", [{
     unit_id: unitId, tenancy_id: tenancyId || null, title: s(form, "title") || "Maintenance request", category: opt(form, "category"),
-    priority: s(form, "priority") || "normal", raised_on: s(form, "raised_on") || new Date().toISOString().slice(0, 10), status: "open", cost: 0, charge_to: "owner", vendor_id: opt(form, "vendor_id"), created_at: new Date().toISOString(),
+    priority: s(form, "priority") || "normal", raised_on: s(form, "raised_on") || todayISO(), status: "open", cost: 0, charge_to: "owner", vendor_id: opt(form, "vendor_id"), created_at: new Date().toISOString(),
   }]);
   refresh();
 }
@@ -206,7 +207,7 @@ export async function decideExpenseAction(id: string, approve: boolean) {
 
 export async function generateRecurringAction() {
   const me = await requireFinance();
-  const n = await (await getFinance()).generateRecurring(new Date().toISOString().slice(0, 10), me.email ?? me.name);
+  const n = await (await getFinance()).generateRecurring(todayISO(), me.email ?? me.name);
   refresh();
   return n;
 }
@@ -259,7 +260,7 @@ export async function addIncomeAction(_: ActionResult, form: FormData): Promise<
     const ref = s(form, "account");
     const { getStore } = await import("@/lib/session");
     await (await getStore()).insert("finance_entries", [{
-      kind: "income", company: e, category: s(form, "category") || "Other", amount: num(form, "amount"), entry_date: s(form, "entry_date") || new Date().toISOString().slice(0, 10),
+      kind: "income", company: e, category: s(form, "category") || "Other", amount: num(form, "amount"), entry_date: s(form, "entry_date") || todayISO(),
       reference: opt(form, "reference"), note: opt(form, "note"), account_id: ref.startsWith("account:") ? ref.slice(8) : null, created_at: new Date().toISOString(),
     }]);
     refresh();

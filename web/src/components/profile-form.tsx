@@ -300,6 +300,8 @@ export function ProfileForm({
                   <F label="To (year)" name={`edu.${i}.end`} type="number" value={e?.end_year} placeholder="2020" />
                   <F label="Year of passing" name={`edu.${i}.year`} type="number" value={e?.year_of_passing} />
                   <F label="% / CGPA" name={`edu.${i}.score`} value={e?.score} placeholder="86% / 8.4" />
+                  {/* One Roll No. for college students, on the graduation (current college) row. */}
+                  {category === "college" && r.key === "B.Tech / B.E" && <F label="Roll No." name="ci.roll_no" value={x.college_info?.roll_no} />}
                 </Grid>
               </div>
             );
@@ -310,7 +312,6 @@ export function ProfileForm({
       {category === "college" && (
         <Section id="college-info" title="College details">
           <Grid cols={3}>
-            <F label="University roll number" name="ci.roll_no" value={x.college_info?.roll_no} />
             <F label="Department" name="ci.department" value={x.college_info?.department} />
             <F label="HOD name" name="ci.hod" value={x.college_info?.hod} />
             <F label="TPO name" name="ci.tpo" value={x.college_info?.tpo} />

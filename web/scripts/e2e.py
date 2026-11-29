@@ -1232,6 +1232,17 @@ check("daily lead report generated automatically, once a day", first.get("report
 check("saved report listed", str(TODAY) in get("/leads?tab=report", ADMIN)[2])
 check("admissions tab offers conversion", "/students/new?lead=" in get("/leads?tab=admissions", ADMIN)[2])
 
+# 32. Single "Roll No." column in the education grid, for college students only
+CID = org_ids["college"]
+_, _, html = get(f"/students/{CID}/edit", ADMIN)
+f = find_form(html, must=["full_name", "ci.roll_no"])
+check("college student: Roll No. in the education grid", "Roll No." in text(html) and "University roll number" not in html and html.find('name="ci.roll_no"') > html.find('id="education"'))
+s, loc, body = submit(f"/students/{CID}/edit", ADMIN, f, {"ci.roll_no": "4MV22EC042"})
+_, _, prof = get(f"/students/{CID}", ADMIN)
+check("Roll No. saved and shown in the profile's education grid", "4MV22EC042" in prof and "Roll No." in text(prof))
+_, _, html = get(f"/students/{new_id}/edit", ADMIN)
+check("normal student: no Roll No. field", 'name="ci.roll_no"' not in html)
+
 passed = sum(1 for r in results if r[1])
 print(f"\n{passed}/{len(results)} checks passed")
 sys.exit(0 if passed == len(results) else 1)

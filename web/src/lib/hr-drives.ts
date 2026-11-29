@@ -1,6 +1,7 @@
 import "server-only";
 import type { Store } from "./store/types";
 import type { Drive, DriveResponse, HrCall, HrContact, HrRequirement, StudentApplication } from "./types";
+import { todayISO } from "./format";
 import type {
   HrActivity, HrContribution, HrDriveTask, HrFeedback, HrSubmission, PipelineCounts, StaffDayStats,
 } from "./types-hr";
@@ -88,7 +89,7 @@ export function company360(
   const target = key(company);
   const drives = ctx.drives.filter((d) => key(d.company) === target);
   const ids = new Set(drives.map((d) => d.id));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   return {
     drives,
     completed: drives.filter((d) => (dateOf(d.drive_date) ?? "") < today).length,

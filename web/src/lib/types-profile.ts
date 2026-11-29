@@ -23,7 +23,7 @@ export interface StudentExtra {
   career_gap?: { from?: string; to?: string; reason?: string };
   /** Every career gap. Replaces the single `career_gap` entry. */
   career_gaps?: CareerGapRow[];
-  /** College students: university roll number and key contacts. */
+  /** College students: Roll No. (shown in the education grid) and key contacts. */
   college_info?: { roll_no?: string; department?: string; hod?: string; tpo?: string; faculty?: string };
   /** Corporate students: employee, HR and reporting manager; billing is office-only. */
   corporate?: { employee_id?: string; department?: string; hr_name?: string; hr_contact?: string; manager_name?: string; manager_contact?: string; billing?: string };

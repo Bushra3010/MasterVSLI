@@ -6,6 +6,7 @@ import { createProfileRepo, parseProfileForm } from "@/lib/profile";
 import { getRepo } from "@/lib/server";
 import { getStore, requireStaff } from "@/lib/session";
 import type { ApplicationStatus, MasterCategory, Student } from "@/lib/types";
+import { todayISO } from "@/lib/format";
 
 export type ProfileResult = { ok: boolean; message: string } | null;
 const CATEGORIES: MasterCategory[] = ["board", "university", "stream", "contact_position", "validity_months", "designation"];
@@ -60,7 +61,7 @@ export async function saveApplicationAction(studentId: string, form: FormData) {
     student_id: studentId,
     company: g("company"),
     role: g("role") || null,
-    applied_on: g("applied_on") || new Date().toISOString().slice(0, 10),
+    applied_on: g("applied_on") || todayISO(),
     rounds: Number(g("rounds") || 0),
     status: (g("status") || "applied") as ApplicationStatus,
     package: g("package") || null,

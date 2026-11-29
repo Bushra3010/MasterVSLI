@@ -59,7 +59,7 @@ export function profileCompletion(s: Student, education: Education[], resumes: S
     ...(s.category === "college"
       ? [
           { section: "College", label: "College", ok: has(s.college_id), href: `${P}#college-info` },
-          { section: "College", label: "University roll number", ok: has(x.college_info?.roll_no), href: `${P}#college-info` },
+          { section: "College", label: "Roll No.", ok: has(x.college_info?.roll_no), href: `${P}#education` },
         ]
       : []),
     ...(s.category === "corporate"

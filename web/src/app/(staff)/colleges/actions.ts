@@ -8,6 +8,7 @@ import { getRepo } from "@/lib/server";
 import { getStore, isAdmin, requireStaff } from "@/lib/session";
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile, safeFileName } from "@/lib/storage";
 import { COLLEGE_STAGES, istToUtc, type College, type CollegeDocument, type CollegeStage, type TpoContact } from "@/lib/types";
+import { todayISO } from "@/lib/format";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const go = (qs: string, msg: string, ok = true): never => redirect(`/colleges?${qs}${qs ? "&" : ""}${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`);
@@ -84,7 +85,7 @@ export async function setContactStatusAction(id: string, status: TpoContact["cal
   const db = await getStore();
   const [t] = await db.select<TpoContact>("tpo_contacts", { eq: { id } });
   if (!t) go("tab=contacts", "Contact not found.", false);
-  await db.update<TpoContact>("tpo_contacts", { id }, { call_status: status, last_interaction: new Date().toISOString().slice(0, 10) });
+  await db.update<TpoContact>("tpo_contacts", { id }, { call_status: status, last_interaction: todayISO() });
   await (await repo()).log(t.college_id, "call", `${t.name}: ${status === "connected" ? "connected" : "not connected"}${str(form, "note") ? ` — ${str(form, "note")}` : ""}`, name);
   refresh();
   go(back(form, "tab=contacts"), "Call status saved.");

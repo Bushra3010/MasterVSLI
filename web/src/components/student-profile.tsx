@@ -302,7 +302,7 @@ export function StudentProfileView({
             <table className="w-full min-w-[34rem] text-[12px] [&_td]:px-1.5 [&_th]:px-1.5">
               <thead>
                 <tr className="bg-[#eef3fb] text-left text-[#1d3c8f]">
-                  {["Level", "Board / University", "Stream / Course", "College / School", "Duration", "Year of Passing", "% / CGPA"].map((h) => <th key={h} className="px-2 py-1.5 font-semibold">{h}</th>)}
+                  {["Level", "Board / University", "Stream / Course", "College / School", "Duration", "Year of Passing", "% / CGPA", ...(s.category === "college" ? ["Roll No."] : [])].map((h) => <th key={h} className="px-2 py-1.5 font-semibold">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -317,6 +317,7 @@ export function StudentProfileView({
                       <td className="px-2 py-1.5 whitespace-nowrap">{e && (e.start_year || e.end_year) ? `${e.start_year ?? "?"} – ${e.end_year ?? "?"}` : "—"}</td>
                       <td className="px-2 py-1.5">{e?.year_of_passing ?? "—"}</td>
                       <td className="px-2 py-1.5">{e?.score ?? "—"}</td>
+                      {s.category === "college" && <td className="px-2 py-1.5">{r.key === "B.Tech / B.E" ? s.extra?.college_info?.roll_no || "—" : ""}</td>}
                     </tr>
                   );
                 })}

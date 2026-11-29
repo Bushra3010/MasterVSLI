@@ -8,6 +8,7 @@ import { syncDriveToSheet } from "@/lib/integrations/google-sheets";
 import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { requireStudent } from "@/lib/session";
 import type { DriveResponseValue } from "@/lib/types";
+import { todayISO } from "@/lib/format";
 
 export async function respondAction(driveId: string, response: DriveResponseValue, form?: FormData) {
   const s = await requireStudent();
@@ -121,7 +122,7 @@ async function submitEarn(kind: AmbassadorKind, section: string, details: string
   const { KIND_SETTING } = await import("@/lib/types-rewards");
   const rewards = createRewardsRepo(getServiceStore());
   const [setting, program] = await Promise.all([rewards.setting(KIND_SETTING[kind]), rewards.program()]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   if (!setting.active || setting.paused) earnBack(section, `${setting.label} is ${setting.paused ? "paused" : "not open"} right now.`, false);
   if ((program.valid_from && today < program.valid_from) || (program.valid_to && today > program.valid_to)) earnBack(section, "The Earn & Rewards program is not running right now.", false);
   if (proof && !/^https?:\/\//.test(proof)) earnBack(section, "Links must start with http:// or https://", false);
@@ -178,7 +179,7 @@ export async function applyMentorshipAction(form: FormData) {
 export async function reportIncidentAction(form: FormData) {
   const about = f(form, "about"), date = f(form, "date"), text = f(form, "description");
   if (about.length < 2) earnBack("incident", "Enter who the incident is about.", false);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > new Date().toISOString().slice(0, 10)) earnBack("incident", "Pick the date of the incident (not in the future).", false);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > todayISO()) earnBack("incident", "Pick the date of the incident (not in the future).", false);
   if (text.length < 15) earnBack("incident", "Describe what happened (at least 15 characters).", false);
   await submitEarn("incident", "incident", `Incident about ${about} on ${date}`, { about, number: f(form, "number") || null, date, description: text.slice(0, 500), confidential: form.get("confidential") === "on" });
   earnBack("incident", "Report submitted confidentially to the office.");

@@ -3,6 +3,7 @@ import { normPhone } from "./leads";
 import type { Store } from "./store/types";
 import type { Drive, HrCall, HrContact, HrHistory, StudentApplication } from "./types";
 import { HR_STAGES, type HrActivity, type HrFeedback, type HrRequirement, type HrStage, type HrSubmission, type RelationshipStatus, type StaffRelationship } from "./types-hr";
+import { todayISO } from "./format";
 
 const normEmail = (e?: string | null) => (e ?? "").trim().toLowerCase();
 /** LinkedIn URLs vary by protocol, host and trailing slash; compare the profile slug only. */
@@ -154,7 +155,7 @@ export function createHrRepo(db: Store) {
       const [hr] = await db.select<HrContact>("hr_contacts", { eq: { id } });
       if (!hr) throw new Error("HR not found");
       await db.insert<HrCall>("hr_calls", [{
-        hr_id: id, call_date: new Date().toISOString().slice(0, 10), mode: input.mode || "call",
+        hr_id: id, call_date: todayISO(), mode: input.mode || "call",
         activity: input.activity || "Follow-up", outcome: input.outcome || "Connected",
         remarks: input.remarks.trim().slice(0, 2000), by_name: by, created_at: new Date().toISOString(),
       }]);
@@ -162,7 +163,7 @@ export function createHrRepo(db: Store) {
       await db.update<HrContact>("hr_contacts", { id }, {
         next_follow_up: input.nextAt ?? null,
         follow_up_note: input.nextNote?.trim().slice(0, 300) || null,
-        last_verified: new Date().toISOString().slice(0, 10),
+        last_verified: todayISO(),
       });
     },
 
@@ -192,7 +193,7 @@ export function createHrRepo(db: Store) {
         designation: input.designation || hr.designation || null,
         email: input.email || hr.email || null,
         joined_on: input.from,
-        last_verified: new Date().toISOString().slice(0, 10),
+        last_verified: todayISO(),
       });
       await repo.log(id, "company_change", `Moved from ${hr.current_company ?? "—"} to ${input.company.trim()}`, by);
     },
