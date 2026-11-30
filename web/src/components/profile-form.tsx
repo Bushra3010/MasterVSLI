@@ -1,104 +1,49 @@
 "use client";
 
 import { useActionState, useMemo, useState, type ReactNode } from "react";
-import { CheckField, FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { FormGrid, FormSection, ReadField, SelectField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
 import { useRecordTabs } from "@/components/record-tabs";
 import { MasterSelect } from "@/components/master-select";
 import { addMonths } from "@/lib/format";
-import type { Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
-import { careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, formatExperience, INDIAN_STATES, monthsBetween, totalExperienceMonths, type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow } from "@/lib/types-profile";
+import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
+import {
+  careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, INDIAN_STATES, SECONDARY_LEVELS,
+  type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow,
+} from "@/lib/types-profile";
 
 type Result = { ok: boolean; message: string } | null;
 
-// The profile form is where the ERP-wide form layout comes from; the pieces live in form-sections.
+// The student form follows the reference ERP 360 student module field for field: same sections, columns and order.
 const Section = FormSection;
 const Grid = FormGrid;
 const F = ({ value, ...p }: { label: string; name: string; value?: string | number | null; type?: string; placeholder?: string; wide?: boolean; required?: boolean }) => (
   <TextField id={p.name} value={value} {...p} />
 );
-const S = ({ onChange, options, ...p }: { label: string; name: string; value?: string | null; options: (string | [string, string])[]; onChange?: (v: string) => void }) => (
-  <SelectField id={p.name} blank options={options} onValue={onChange} {...p} />
+const S = ({ onChange, options, blank = "Select", ...p }: { label: string; name: string; value?: string | null; options: (string | [string, string])[]; onChange?: (v: string) => void; blank?: string | false }) => (
+  <SelectField id={p.name} blank={blank} options={options} onValue={onChange} {...p} />
 );
-const C = ({ onChange, ...p }: { label: string; name: string; checked?: boolean; onChange?: (v: boolean) => void }) => (
-  <CheckField inline onValue={onChange} {...p} />
-);
+/** Keeps a saved value the visible form no longer shows, so saving never clears it. */
+const Keep = ({ name, value }: { name: string; value?: string | number | null }) => (value === null || value === undefined || value === "" ? null : <input type="hidden" name={name} value={String(value)} />);
+/** A value saved before that is not in today's list stays selectable. */
+const withCurrent = (list: readonly string[], v?: string | null) => (v && !list.includes(v) ? [...list, v] : [...list]);
 
+const OCCUPATIONS = ["Employed", "Business", "Farmer", "Homemaker", "Retired", "Other"];
+const BRANCHES = ["ECE", "EEE", "CSE", "Mechanical", "Civil"];
+const DESIGNATIONS = ["Professor", "HOD", "Assistant Professor", "Associate Professor", "Project Guide", "Lecturer"];
+const BTN = "rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]";
+const MINUS = "rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50";
 
-const HEAD = "";
-const CELL = "input";
-
-/** §1 Employment history. Duration is shown, never typed. */
-function EmploymentGrid({ rows, onChange }: { rows: EmploymentRow[]; onChange: (r: EmploymentRow[]) => void }) {
-  const set = (i: number, k: keyof EmploymentRow, v: string) =>
-    onChange(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
-  return (
-    <div className="mb-4 overflow-x-auto">
-      <table className="grid-edit min-w-[46rem]">
-        <thead>
-          <tr>{["Company", "Designation", "Start", "End", "CTC", "Location", "Experience", ""].map((h) => <th key={h} className={HEAD}>{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-t border-line">
-              <td className="p-1"><input name={`emp.${i}.company`} value={r.company ?? ""} onChange={(e) => set(i, "company", e.target.value)} placeholder="Company" aria-label={`Company ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`emp.${i}.designation`} value={r.designation ?? ""} onChange={(e) => set(i, "designation", e.target.value)} placeholder="Designation" aria-label={`Designation ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`emp.${i}.from`} type="month" value={r.from ?? ""} onChange={(e) => set(i, "from", e.target.value)} aria-label={`Start ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`emp.${i}.to`} type="month" value={r.to ?? ""} onChange={(e) => set(i, "to", e.target.value)} aria-label={`End ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`emp.${i}.ctc`} value={r.ctc ?? ""} onChange={(e) => set(i, "ctc", e.target.value)} placeholder="12 LPA" aria-label={`CTC ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`emp.${i}.location`} value={r.location ?? ""} onChange={(e) => set(i, "location", e.target.value)} placeholder="City" aria-label={`Location ${i + 1}`} className={CELL} /></td>
-              <td className="px-2 py-1 text-[12px] tabular-nums text-muted">{r.from ? formatExperience(monthsBetween(r.from, r.to)) : "—"}</td>
-              <td className="px-1 py-1">
-                <button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove row ${i + 1}`} className="text-xs text-red-700 hover:underline">− Remove</button>
-              </td>
-            </tr>
-          ))}
-          {!rows.length && <tr className="border-t border-line"><td colSpan={8} className="px-2 py-3 text-[13px] text-muted">No employment recorded. Add a row for each company.</td></tr>}
-        </tbody>
-      </table>
-      {rows.length < 8 && (
-        <button type="button" onClick={() => onChange([...rows, {}])} className="mt-2 text-xs font-medium text-navy underline">+ Add row</button>
-      )}
-    </div>
-  );
-}
-
-/** §1 Career gaps. */
-function GapGrid({ rows, onChange }: { rows: CareerGapRow[]; onChange: (r: CareerGapRow[]) => void }) {
-  const set = (i: number, k: keyof CareerGapRow, v: string) =>
-    onChange(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
-  return (
-    <div className="overflow-x-auto">
-      <table className="grid-edit min-w-[32rem]">
-        <thead><tr>{["From", "To", "Reason", "Duration", ""].map((h) => <th key={h} className={HEAD}>{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-t border-line">
-              <td className="p-1 w-36"><input name={`gap.${i}.from`} type="month" value={r.from ?? ""} onChange={(e) => set(i, "from", e.target.value)} aria-label={`Gap from ${i + 1}`} className={CELL} /></td>
-              <td className="p-1 w-36"><input name={`gap.${i}.to`} type="month" value={r.to ?? ""} onChange={(e) => set(i, "to", e.target.value)} aria-label={`Gap to ${i + 1}`} className={CELL} /></td>
-              <td className="p-1"><input name={`gap.${i}.reason`} value={r.reason ?? ""} onChange={(e) => set(i, "reason", e.target.value)} placeholder="Reason" aria-label={`Gap reason ${i + 1}`} className={CELL} /></td>
-              <td className="px-2 py-1 text-[12px] tabular-nums text-muted">{r.from ? formatExperience(monthsBetween(r.from, r.to)) : "—"}</td>
-              <td className="px-1 py-1"><button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove gap ${i + 1}`} className="text-xs text-red-700 hover:underline">− Remove</button></td>
-            </tr>
-          ))}
-          {!rows.length && <tr className="border-t border-line"><td colSpan={5} className="px-2 py-3 text-[13px] text-muted">No career gaps.</td></tr>}
-        </tbody>
-      </table>
-      {rows.length < 5 && <button type="button" onClick={() => onChange([...rows, {}])} className="mt-2 text-xs font-medium text-navy underline">+ Add row</button>}
-    </div>
-  );
-}
-
-/** Simple editable grid of text cells (academic references, previous training …), "+ Add row" and "−" per row. */
-type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; w?: string };
-function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols, rows, onChange, max, empty, addLabel = "+ Add row" }: {
-  prefix: string; cols: Col<T>[]; rows: T[]; onChange: (r: T[]) => void; max: number; empty: string; addLabel?: string;
+/** Editable Excel-style grid: one input per cell, "−" per row and "+ Add row" below. `list` gives typing suggestions. */
+type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; list?: string[]; w?: string };
+function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols, rows, onChange, max, empty, addLabel = "+ Add row", note, present = true, minWidth = "min-w-[52rem]" }: {
+  prefix: string; cols: Col<T>[]; rows: T[]; onChange: (r: T[]) => void; max: number; empty?: string; addLabel?: string; note?: ReactNode; present?: boolean; minWidth?: string;
 }) {
   const set = (i: number, k: keyof T, v: string) => onChange(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
   return (
     <div className="overflow-x-auto">
-      <input type="hidden" name={`${prefix}.present`} value="1" />
-      <table className="grid-edit min-w-[52rem]">
+      {present && <input type="hidden" name={`${prefix}.present`} value="1" />}
+      <table className={`grid-edit ${minWidth}`}>
         <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}<th className="w-10" /></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -108,20 +53,26 @@ function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols, 
                   {c.options ? (
                     <select name={`${prefix}.${i}.${c.key}`} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} aria-label={`${c.label} ${i + 1}`} className="input">
                       <option value="">Select</option>
-                      {c.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                      {withCurrent(c.options, r[c.key]).map((o) => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
-                    <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} aria-label={`${c.label} ${i + 1}`} className="input" />
+                    <>
+                      <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} list={c.list ? `${prefix}-${c.key}-list` : undefined} aria-label={`${c.label} ${i + 1}`} className="input" />
+                    </>
                   )}
                 </td>
               ))}
-              <td className="text-center"><button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove row ${i + 1}`} className="rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50">−</button></td>
+              <td className="text-center"><button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove row ${i + 1}`} className={MINUS}>−</button></td>
             </tr>
           ))}
-          {!rows.length && <tr><td colSpan={cols.length + 1} className="px-2 py-2 text-[12px] text-muted">{empty}</td></tr>}
+          {!rows.length && empty && <tr><td colSpan={cols.length + 1} className="px-2 py-2 text-[12px] text-muted">{empty}</td></tr>}
         </tbody>
       </table>
-      {rows.length < max && <button type="button" onClick={() => onChange([...rows, {} as T])} className="mt-2 rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]">{addLabel}</button>}
+      {cols.filter((c) => c.list).map((c) => <datalist key={c.key} id={`${prefix}-${c.key}-list`}>{c.list!.map((o) => <option key={o} value={o} />)}</datalist>)}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {rows.length < max && <button type="button" onClick={() => onChange([...rows, {} as T])} className={BTN}>{addLabel}</button>}
+        {note && <small className="text-[11px] text-muted">{note}</small>}
+      </div>
     </div>
   );
 }
@@ -133,6 +84,13 @@ export const PROFILE_TAB_LABEL: Record<string, string> = {
   personal: "Personal Information", education: "Education", professional: "Professional", admission: "Admission",
   training: "Training", placement: "Placement", access: "Access Management",
 };
+
+type EduKey = (typeof EDU_ROWS)[number]["key"];
+const OPTIONAL_ROWS: EduKey[] = ["12th / Diploma", "B.Tech / B.E", "M.Tech / PG", "PhD"];
+const ADD_LABEL: Record<string, string> = { "12th / Diploma": "12th / PUC / Diploma", "B.Tech / B.E": "UG", "M.Tech / PG": "PG", PhD: "PhD" };
+/** Degree / stream suggestions per row (10th, 12th / PUC / Diploma, UG, PG, PhD), as in ERP 360. */
+const STREAMS = [[], ["Science", "Commerce", "Arts", "Diploma"], ["B.E.", "B.Tech", "B.Sc", "BCA", "B.Com", "BA"], ["M.E.", "M.Tech", "M.Sc", "MCA", "MBA", "MA"], ["PhD"]];
+const LEVEL_OF: Record<string, string> = { "B.Tech / B.E": "UG", "M.Tech / PG": "PG", PhD: "PhD" };
 
 export function ProfileForm({
   mode,
@@ -148,6 +106,8 @@ export function ProfileForm({
   colleges = [],
   clients = [],
   contacts = [],
+  staffOptions = [],
+  leadId,
   cancelHref,
   slots = {},
 }: {
@@ -164,10 +124,15 @@ export function ProfileForm({
   colleges?: College[];
   clients?: Client[];
   contacts?: TpoContact[];
-  cancelHref: string;
+  /** Staff who can be "Admission handled by", as [id, name]. */
+  staffOptions?: [string, string][];
+  /** The lead this student was converted from, if any. */
+  leadId?: string | null;
+  cancelHref?: string;
   /** Read-only content shown at the end of a tab's form part (e.g. the installment schedule on Admission). No forms. */
   slots?: Partial<Record<string, ReactNode>>;
 }) {
+  void cancelHref;
   const staff = mode === "staff";
   const tabs = useRecordTabs();
   const [state, run, pending] = useActionState(action, null);
@@ -177,26 +142,38 @@ export function ProfileForm({
   const [category, setCategory] = useState(s.category ?? "normal");
   const [gender, setGender] = useState(s.gender ?? "");
   const [marital, setMarital] = useState(s.marital_status ?? "");
-  const [working, setWorking] = useState(pr.working_status ?? "");
+  const [working, setWorking] = useState(pr.working_status || "Fresher");
   const [courseId, setCourseId] = useState(s.course_id ?? "");
   const course = courses.find((c) => c.id === courseId);
   const [months, setMonths] = useState(String(x.validity_months ?? course?.validity_months ?? ""));
-  const [comp, setComp] = useState(String(x.complementary_months ?? 0));
+  const comp = String(x.complementary_months ?? 0);
   const [joined, setJoined] = useState(s.admission_date);
   const [validUntil, setValidUntil] = useState(s.validity_end ?? "");
-  const recompute = (m = months, c = comp, j = joined) => {
-    if (Number(m) > 0 && j) setValidUntil(addMonths(j, Number(m) + Number(c || 0)));
+  const recompute = (m = months, j = joined) => {
+    if (Number(m) > 0 && j) setValidUntil(addMonths(j, Number(m) + Number(comp || 0)));
   };
   const edu = (key: string) => education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
   const courseBatches = useMemo(() => batches.filter((b) => !courseId || b.course_id === courseId), [batches, courseId]);
   const [rows, setRows] = useState(Math.max(3, contacts.length));
-  // Older records held a single employment entry and a single gap; both read as one-row grids.
-  const [empRows, setEmpRows] = useState<EmploymentRow[]>(() => employmentRows(x, pr.company));
+  const [empRows, setEmpRows] = useState<EmploymentRow[]>(() => { const r = employmentRows(x, pr.company); return r.length ? r : [{}]; });
   const [gapRows, setGapRows] = useState<CareerGapRow[]>(() => careerGapRows(x));
-  const [bgvRows, setBgvRows] = useState<AcademicRefRow[]>(() => x.academic_refs ?? []);
   const [ptrRows, setPtrRows] = useState<PrevTrainingRow[]>(() => x.prev_training ?? []);
   const states = INDIAN_STATES as readonly string[];
   const showSpouse = gender === "Female" && marital === "Married";
+
+  // Education rows: 10th always; 12th / PUC / Diploma and UG by default; PG and PhD once added (or when saved before).
+  const hasData = (k: string) => { const e = edu(k); return Boolean(e && (e.institution || e.board || e.year_of_passing || e.score || e.stream)); };
+  const [shown, setShown] = useState<EduKey[]>(() => EDU_ROWS.map((r) => r.key).filter((k) => k === "10th" || k === "12th / Diploma" || k === "B.Tech / B.E" || hasData(k)));
+  const [eduInst, setEduInst] = useState<Record<string, string>>(() => Object.fromEntries(EDU_ROWS.map((r) => [r.key, edu(r.key)?.institution ?? ""])));
+  const [eduBranch, setEduBranch] = useState<Record<string, string>>(() => ({ ...(x.edu_branch ?? {}) }));
+  const removeEdu = (k: EduKey) => {
+    if (hasData(k) && !window.confirm("Remove this qualification?")) return;
+    setShown((v) => v.filter((z) => z !== k));
+  };
+  const refLevels = shown.filter((k) => LEVEL_OF[k]).map((k) => ({ level: LEVEL_OF[k], key: k }));
+  const [bgvRows, setBgvRows] = useState<AcademicRefRow[]>(() =>
+    x.academic_refs?.length ? x.academic_refs : [{ level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }, { level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }],
+  );
 
   // Family grid: the Emergency column picks which family member is the emergency contact; "Other contact" adds one.
   const [fam, setFam] = useState({
@@ -214,9 +191,13 @@ export function ProfileForm({
   })();
   const [pick, setPick] = useState(initialPick);
   const picked = pick === "father" || pick === "mother" || pick === "spouse" ? fam[pick] : null;
-  const pickRel = { father: "Father", mother: "Mother", spouse: "Spouse" } as Record<string, string>;
+  const pickRel = { father: "Father", mother: "Mother", spouse: "Husband" } as Record<string, string>;
+  const otherRel = em.relation && !["father", "mother", "spouse", "husband"].includes(em.relation.toLowerCase()) ? em.relation : "Other";
   const [now] = useState(() => Date.now());
   const age = s.dob ? Math.floor((now - Date.parse(s.dob)) / (365.25 * 864e5)) : null;
+
+  // Permanent address is mirrored into the Current row while "same as permanent" is ticked.
+  const [perm, setPerm] = useState<Address>({ country: "India", ...(s.address ?? {}) });
 
   const famRow = (key: "father" | "mother" | "spouse", label: string) => {
     const nm = key === "spouse" ? "spouse.name" : `family.${key}_name`;
@@ -227,10 +208,35 @@ export function ProfileForm({
       <tr key={key}>
         <th scope="row" className="!bg-white">{label}</th>
         <td><input name={nm} defaultValue={fam[key].name} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], name: e.target.value } }))} aria-label={`${label} name`} className="input" /></td>
-        <td><input name={oc} defaultValue={occ ?? ""} aria-label={`${label} occupation`} className="input" /></td>
+        <td><input name={oc} defaultValue={occ ?? ""} list="occupation-list" aria-label={`${label} occupation`} className="input" /></td>
         <td><input name={ph} defaultValue={fam[key].phone} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], phone: e.target.value } }))} aria-label={`${label} mobile`} className="input" /></td>
         <td><input name={`famemail.${key}`} type="email" defaultValue={x.family_email?.[key] ?? ""} aria-label={`${label} email`} className="input" /></td>
-        <td className="text-center"><input type="radio" name="emergency_pick" checked={pick === key} onChange={() => setPick(key)} aria-label={`${label} is the emergency contact`} className="size-4" /></td>
+        <td className="text-center"><input type="radio" name="emergency_pick" checked={pick === key} onChange={() => setPick(key)} aria-label={`${label} emergency contact`} className="size-4" /></td>
+      </tr>
+    );
+  };
+
+  const addrRow = (pre: "address" | "current", label: string, a: Address | undefined, mirror: boolean) => {
+    const v = (k: keyof Address) => (mirror ? perm[k] ?? "" : undefined);
+    const input = (k: keyof Address, aria: string, cls = "") => mirror
+      ? <td className={cls}><input value={v(k)} readOnly tabIndex={-1} aria-label={`${label} ${aria}`} className="input" /></td>
+      : <td className={cls}><input name={`${pre}.${k}`} defaultValue={a?.[k] ?? (k === "country" ? "India" : "")} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, [k]: e.target.value })) : undefined} aria-label={`${label} ${aria}`} className="input" /></td>;
+    return (
+      <tr key={pre}>
+        <th scope="row" className="!bg-white">{label}</th>
+        {input("line", "address", "min-w-56")}
+        {input("city", "city")}
+        {input("district", "district")}
+        {input("country", "country", "w-28")}
+        <td className="min-w-36">
+          {mirror ? <input value={perm.state ?? ""} readOnly tabIndex={-1} aria-label={`${label} state`} className="input" /> : (
+            <select name={`${pre}.state`} defaultValue={a?.state ?? ""} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, state: e.target.value })) : undefined} aria-label={`${label} state`} className="input">
+              <option value="">—</option>
+              {withCurrent(states, a?.state).map((st) => <option key={st} value={st}>{st}</option>)}
+            </select>
+          )}
+        </td>
+        {input("pincode", "PIN", "w-28")}
       </tr>
     );
   };
@@ -241,31 +247,31 @@ export function ProfileForm({
         <Section id="personal" title="Personal Information">
           <SUB>Basic information</SUB>
           <Grid cols={4}>
-            <div>
-              <F label="Mobile" name="phone" value={s.phone} />
-              <div className="mt-1"><C label="On WhatsApp" name="extra.phone_whatsapp" checked={x.phone_whatsapp ?? true} /></div>
-            </div>
-            <div>
-              <F label="Alternate mobile" name="alt_phone" value={s.alt_phone} />
-              <div className="mt-1"><C label="On WhatsApp" name="extra.alt_whatsapp" checked={x.alt_whatsapp} /></div>
-            </div>
+            <F label="Mobile" name="phone" value={s.phone} />
+            <F label="Alternate mobile" name="alt_phone" value={s.alt_phone} />
             <F label="Full name *" name="full_name" value={s.full_name} required />
             <F label="Email" name="email" type="email" value={s.email} />
             <F label="Date of birth" name="dob" type="date" value={s.dob} />
-            <S label="Gender" name="gender" value={s.gender} options={["Female", "Male", "Other"]} onChange={setGender} />
-            <S label="Marital status" name="marital_status" value={s.marital_status} options={["Single", "Married", "Other"]} onChange={setMarital} />
-            <S label="Blood group" name="blood_group" value={s.blood_group} options={["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]} />
+            <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} />
+            <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} />
+            <S label="Blood group" name="blood_group" value={s.blood_group} options={withCurrent(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], s.blood_group)} />
             <F label="Native place" name="native_place" value={s.native_place} />
-            <F label="Nationality" name="nationality" value={s.nationality ?? "Indian"} />
-            <F label="Languages (comma separated)" name="languages" value={s.languages?.join(", ")} />
-            <F label="Alternate email" name="alt_email" type="email" value={s.alt_email} />
-            <F label="LinkedIn" name="linkedin" value={s.linkedin} />
+            <F label="District" name="extra.native_district" value={x.native_district} />
+            <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} />
           </Grid>
           <p className="mt-2 text-[12px] text-[#475569]">Age: {age !== null && age >= 0 ? `${age} years` : "—"}</p>
+          {/* Saved details the ERP 360 form does not show; kept as they are. */}
+          <Keep name="nationality" value={s.nationality} />
+          <Keep name="languages" value={s.languages?.join(", ")} />
+          <Keep name="alt_email" value={s.alt_email} />
+          <Keep name="linkedin" value={s.linkedin} />
+          {(x.phone_whatsapp ?? true) && <input type="hidden" name="extra.phone_whatsapp" value="on" />}
+          {x.alt_whatsapp && <input type="hidden" name="extra.alt_whatsapp" value="on" />}
         </Section>
 
         <Section id="family" title="Family & emergency contact">
           <input type="hidden" name="famemail.present" value="1" />
+          <datalist id="occupation-list">{OCCUPATIONS.map((o) => <option key={o} value={o} />)}</datalist>
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[48rem]">
               <thead><tr>{["Relationship", "Name", "Occupation", "Mobile", "Email", "Emergency"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
@@ -276,20 +282,23 @@ export function ProfileForm({
               </tbody>
             </table>
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-[#475569]">
+            Emergency contact: <b className="text-[#23354b]">{picked ? pickRel[pick] : pick === "other" ? "Other" : "Not selected"}</b>
+            <button type="button" onClick={() => setPick("other")} className={BTN}>Other contact</button>
+          </div>
           {picked ? (
             <>
               <input type="hidden" name="emergency.name" value={picked.name} />
               <input type="hidden" name="emergency.phone" value={picked.phone} />
-              <input type="hidden" name="emergency.relation" value={pickRel[pick]} />
+              <input type="hidden" name="emergency.relation" value={pickRel[pick] === "Husband" ? "Spouse" : pickRel[pick]} />
             </>
           ) : pick === "other" ? (
-            <div className="mt-3 rounded-[9px] border border-[#dce4ed] bg-[#f3f6fa] p-3">
-              <SUB>Other emergency contact</SUB>
-              <Grid cols={3}>
-                <F label="Contact person" name="emergency.name" value={em.name} />
-                <F label="Mobile number" name="emergency.phone" value={em.phone} />
-                <S label="Relation" name="emergency.relation" value={em.relation} options={["Father", "Mother", "Spouse", "Brother", "Sister", "Guardian", "Friend", "Other"]} />
+            <div className="mt-3">
+              <Grid cols={4}>
+                <F label="Emergency name" name="emergency.name" value={em.name} />
+                <F label="Emergency mobile" name="emergency.phone" value={em.phone} />
               </Grid>
+              <input type="hidden" name="emergency.relation" value={otherRel} />
             </div>
           ) : (
             <>
@@ -298,37 +307,21 @@ export function ProfileForm({
               <input type="hidden" name="emergency.relation" value="" />
             </>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-[#475569]">
-            Emergency contact: <b className="text-[#23354b]">{picked ? `${pickRel[pick]}${picked.name ? ` · ${picked.name}` : ""}` : pick === "other" ? "Other contact" : "Not selected"}</b>
-            <button type="button" onClick={() => setPick(pick === "other" ? "" : "other")} className="rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]">{pick === "other" ? "Remove other contact" : "Other contact"}</button>
-          </div>
         </Section>
 
         <Section id="address" title="Address & identity">
-          <div className="mb-2"><C label="Current address same as permanent" name="extra.current_same" checked={sameAddress} onChange={setSameAddress} /></div>
+          <label className="mb-2 flex items-center gap-2 text-[13px] text-[#23354b]">
+            <input type="checkbox" name="extra.current_same" checked={sameAddress} onChange={(e) => setSameAddress(e.target.checked)} className="size-4" /> Current address same as permanent
+          </label>
           <div className="overflow-x-auto">
-            <table className="grid-edit min-w-[48rem]">
-              <thead><tr>{["Address type", "Address", "City", "District", "State", "PIN"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <table className="grid-edit min-w-[52rem]">
+              <thead><tr>{["Address type", "Address", "City", "District", "Country", "State", "PIN"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
-                {([["address", "Permanent", s.address], ...(sameAddress ? [] : [["current", "Current", x.current_address]])] as [string, string, typeof s.address][]).map(([pre, label, a]) => (
-                  <tr key={pre}>
-                    <th scope="row" className="!bg-white">{label}</th>
-                    <td className="min-w-56"><input name={`${pre}.line`} defaultValue={a?.line ?? ""} aria-label={`${label} address`} className="input" /></td>
-                    <td><input name={`${pre}.city`} defaultValue={a?.city ?? ""} aria-label={`${label} city`} className="input" /></td>
-                    <td><input name={`${pre}.district`} defaultValue={a?.district ?? ""} aria-label={`${label} district`} className="input" /></td>
-                    <td className="min-w-36">
-                      <select name={`${pre}.state`} defaultValue={a?.state ?? ""} aria-label={`${label} state`} className="input">
-                        <option value="">—</option>
-                        {states.map((st) => <option key={st} value={st}>{st}</option>)}
-                      </select>
-                    </td>
-                    <td className="w-28"><input name={`${pre}.pincode`} defaultValue={a?.pincode ?? ""} aria-label={`${label} PIN`} className="input" /></td>
-                  </tr>
-                ))}
+                {addrRow("address", "Permanent", s.address, false)}
+                {addrRow("current", "Current", x.current_address, sameAddress)}
               </tbody>
             </table>
           </div>
-          {sameAddress && <p className="mt-1 text-[11px] text-muted">Current address is the same as the permanent address.</p>}
         </Section>
         {slots.personal}
       </div>
@@ -337,57 +330,80 @@ export function ProfileForm({
     { id: "education", content: (
       <div className="space-y-4">
         <Section id="education" title="Complete education">
+          <input type="hidden" name="edu.present" value="1" />
+          <datalist id="branch-list">{BRANCHES.map((o) => <option key={o} value={o} />)}</datalist>
+          <datalist id="edu-list-board">{[...new Set(["KSEAB", "CBSE", "ICSE", ...options.board])].map((o) => <option key={o} value={o} />)}</datalist>
+          <datalist id="edu-list-university">{[...new Set(["VTU", "Bangalore University", ...options.university])].map((o) => <option key={o} value={o} />)}</datalist>
+          {STREAMS.map((list, i) => <datalist key={i} id={`edu-stream-${i}`}>{[...new Set([...list, ...(i ? options.stream : [])])].map((o) => <option key={o} value={o} />)}</datalist>)}
           <div className="overflow-x-auto">
-            <table className="grid-edit min-w-[64rem]">
+            <table className="grid-edit min-w-[70rem]">
               <thead>
-                <tr>{["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "State", "Degree / Stream", "End year", ...(category === "college" ? ["Roll No."] : [])].map((h) => <th key={h}>{h}</th>)}</tr>
+                <tr>{["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "Location", "State", "Degree / Stream", "Branch", ...(category === "college" ? ["Roll No."] : []), ""].map((h, i) => <th key={i}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {EDU_ROWS.map((r, i) => {
+                  if (!shown.includes(r.key)) return null;
                   const e = edu(r.key);
                   const cell = (label: string, name: string, value?: string | number | null, type = "text", placeholder?: string, w = "") => (
                     <td className={w}><input name={name} type={type} defaultValue={value ?? ""} placeholder={placeholder} aria-label={`${r.label} ${label}`} className="input" /></td>
                   );
+                  const loc = e?.location && e.location !== e.state ? e.location : "";
                   return (
                     <tr key={r.key}>
-                      <th scope="row" className="!bg-white text-[12px] font-semibold">{r.label}</th>
-                      {cell("institute", `edu.${i}.institution`, e?.institution, "text", "College / school", "min-w-40")}
-                      <td className="min-w-48"><MasterSelect name={`edu.${i}.board`} category={r.list} options={options[r.list]} defaultValue={e?.board} editable={staff} canRemove={canRemove} placeholder={r.list === "board" ? "Board…" : "University…"} /></td>
-                      {cell("start year", `edu.${i}.start`, e?.start_year, "number", "2018", "w-20")}
+                      <th scope="row" className="!bg-white text-[12px] font-semibold">
+                        {i === 1 ? (
+                          <select name="edu.1.level" style={{ minWidth: "6.5rem" }} defaultValue={e && (SECONDARY_LEVELS as readonly string[]).includes(e.level) ? e.level : "PUC"} aria-label="12th / PUC / Diploma level" className="input">
+                            {SECONDARY_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                          </select>
+                        ) : r.label}
+                      </th>
+                      <td className="min-w-40"><input name={`edu.${i}.institution`} defaultValue={e?.institution ?? ""} onChange={(ev) => setEduInst((m) => ({ ...m, [r.key]: ev.target.value }))} aria-label={`${r.label} institute`} className="input" /></td>
+                      <td className="min-w-44"><input name={`edu.${i}.board`} defaultValue={e?.board ?? ""} list={`edu-list-${r.list}`} aria-label={`${r.label} board / university`} className="input" /></td>
+                      {cell("start year", `edu.${i}.start`, e?.start_year, "number", undefined, "w-20")}
                       {cell("year of passing", `edu.${i}.year`, e?.year_of_passing, "number", undefined, "w-20")}
-                      {cell("% / CGPA", `edu.${i}.score`, e?.score, "text", "86% / 8.4", "w-24")}
+                      {cell("% / CGPA", `edu.${i}.score`, e?.score, "text", undefined, "w-24")}
+                      {cell("location", `edu.${i}.location`, loc, "text", undefined, "min-w-28")}
                       <td className="min-w-32">
                         <select name={`edu.${i}.state`} defaultValue={e?.state ?? e?.location ?? ""} aria-label={`${r.label} state`} className="input">
                           <option value="">—</option>
-                          {states.map((st) => <option key={st} value={st}>{st}</option>)}
+                          {withCurrent(states, e?.state).map((st) => <option key={st} value={st}>{st}</option>)}
                         </select>
                       </td>
-                      <td className="min-w-44"><MasterSelect name={`edu.${i}.stream`} category="stream" options={options.stream} defaultValue={e?.stream} editable={staff} canRemove={canRemove} placeholder="Stream…" /></td>
-                      {cell("end year", `edu.${i}.end`, e?.end_year, "number", "2020", "w-20")}
+                      <td className="min-w-36">{i === 0 ? <span className="px-1.5 text-muted">—</span> : <input name={`edu.${i}.stream`} defaultValue={e?.stream ?? ""} list={`edu-stream-${i}`} aria-label={`${r.label} degree / stream`} className="input" />}</td>
+                      <td className="min-w-28">
+                        {i === 0 ? <span className="px-1.5 text-muted">—</span> : <input name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(ev) => setEduBranch((m) => ({ ...m, [r.key]: ev.target.value }))} list="branch-list" aria-label={`${r.label} branch`} className="input" />}
+                        <Keep name={`edu.${i}.end`} value={e?.end_year} />
+                      </td>
                       {/* One Roll No. for college students, on the graduation (current college) row. */}
-                      {category === "college" && (r.key === "B.Tech / B.E" ? cell("Roll No.", "ci.roll_no", x.college_info?.roll_no, "text", undefined, "w-32") : <td />)}
+                      {category === "college" && (r.key === "B.Tech / B.E" ? cell("Roll No.", "ci.roll_no", x.college_info?.roll_no, "text", undefined, "w-32") : <td className="text-muted">—</td>)}
+                      <td className="w-10 text-center">{i === 0 ? null : <button type="button" onClick={() => removeEdu(r.key)} aria-label={`Remove ${r.label}`} className={MINUS}>−</button>}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {OPTIONAL_ROWS.filter((k) => !shown.includes(k)).map((k) => (
+              <button key={k} type="button" onClick={() => setShown((v) => [...v, k])} className={BTN}>+ {ADD_LABEL[k]}</button>
+            ))}
+          </div>
         </Section>
 
-        <Section id="bgv" title="Academic References – Background Verification (BGV)" note="Official email optional.">
+        <Section id="bgv" title="Academic References – Background Verification (BGV)">
           <RowsGrid<AcademicRefRow>
             prefix="bgv"
             max={6}
             rows={bgvRows}
             onChange={setBgvRows}
-            empty="No references yet. Add the faculty who can confirm your studies."
             addLabel="+ Add reference"
+            note="Official email optional."
             cols={[
-              { key: "level", label: "Level", options: ["10th", "12th / PUC", "Diploma", "UG", "PG", "PhD"], w: "w-32" },
+              { key: "level", label: "Level", options: refLevels.map((l) => l.level), w: "w-28" },
               { key: "faculty", label: "Faculty name" },
-              { key: "designation", label: "Designation / Relationship" },
-              { key: "college", label: "College name" },
-              { key: "department", label: "Department" },
+              { key: "designation", label: "Designation / Relationship", list: DESIGNATIONS },
+              { key: "college", label: "College name", list: refLevels.map((l) => eduInst[l.key]).filter(Boolean) },
+              { key: "department", label: "Department", list: BRANCHES },
               { key: "phone", label: "Mobile number", type: "tel" },
               { key: "email", label: "Official email ID", type: "email" },
             ]}
@@ -429,7 +445,7 @@ export function ProfileForm({
                 </tbody>
               </table>
             </div>
-            {rows < 5 && <button type="button" onClick={() => setRows((r) => r + 1)} className="mt-2 rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]">+ Add another contact</button>}
+            {rows < 5 && <button type="button" onClick={() => setRows((r) => r + 1)} className={`mt-2 ${BTN}`}>+ Add another contact</button>}
           </Section>
         )}
         {slots.education}
@@ -438,41 +454,60 @@ export function ProfileForm({
 
     { id: "professional", content: (
       <div className="space-y-4">
-        <Section id="professional" title="Professional" note="Experience is calculated from the employment dates">
+        <Section id="professional" title="Professional">
           <Grid cols={4}>
-            <S label="Employment status" name="pro.working_status" value={pr.working_status} options={["Fresher", "Working", "Not working"]} onChange={setWorking} />
+            <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)} onChange={setWorking} />
           </Grid>
           <div hidden={working === "Fresher"} className="mt-4">
-            <SUB>Employment history (before joining MasterVLSI)</SUB>
+            <SUB>Employment history</SUB>
             <input type="hidden" name="emp.present" value="1" />
-            <EmploymentGrid rows={empRows} onChange={setEmpRows} />
-            <Grid cols={4}>
-              <div>
-                <label className="label">Total experience</label>
-                <div className="input bg-slate-50 tabular-nums">{formatExperience(totalExperienceMonths(empRows))}</div>
-              </div>
-              <F label="Relevant experience" name="pro.relevant_exp" value={pr.relevant_exp} placeholder="in the target domain" />
-              <F label="Current CTC" name="pro.current_ctc" value={pr.current_ctc} />
-              <F label="Notice period" name="pro.notice_period" value={pr.notice_period} />
-            </Grid>
-          </div>
-          <div className="mt-4">
-            <SUB>Job preferences</SUB>
-            <Grid cols={4}>
-              <F label="Expected CTC" name="pro.expected_ctc" value={pr.expected_ctc} />
-              <F label="Preferred location" name="pro.preferred_location" value={pr.preferred_location} />
-              <S label="Interview mode" name="pro.interview_mode" value={pr.interview_mode} options={["Online", "Offline", "Both"]} />
-              <CheckField label="Willing to relocate" name="pro.relocate" checked={pr.relocate} />
-            </Grid>
-          </div>
-          <div className="mt-4">
-            <SUB>Career gaps</SUB>
-            <GapGrid rows={gapRows} onChange={setGapRows} />
-            <div className="mt-3">
-              <label className="label" htmlFor="career_objective">Career objective</label>
-              <textarea id="career_objective" name="career_objective" rows={2} defaultValue={x.career_objective ?? ""} placeholder="e.g. Become a Design Verification engineer at a product semiconductor company" className="input" />
+            <RowsGrid<EmploymentRow & Record<string, string | undefined>>
+              prefix="emp"
+              present={false}
+              max={8}
+              rows={empRows as (EmploymentRow & Record<string, string | undefined>)[]}
+              onChange={setEmpRows}
+              minWidth="min-w-[84rem]"
+              cols={[
+                { key: "company", label: "Company" },
+                { key: "designation", label: "Designation" },
+                { key: "department", label: "Department" },
+                { key: "domain", label: "Domain" },
+                { key: "employee_id", label: "Employee ID" },
+                { key: "location", label: "Location" },
+                { key: "from", label: "Start date", type: "month", w: "w-36" },
+                { key: "to", label: "End date", type: "month", w: "w-36" },
+                { key: "ctc", label: "Annual CTC" },
+                { key: "relevant_months", label: "Relevant months", w: "w-24" },
+                { key: "reason", label: "Reason for leaving" },
+              ]}
+            />
+            <div className="mt-4">
+              <SUB>Career gaps</SUB>
+              <RowsGrid<CareerGapRow & Record<string, string | undefined>>
+                prefix="gap"
+                present={false}
+                max={5}
+                rows={gapRows as (CareerGapRow & Record<string, string | undefined>)[]}
+                onChange={setGapRows}
+                minWidth="min-w-[36rem]"
+                cols={[
+                  { key: "from", label: "Start date", type: "month", w: "w-40" },
+                  { key: "to", label: "End date", type: "month", w: "w-40" },
+                  { key: "reason", label: "Reason" },
+                ]}
+              />
             </div>
           </div>
+          {/* Saved details the ERP 360 form does not show; kept as they are. */}
+          <Keep name="pro.relevant_exp" value={pr.relevant_exp} />
+          <Keep name="pro.current_ctc" value={pr.current_ctc} />
+          <Keep name="pro.notice_period" value={pr.notice_period} />
+          <Keep name="pro.expected_ctc" value={pr.expected_ctc} />
+          <Keep name="pro.preferred_location" value={pr.preferred_location} />
+          <Keep name="pro.interview_mode" value={pr.interview_mode} />
+          {pr.relocate && <input type="hidden" name="pro.relocate" value="on" />}
+          <input type="hidden" name="career_objective" value={x.career_objective ?? ""} />
         </Section>
         {slots.professional}
       </div>
@@ -480,41 +515,45 @@ export function ProfileForm({
 
     ...(staff ? [{ id: "admission", content: (
       <div className="space-y-4">
-        <Section id="master" title="Admission & course details" note="+ adds to a list · Course & batch lists are managed in Course & Batch Management">
+        <Section id="master" title="Admission & course details">
           <Grid cols={4}>
-            <S label="Lead source" name="lead_source" value={s.lead_source} options={["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"]} />
-            <F label="Referred by" name="referred_by" value={s.referred_by} />
-            <S label="Branch / domain" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`])} />
-            <S label="Student category" name="category" value={category} options={[["normal", "Normal"], ["college", "College"], ["corporate", "Corporate"]]} onChange={(v) => setCategory(v as typeof category)} />
-            {category === "college" && <S label="College" name="college_id" value={s.college_id} options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`])} />}
-            {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} />}
-            {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} />}
+            <ReadField label="Lead ID">{leadId ? leadId.slice(0, 8).toUpperCase() : "—"}</ReadField>
+            <S label="Lead source" name="lead_source" value={s.lead_source} options={withCurrent(["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"], s.lead_source)} />
+            <S label="Admission handled by" name="counsellor_id" value={s.counsellor_id} options={staffOptions} />
             <div>
               <label className="label" htmlFor="course_id">Course</label>
               <select id="course_id" name="course_id" value={courseId} onChange={(e) => { setCourseId(e.target.value); const m = String(courses.find((c) => c.id === e.target.value)?.validity_months ?? ""); setMonths(m); recompute(m); }} className="input">
-                <option value="">—</option>
+                <option value="">Select</option>
                 {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
-            <S label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name])} />
-            <S label="Training mode" name="training_mode" value={s.training_mode} options={[["online", "Online"], ["offline", "Offline"], ["hybrid", "Hybrid"]]} />
             <div>
               <label className="label" htmlFor="admission_date">Joining date</label>
-              <input id="admission_date" name="admission_date" type="date" value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, comp, e.target.value); }} className="input" />
+              <input id="admission_date" name="admission_date" type="date" value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
             </div>
             <MasterSelect name="validity_months" category="validity_months" label="Validity months" options={options.validity_months} defaultValue={months} canRemove={canRemove} onChange={(v) => { setMonths(v); recompute(v); }} />
-            <S label="Complementary duration" name="extra.complementary_months" value={String(x.complementary_months ?? 0)} options={[["0", "None"], ["1", "1 month"], ["2", "2 months"], ["3", "3 months"], ["6", "6 months"]]} onChange={(v) => { setComp(v); recompute(months, v); }} />
-            <S label="Validity type" name="extra.validity_type" value={x.validity_type ?? "fixed"} options={[["fixed", "Fixed (months)"], ["extendable", "Extendable"]]} />
             <div>
               <label className="label" htmlFor="validity_end">Training expiry</label>
               <input id="validity_end" name="validity_end" type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="input" />
             </div>
-            <div><span className="label">Course duration</span><div className="input bg-slate-50">{course ? `${course.duration_months} months` : "—"}</div></div>
-            <div><span className="label">Total validity</span><div className="input bg-slate-50">{Number(months) ? `${Number(months) + Number(comp || 0)} months` : "—"}</div></div>
-            <F label="Number of installments / payment plan" name="payment_plan" value={s.payment_plan} />
-            <F label="Remarks" name="extra.admission_remarks" value={x.admission_remarks} wide />
+            <F label="Remarks" name="extra.admission_remarks" value={x.admission_remarks} />
+            <S label="Number of installments" name="payment_plan" value={s.payment_plan} blank="Select plan" options={withCurrent(["1", "2", "3"], s.payment_plan)} />
           </Grid>
-          <p className="mt-2 text-[11px] text-muted">Training expiry = joining date + validity + complementary months (you can still change it by hand).</p>
+          <div className="mt-4">
+            <SUB>Course & batch</SUB>
+            <Grid cols={4}>
+              <S label="Student category" name="category" value={category} blank={false} options={[["normal", "Normal Student"], ["college", "College Student"], ["corporate", "Corporate Student"]]} onChange={(v) => setCategory(v as typeof category)} />
+              {category === "college" && <S label="College" name="college_id" value={s.college_id} options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`])} />}
+              {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} />}
+              {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} />}
+              <S label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`])} />
+              <S label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name])} />
+              <S label="Mode" name="training_mode" value={s.training_mode} blank={false} options={[["online", "Online"], ["offline", "Offline"], ["hybrid", "Hybrid"]]} />
+            </Grid>
+          </div>
+          <Keep name="referred_by" value={s.referred_by} />
+          <input type="hidden" name="extra.complementary_months" value={comp} />
+          <input type="hidden" name="extra.validity_type" value={x.validity_type ?? "fixed"} />
         </Section>
         {category === "corporate" && (
           <Section id="corporate" title="Corporate details">
@@ -541,8 +580,9 @@ export function ProfileForm({
             max={6}
             rows={ptrRows}
             onChange={setPtrRows}
-            empty="No previous training. Add a row for each institute trained at before MasterVLSI."
+            minWidth="min-w-[70rem]"
             cols={[
+              { key: "trained", label: "Previously trained", options: ["Yes", "No"], w: "w-28" },
               { key: "institute", label: "Institute" },
               { key: "course", label: "Course" },
               { key: "faculty", label: "Faculty" },
@@ -551,7 +591,7 @@ export function ProfileForm({
               { key: "to", label: "End date", type: "date", w: "w-36" },
               { key: "fee", label: "Fee paid", w: "w-28" },
               { key: "mode", label: "Mode", options: ["Online", "Offline", "Hybrid"], w: "w-28" },
-              { key: "reason", label: "Reason for leaving" },
+              { key: "reason", label: "Reason" },
             ]}
           />
         </Section>
@@ -572,9 +612,9 @@ export function ProfileForm({
             <F label="HR POC email" name="after.hr_email" type="email" value={x.placement?.hr_email} />
             <F label="Job location" name="after.location" value={x.placement?.location} />
           </Grid>
-          <div className="mt-3 flex flex-wrap gap-4">
-            <C label="Placement consent" name="placement_consent" checked={s.placement_consent} />
-            <C label="Placement eligible" name="placement_eligible" checked={s.placement_eligible} />
+          <div className="mt-3 flex flex-wrap gap-4 text-[13px]">
+            <label className="flex items-center gap-2"><input type="checkbox" name="placement_consent" defaultChecked={s.placement_consent} className="size-4" /> Placement consent</label>
+            <label className="flex items-center gap-2"><input type="checkbox" name="placement_eligible" defaultChecked={s.placement_eligible} className="size-4" /> Placement eligible</label>
           </div>
         </Section>
         {slots.placement}
@@ -596,8 +636,7 @@ export function ProfileForm({
 
   const saveBar = (
     <div className="form-actions sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
-      <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save profile"}</button>
-      <a href={cancelHref} className="btn-ghost">Cancel</a>
+      <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save All"}</button>
       {state && !state.ok && <span role="alert" className="text-sm text-red-600">{state.message}</span>}
       {state?.ok && <span role="status" className="text-sm text-emerald-700">{state.message}</span>}
     </div>

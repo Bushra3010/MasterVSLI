@@ -4,6 +4,7 @@ import { getServiceStore } from "./session";
 import { addDays, addMonths, daysBetween, todayISO } from "./format";
 import { createRepo } from "./repo";
 import type { Store } from "./store/types";
+import type { StudentProfile } from "./types";
 import type {
   ActionItem,
   AssignmentRow,
@@ -224,10 +225,11 @@ export function createStudent360Repo(db: Store) {
 export type Student360Repo = ReturnType<typeof createStudent360Repo>;
 
 /** Everything the student's 360° pages need, read with service rights for one student only. */
-export async function loadStudent360(db: Store, studentId: string, nowMs: number) {
+export async function loadStudent360(db: Store, studentId: string, nowMs: number, profile?: StudentProfile) {
   const base = createRepo(db);
   const r360 = createStudent360Repo(db);
-  const p = await base.profile(studentId);
+  // A caller that already read the profile passes it in, saving two round trips.
+  const p = profile ?? (await base.profile(studentId));
   if (!p) return null;
   const s = p.student;
   const [interviews, resumes, submissions, requests, acks, drives, applications, assignments, learningSubs, consent] = await Promise.all([

@@ -9,7 +9,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     <>
       <Sidebar role={s.role} name={s.name} demo={s.demo} signOut={signOut} />
       <Topbar name={s.name} staff={true} />
-      <main className="min-h-screen p-4 sm:p-6 lg:ml-64 lg:px-6 lg:py-5">{children}</main>
+      <main className="min-h-screen p-4 sm:p-6 lg:ml-[170px] lg:px-6 lg:py-5">{children}</main>
     </>
   );
 }

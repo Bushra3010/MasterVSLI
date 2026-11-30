@@ -3,6 +3,11 @@ import type { Address } from "./types";
 /** Extra profile fields kept in students.extra (jsonb). */
 export interface StudentExtra {
   phone_whatsapp?: boolean;
+  /** Home district and state (Personal Information · Basic information). */
+  native_district?: string;
+  native_state?: string;
+  /** Branch per education level (key = EDU_ROWS key), e.g. { "B.Tech / B.E": "ECE" }. */
+  edu_branch?: Record<string, string>;
   alt_whatsapp?: boolean;
   admin_contact?: string;
   current_same?: boolean;
@@ -40,7 +45,7 @@ export interface StudentExtra {
 }
 
 export type AcademicRefRow = { level?: string; faculty?: string; designation?: string; college?: string; department?: string; phone?: string; email?: string };
-export type PrevTrainingRow = { institute?: string; course?: string; faculty?: string; location?: string; from?: string; to?: string; fee?: string; mode?: string; reason?: string };
+export type PrevTrainingRow = { trained?: string; institute?: string; course?: string; faculty?: string; location?: string; from?: string; to?: string; fee?: string; mode?: string; reason?: string };
 
 export type MasterCategory = "board" | "university" | "stream" | "contact_position" | "validity_months" | "designation";
 export interface MasterOption { id: string; category: MasterCategory; value: string; sort: number }
@@ -78,14 +83,21 @@ export const INDIAN_STATES = [
 ] as const;
 
 /** Education rows: stored level key, label shown, and which master list feeds the board/university dropdown. */
+/** Education levels in the ERP 360 order: 10th, 12th / PUC / Diploma, UG, then PG and PhD only when added. */
 export const EDU_ROWS = [
-  { key: "10th", label: "10th (SSLC)", list: "board" },
-  { key: "12th / Diploma", label: "12th / PUC / Diploma", list: "board" },
-  { key: "B.Tech / B.E", label: "B.E. / B.Tech / B.Sc (Graduation)", list: "university" },
-  { key: "M.Tech / PG", label: "M.E. / M.Tech (PG)", list: "university" },
+  { key: "10th", label: "10th", list: "board" },
+  { key: "12th / Diploma", label: "12th / PUC", list: "board" },
+  { key: "B.Tech / B.E", label: "UG", list: "university" },
+  { key: "M.Tech / PG", label: "PG", list: "university" },
+  { key: "PhD", label: "PhD", list: "university" },
 ] as const;
+/** The 12th-level row is saved as the level picked (12th, PUC or Diploma). */
+export const SECONDARY_LEVELS = ["12th", "PUC", "Diploma"] as const;
 /** Older rows may use other names for the same level. */
-export const EDU_ALIASES: Record<string, string> = { "M.Tech": "M.Tech / PG", "12th": "12th / Diploma", "B.E": "B.Tech / B.E", "B.Tech": "B.Tech / B.E" };
+export const EDU_ALIASES: Record<string, string> = {
+  "M.Tech": "M.Tech / PG", PG: "M.Tech / PG", "12th": "12th / Diploma", PUC: "12th / Diploma", Diploma: "12th / Diploma", "12th / PUC": "12th / Diploma",
+  "B.E": "B.Tech / B.E", "B.Tech": "B.Tech / B.E", UG: "B.Tech / B.E",
+};
 
 /** Sections of the profile form, for the side menu. */
 export const PROFILE_SECTIONS: [string, string][] = [
@@ -103,7 +115,8 @@ export const PROFILE_SECTIONS: [string, string][] = [
 
 /** One stint before joining MasterVLSI. Duration is derived from the dates, never typed. */
 export interface EmploymentRow {
-  company?: string; designation?: string; from?: string; to?: string; ctc?: string; location?: string;
+  company?: string; designation?: string; department?: string; domain?: string; employee_id?: string; from?: string; to?: string; ctc?: string; location?: string;
+  relevant_months?: string; reason?: string;
 }
 export interface CareerGapRow { from?: string; to?: string; reason?: string }
 

@@ -111,16 +111,17 @@ const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 
 export async function StudentRecord({ id, sp, initial }: { id: string; sp: Record<string, string | string[] | undefined>; initial?: string }) {
-  const repo = await getRepo();
-  const p = await repo.profile(id);
-  if (!p) notFound();
-  const s = p.student;
-  const store = await getStore();
+  const [repo, store] = await Promise.all([getRepo(), getStore()]);
   const prof = createProfileRepo(store);
-  const [applications, notes, contacts, branches, courses, batches, colleges, clients, options, me, notifications, rewards, goodies] = await Promise.all([
+  // Everything is read in one go: reads that need the student start as soon as the profile arrives,
+  // and the 360° summary reuses that profile instead of reading it again.
+  const profileP = repo.profile(id);
+  const now = nowMs();
+  const [p, applications, notes, contacts, branches, courses, batches, colleges, clients, options, me, notifications, rewards, goodies, mods, prog, tests, d360, staffList, leadRows] = await Promise.all([
+    profileP,
     prof.applications(id),
     prof.notes(id),
-    s.category === "college" && s.college_id ? prof.collegeContacts(s.college_id) : Promise.resolve([]),
+    profileP.then((x) => (x?.student.category === "college" && x.student.college_id ? prof.collegeContacts(x.student.college_id) : [])),
     repo.list<Branch>("branches", { order: { column: "name" } }),
     repo.courses(),
     repo.batches(),
@@ -131,13 +132,15 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
     repo.studentNotifications(id).catch(() => []),
     createRewardsRepo(store).activities(id).catch(() => []),
     createRewardsRepo(store).goodies(id).catch(() => []),
-  ]);
-  const [mods, prog, tests] = await Promise.all([
-    repo.list<CourseModule>("course_modules", { eq: { course_id: s.course_id ?? "" }, order: { column: "seq" } }).catch(() => [] as CourseModule[]),
+    profileP.then((x) => repo.list<CourseModule>("course_modules", { eq: { course_id: x?.student.course_id ?? "" }, order: { column: "seq" } })).catch(() => [] as CourseModule[]),
     repo.list<ModuleProgress>("module_progress", { eq: { student_id: id } }).catch(() => [] as ModuleProgress[]),
     repo.list<Assessment>("assessments", { eq: { student_id: id }, order: { column: "taken_on", ascending: false } }).catch(() => [] as Assessment[]),
+    profileP.then((x) => (x ? loadStudent360(store, id, now, x) : null)).catch(() => null),
+    repo.staff().catch(() => []),
+    store.select<{ id: string }>("leads", { eq: { student_id: id }, limit: 1 }).catch(() => [] as { id: string }[]),
   ]);
-  const d360 = await loadStudent360(store, id, nowMs()).catch(() => null);
+  if (!p) notFound();
+  const s = p.student;
   const x = s.extra ?? {};
   const pr = s.professional ?? {};
   const ref = (c: string) => p.access.find((a) => a.channel === c)?.external_ref ?? null;
@@ -162,6 +165,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
     const t = (iso?: string | null) => (iso ? istDateTime(iso).split(" ").pop() : "—");
     return rs.map((r) => `${t(r.check_in)} / ${t(r.check_out)}`).join(", ");
   };
+  const srcHours = (src?: string) => Math.round(p.attendance.recent.filter((r) => !src || r.source === src).reduce((a, r) => a + Number(r.duration_minutes || 0), 0) / 6) / 10;
   const hours = (d: string) => Math.round(p.attendance.recent.filter((r) => r.session_date === d).reduce((a, r) => a + Number(r.duration_minutes || 0), 0) / 6) / 10;
 
   const headerActions = (
@@ -233,6 +237,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         colleges={colleges}
         clients={clients}
         contacts={contacts}
+        staffOptions={staffList.filter((m) => m.active !== false || m.id === s.counsellor_id).map((m) => [m.id, m.full_name] as [string, string])}
+        leadId={leadRows[0]?.id ?? null}
         cancelHref={`/students/${id}`}
         slots={{
           admission: <Panel title="Automatic installment schedule">{installments}</Panel>,
@@ -256,6 +262,17 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
           ),
         }}
       />
+
+      <TabPanel id="personal" className="mb-4">
+        <Panel title="Address proof">
+          <Register
+            head={["File", "Uploaded", "Verified"]}
+            rows={p.documents.filter((d) => d.kind === "address_proof").map((d) => [<a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>, fmtDate(d.uploaded_at), d.verified ? "Verified" : "Pending"])}
+            empty="No attachment selected."
+          />
+          <UploadForm action={uploadDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
+        </Panel>
+      </TabPanel>
 
       <TabPanel id="overview" className="space-y-3">
         <h2 className="text-[16px] font-bold text-[#23354b]">Complete student overview</h2>
@@ -299,6 +316,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             ["Marital status", s.marital_status], ["Date of birth", fmtDate(s.dob)],
             ["Blood group", s.blood_group], ["Nationality", s.nationality],
             ["Languages", s.languages?.join(", ")], ["Native place", s.native_place],
+            ["District", x.native_district], ["State", x.native_state],
             ["Alternate mobile", s.alt_phone ? <>{s.alt_phone}{wa(x.alt_whatsapp)}</> : null], ["LinkedIn", s.linkedin],
           ]} />
         </Block>
@@ -316,20 +334,18 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         </Block>
         <Block title="Address & identity" to="personal">
           <Register
-            head={["Address type", "Address", "City", "District", "State", "PIN"]}
-            rows={[
-              ["Permanent", s.address?.line, s.address?.city, s.address?.district, s.address?.state, s.address?.pincode],
-              ...(x.current_same === false ? [["Current", x.current_address?.line, x.current_address?.city, x.current_address?.district, x.current_address?.state, x.current_address?.pincode]] : []),
-            ]}
+            head={["Address type", "Address", "City", "District", "Country", "State", "PIN"]}
+            rows={[s.address, x.current_same === false ? x.current_address : s.address].map((a, i) => [i ? "Current" : "Permanent", a?.line, a?.city, a?.district, a?.country || "India", a?.state, a?.pincode])}
             empty=""
           />
         </Block>
         <Block title="Education" to="education">
           <Register
-            head={["Level", "Institute", "Board / University", "Degree / Stream", "Years", "Passing year", "% / CGPA", ...(s.category === "college" ? ["Roll No."] : [])]}
-            rows={EDU_ROWS.map((r) => {
+            head={["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "Location", "State", "Degree / Stream", "Branch", ...(s.category === "college" ? ["Roll No."] : [])]}
+            rows={EDU_ROWS.filter((r, i) => i < 3 || edu(r.key)).map((r) => {
               const e = edu(r.key);
-              return [r.label, e?.institution, e?.board, e?.stream, e?.start_year || e?.end_year ? `${e?.start_year ?? "?"} – ${e?.end_year ?? "?"}` : null, e?.year_of_passing, e?.score, ...(s.category === "college" ? [r.key === "B.Tech / B.E" ? x.college_info?.roll_no : null] : [])];
+              const label = r.key === "12th / Diploma" ? (e && ["12th", "PUC", "Diploma"].includes(e.level) ? e.level : "12th / PUC") : r.label;
+              return [label, e?.institution, e?.board, e?.start_year, e?.year_of_passing, e?.score, e?.location && e.location !== e.state ? e.location : null, e?.state, e?.stream, x.edu_branch?.[r.key], ...(s.category === "college" ? [r.key === "B.Tech / B.E" ? x.college_info?.roll_no : null] : [])];
             })}
             empty=""
           />
@@ -403,7 +419,9 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
 
       <TabPanel id="attendance" className="space-y-3">
         <Panel title={`Attendance · ${p.attendance.pct}% in the last 30 days`}>
-          <p className="mb-2 text-[13px] text-[#475569]">Biometric {p.attendance.bySource.biometric} · Zoom {p.attendance.bySource.zoom} · TeamViewer {p.attendance.bySource.teamviewer} sessions recorded</p>
+          <p className="mb-2 text-[13px] text-[#475569]">
+            {(["biometric", "zoom", "teamviewer"] as const).map((src) => `${CHANNELS[src]}: ${srcHours(src)} known h`).join(" · ")} · <b>Total known recorded {srcHours()} h</b>
+          </p>
           <Register
             head={["Date", "Biometric IN / OUT", "Zoom IN / OUT", "TeamViewer IN / OUT", "Known hours"]}
             rows={days.map((d) => [fmtDate(d), inOut(d, "biometric"), inOut(d, "zoom"), inOut(d, "teamviewer"), hours(d)])}
@@ -526,12 +544,12 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         <Panel title="Offers & joining">
           <Register head={["Company", "Designation", "Package", "Joining date", "Status"]} rows={offers.map((a) => [a.company, a.role, a.package, fmtDate(a.doj), APPLICATION_STATUSES.find(([k]) => k === a.status)?.[1]])} empty="No offers yet." />
         </Panel>
-      </TabPanel>
-
-      <TabPanel id="resumes" className="space-y-3">
         <Panel title="Multiple resumes">
           <Register head={["Resume title", "Domain", "Version", "Default"]} rows={(d360?.resumes ?? []).map((r) => [r.title, r.domain, r.version, r.is_default ? "Yes" : ""])} empty="No resumes yet. Students add them from their portal." />
         </Panel>
+      </TabPanel>
+
+      <TabPanel id="resumes" className="space-y-3">
         <Panel title="Documents (Photo, Resume, ID Proof)">
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[40rem] text-[13px]">

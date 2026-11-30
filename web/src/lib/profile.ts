@@ -2,7 +2,7 @@ import "server-only";
 import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
 import type { AcademicRefRow, PrevTrainingRow } from "./types-profile";
-import { EDU_ROWS, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
+import { EDU_ROWS, SECONDARY_LEVELS, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
 
 export type ProfileMode = "staff" | "student";
 
@@ -19,7 +19,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
   const full_name = g("full_name");
   if (!full_name || full_name.length < 2) throw new Error("Full name is required");
 
-  const address = group("address", ["line", "city", "district", "state", "pincode"]);
+  const address = group("address", ["line", "city", "district", "state", "pincode", "country"]);
   const currentSame = on("extra.current_same");
   const prev = current.extra ?? {};
 
@@ -34,6 +34,11 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
   const employment: EmploymentRow[] = rowsOf<EmploymentRow>("emp", 8, (i) => ({
     company: g(`emp.${i}.company`) || undefined,
     designation: g(`emp.${i}.designation`) || undefined,
+    department: g(`emp.${i}.department`) || undefined,
+    domain: g(`emp.${i}.domain`) || undefined,
+    employee_id: g(`emp.${i}.employee_id`) || undefined,
+    relevant_months: g(`emp.${i}.relevant_months`) || undefined,
+    reason: g(`emp.${i}.reason`) || undefined,
     from: g(`emp.${i}.from`) || undefined,
     to: g(`emp.${i}.to`) || undefined,
     ctc: g(`emp.${i}.ctc`) || undefined,
@@ -54,9 +59,10 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     department: g(`bgv.${i}.department`) || undefined,
     phone: g(`bgv.${i}.phone`) || undefined,
     email: g(`bgv.${i}.email`) || undefined,
-  }), (r) => Boolean(r.faculty || r.college || r.phone));
+  }), (r) => Boolean(r.faculty || r.phone || r.email));
 
   const prev_training: PrevTrainingRow[] = rowsOf<PrevTrainingRow>("ptr", 6, (i) => ({
+    trained: g(`ptr.${i}.trained`) || undefined,
     institute: g(`ptr.${i}.institute`) || undefined,
     course: g(`ptr.${i}.course`) || undefined,
     faculty: g(`ptr.${i}.faculty`) || undefined,
@@ -73,7 +79,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     phone_whatsapp: on("extra.phone_whatsapp"),
     alt_whatsapp: on("extra.alt_whatsapp"),
     current_same: currentSame,
-    current_address: currentSame ? address : group("current", ["line", "city", "district", "state", "pincode"]),
+    current_address: currentSame ? address : group("current", ["line", "city", "district", "state", "pincode", "country"]),
     ...(form.has("before.designation")
       ? { before: { designation: g("before.designation") || undefined, from: g("before.from") || undefined, to: g("before.to") || undefined, location: g("before.location") || undefined } }
       : {}),
@@ -81,6 +87,10 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ...(form.has("career_objective") ? { career_objective: g("career_objective")?.slice(0, 500) || undefined } : {}),
     ...(form.has("emp.present") ? { career_gaps } : {}),
     ...(form.has("gap.from") ? { career_gap: group("gap", ["from", "to", "reason"]) } : {}),
+    ...(form.has("extra.native_district") ? { native_district: g("extra.native_district") || undefined, native_state: g("extra.native_state") || undefined } : {}),
+    ...(form.has("edu.present")
+      ? { edu_branch: Object.fromEntries(EDU_ROWS.map((r, i) => [r.key, g(`edu.${i}.branch`) || ""]).filter(([, v]) => v)) }
+      : {}),
     ...(form.has("famemail.present") ? { family_email: group("famemail", ["father", "mother", "spouse"]) } : {}),
     ...(form.has("bgv.present") ? { academic_refs } : {}),
     ...(form.has("ptr.present") ? { prev_training } : {}),
@@ -138,14 +148,17 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       payment_plan: opt("payment_plan"),
       referred_by: opt("referred_by"),
       lead_source: opt("lead_source"),
+      ...(form.has("counsellor_id") ? { counsellor_id: opt("counsellor_id") } : {}),
       placement_consent: on("placement_consent"),
       placement_eligible: on("placement_eligible"),
     } satisfies Partial<Student>);
   }
 
   const num = (k: string) => (g(k) ? Number(g(k)) : null);
+  const picked = g("edu.1.level");
   const education: Omit<Education, "id" | "student_id">[] = EDU_ROWS.map((r, i) => ({
-    level: r.key,
+    // The 12th-level row keeps the level chosen in the grid (12th, PUC or Diploma).
+    level: i === 1 && picked && (SECONDARY_LEVELS as readonly string[]).includes(picked) ? picked : r.key,
     board: opt(`edu.${i}.board`),
     stream: opt(`edu.${i}.stream`),
     institution: opt(`edu.${i}.institution`),
@@ -154,7 +167,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     year_of_passing: num(`edu.${i}.year`),
     score: opt(`edu.${i}.score`),
     state: opt(`edu.${i}.state`),
-    location: opt(`edu.${i}.state`),
+    location: form.has(`edu.${i}.location`) ? opt(`edu.${i}.location`) : opt(`edu.${i}.state`),
   }));
 
   const refs = mode === "staff" ? { zoom: g("ref.zoom")?.toLowerCase() || null, teamviewer: opt("ref.teamviewer"), biometric: opt("ref.biometric") } : null;

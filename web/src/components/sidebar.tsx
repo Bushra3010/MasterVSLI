@@ -46,7 +46,6 @@ import {
   Send,
   Wallet,
   type LucideIcon, CalendarRange, Trophy, HandCoins, ListChecks, TriangleAlert, ClipboardList, CalendarCheck, Award, LifeBuoy, Clock } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -143,6 +142,22 @@ const staffNav: Section[] = [
   },
 ];
 
+/** The ERP 360 main menu: these workspaces are always listed; every other module sits under "More workspaces". */
+const primaryNav: (Item & { adminOnly?: boolean })[] = [
+  { href: "/dashboard", label: "Control center", icon: LayoutDashboard },
+  { href: "/students", label: "Student", icon: Users },
+  { href: "/leads", label: "Lead", icon: Filter },
+  { href: "/colleges", label: "College", icon: Building2 },
+  { href: "/hr-contacts", label: "HR & Placement", icon: Contact },
+  { href: "/fees", label: "Finance", icon: IndianRupee },
+  { href: "/finance/tenants", label: "Tenant", icon: Home, adminOnly: true },
+  { href: "/finance", label: "Unified payment grid", icon: PieChart, adminOnly: true },
+  { href: "/hr", label: "Staff & Payroll", icon: UserCog },
+  { href: "/lab", label: "Lab & IT", icon: Monitor },
+  { href: "/communication", label: "Marketing", icon: MessageCircle },
+  { href: "/enrich", label: "Corporate & Projects", icon: Cpu },
+];
+
 const collegeNav: Section[] = [
   {
     title: "College portal",
@@ -217,57 +232,62 @@ const studentNav: Section[] = [
 ];
 const alumniSection: Section = { title: "Alumni", items: [{ href: "/portal/alumni", label: "Alumni Profile", icon: Users }] };
 
+const isActive = (path: string, href: string) =>
+  path === href || (href !== "/portal" && href !== "/finance" && href !== "/incentives" && href !== "/portal/earn" && path.startsWith(href + "/"));
+
+const ITEM = "block w-full rounded-[6px] border-l-[3px] px-2.5 py-[7px] text-left text-[12px] leading-tight";
+const itemClass = (active: boolean) => clsx(ITEM, active ? "border-[#e68a4b] bg-[#e1ebf5] font-medium text-[#20354b]" : "border-transparent text-white hover:bg-white/10");
+
 export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: string; name: string; demo: boolean; signOut: () => Promise<void>; alumni?: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const nav = (role === "student" ? (alumni ? [studentNav[0], alumniSection, ...studentNav.slice(1)] : studentNav) : role === "college" ? collegeNav : staffNav).filter((sec) => !sec.adminOnly || role === "super_admin" || role === "admin");
+  const [more, setMore] = useState(false);
+  const admin = role === "super_admin" || role === "admin";
+  const staff = role !== "student" && role !== "college";
+  const nav = (role === "student" ? (alumni ? [studentNav[0], alumniSection, ...studentNav.slice(1)] : studentNav) : role === "college" ? collegeNav : staffNav).filter((sec) => !sec.adminOnly || admin);
+
+  // Staff: the ERP 360 main list, then every other module under "More workspaces ▾" (the open one always shows).
+  const primary = primaryNav.filter((i) => !i.adminOnly || admin);
+  const primaryHrefs = new Set(primary.map((i) => i.href));
+  const extras = [...new Map(nav.flatMap((sec) => sec.items).filter((i) => !primaryHrefs.has(i.href)).map((i) => [i.href, i])).values()];
+  const activeHref = staff ? [...primary, ...extras].filter((i) => isActive(path, i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href : undefined;
+
+  const link = ({ href, label }: Item, hidden = false) => (
+    <Link key={href} href={href} hidden={hidden} onClick={() => setOpen(false)} className={itemClass(staff ? activeHref === href : isActive(path, href))}>
+      {label}
+    </Link>
+  );
 
   const body = (
     <div className="flex h-full flex-col">
-      <div className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-4">
-        <Image src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" width={190} height={45} unoptimized priority className="h-10 w-auto" />
-      </div>
-      <nav className="flex-1 overflow-y-auto px-3 py-3">
-        {nav.map((sec) => (
-          <div key={sec.title} className="mb-3">
-            <div className="px-2 pb-1.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase">{sec.title}</div>
-            <div className="space-y-0.5">
-              {sec.items.map(({ href, label, icon: Icon }) => {
-                const active = path === href || (href !== "/portal" && href !== "/finance" && href !== "/incentives" && href !== "/portal/earn" && path.startsWith(href + "/"));
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={() => setOpen(false)}
-                    className={clsx(
-                      "flex items-center gap-2.5 rounded-[5px] px-2.5 py-2 text-[13px]",
-                      active ? "bg-brand-soft font-medium text-brand" : "text-[#515b73] hover:bg-slate-50 hover:text-brand",
-                    )}
-                  >
-                    <Icon size={16} className="shrink-0" />
-                    <span className="leading-tight">{label}</span>
-                  </Link>
-                );
-              })}
+      <nav className="flex-1 space-y-[3px] overflow-y-auto p-1.5">
+        {staff ? (
+          <>
+            {primary.map((i) => link(i))}
+            {extras.map((i) => link(i, !more && activeHref !== i.href))}
+            <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className={itemClass(false)}>
+              More workspaces {more ? "▴" : "▾"}
+            </button>
+          </>
+        ) : (
+          nav.map((sec) => (
+            <div key={sec.title} className="mb-2">
+              <div className="px-2.5 pb-1 text-[10px] font-medium tracking-wide text-[#9fb3c8] uppercase">{sec.title}</div>
+              <div className="space-y-[3px]">{sec.items.map((i) => link(i))}</div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </nav>
-      <div className="shrink-0 border-t border-line p-3">
+      <div className="shrink-0 border-t border-white/10 p-2">
         {demo && <div className="mb-2 rounded-[5px] bg-amber-50 px-2 py-1 text-[11px] text-amber-800">Demo mode: data resets on restart</div>}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-xs font-medium text-white">
-              {name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-[13px] font-medium text-navy">{name}</div>
-              <div className="text-[11px] text-muted capitalize">{role}</div>
-            </div>
+        <div className="flex items-center justify-between gap-1">
+          <div className="min-w-0">
+            <div className="truncate text-[12px] font-medium text-white">{name}</div>
+            <div className="text-[11px] text-[#9fb3c8] capitalize">{role.replace("_", " ")}</div>
           </div>
           <form action={signOut}>
-            <button className="rounded-[5px] p-2 text-muted hover:bg-slate-100 hover:text-brand" title="Sign out">
-              <LogOut size={16} />
+            <button className="rounded-[5px] p-1.5 text-[#9fb3c8] hover:bg-white/10 hover:text-white" title="Sign out">
+              <LogOut size={15} />
             </button>
           </form>
         </div>
@@ -277,18 +297,18 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
 
   return (
     <>
-      <div className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-line bg-white px-4 py-2 lg:hidden">
-        <Image src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" width={150} height={36} unoptimized priority className="h-8 w-auto" />
-        <button onClick={() => setOpen(true)} className="p-2" aria-label="Open menu">
-          <Menu size={20} />
+      <div className="no-print sticky top-0 z-30 flex items-center justify-between border-b-2 border-[#e68a4b] bg-[linear-gradient(110deg,#17283e,#28445e)] px-3 py-2 text-white lg:hidden">
+        <span className="text-[15px] font-bold"><span className="text-[#ffac72]">MASTER VLSI</span> · ERP 360°</span>
+        <button onClick={() => setOpen(true)} className="rounded-[6px] bg-white p-1.5 text-[#211849]" aria-label="Open menu">
+          <Menu size={18} />
         </button>
       </div>
-      <aside className="no-print fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-line bg-white lg:block">{body}</aside>
+      <aside className="no-print fixed top-[44px] bottom-0 left-0 z-20 hidden w-[170px] bg-[#182a40] lg:block">{body}</aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 bg-white shadow-xl">
-            <button className="absolute top-4 right-3 p-1" onClick={() => setOpen(false)} aria-label="Close menu">
+          <aside className="absolute inset-y-0 left-0 w-60 bg-[#182a40] pt-10 shadow-xl">
+            <button className="absolute top-2 right-2 rounded p-1 text-white" onClick={() => setOpen(false)} aria-label="Close menu">
               <X size={18} />
             </button>
             {body}

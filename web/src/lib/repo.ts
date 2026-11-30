@@ -192,8 +192,11 @@ export function createRepo(db: Store) {
     },
 
     async createStudent(input: NewStudentInput): Promise<Student> {
-      const [course] = await db.select<Course>("courses", { eq: { id: input.course_id } });
-      const existing = await db.select<Student>("students", { order: { column: "enrollment_no", ascending: false }, limit: 1 });
+      // Independent reads and writes run together: each database round trip from the server costs time.
+      const [[course], existing] = await Promise.all([
+        db.select<Course>("courses", { eq: { id: input.course_id } }),
+        db.select<Student>("students", { order: { column: "enrollment_no", ascending: false }, limit: 1 }),
+      ]);
       const lastNo = Number(existing[0]?.enrollment_no?.replace(/\D/g, "") || "2026000");
       const [student] = await db.insert<Student>("students", [
         {
@@ -226,7 +229,7 @@ export function createRepo(db: Store) {
           client_id: input.client_id || null,
         },
       ]);
-      for (const a of input.allocations.filter((x) => x.amount > 0)) {
+      const addAllocation = async (a: NewStudentInput["allocations"][number]) => {
         const [alloc] = await db.insert<Allocation>("fee_allocations", [{ student_id: student.id, vendor_id: a.vendor_id, amount: a.amount, account: a.account ?? "paka" }]);
         const n = Math.max(1, a.installments);
         const per = Math.round(a.amount / n);
@@ -243,9 +246,12 @@ export function createRepo(db: Store) {
             status: "pending" as const,
           })),
         );
-      }
-      if (input.email) await db.update<AccessRow>("student_access", { student_id: student.id, channel: "zoom" }, { external_ref: input.email });
-      await db.update<AccessRow>("student_access", { student_id: student.id, channel: "biometric" }, { external_ref: student.enrollment_no });
+      };
+      await Promise.all([
+        ...input.allocations.filter((x) => x.amount > 0).map(addAllocation),
+        input.email ? db.update<AccessRow>("student_access", { student_id: student.id, channel: "zoom" }, { external_ref: input.email }) : null,
+        db.update<AccessRow>("student_access", { student_id: student.id, channel: "biometric" }, { external_ref: student.enrollment_no }),
+      ]);
       return student;
     },
 

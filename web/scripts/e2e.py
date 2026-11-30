@@ -498,9 +498,11 @@ _, _, html = get("/students/new", ADMIN)
 check("new college offered on the next admission", "E2E Engineering College" in html)
 
 # 20. full logo everywhere
-for p, ck in [("/login", ""), ("/dashboard", ADMIN), (f"/documents/{serial}", ADMIN), ("/verify/" + serial, "")]:
+for p, ck in [("/login", ""), (f"/documents/{serial}", ADMIN), ("/verify/" + serial, "")]:
     _, _, html = get(p, ck)
     check(f"full logo on {p.split('/')[1] or 'login'}", "logo-official.png" in html)
+_, _, html = get("/dashboard", ADMIN)
+check("ERP 360 header and main menu on dashboard", "MASTER VLSI" in html and "ERP 360°" in html and "More workspaces" in html and ">Control center<" in html)
 s, h, raw = http("GET", "/logo-official.png", "")
 check("official logo image is served", s == 200 and raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) > 20000)
 
@@ -698,7 +700,7 @@ s, loc, body = submit(CS + "/edit", ADMIN, f, {
 check("enhanced profile saves", s in (302, 303, 307) and "saved=1" in loc, f"status {s} loc {loc} {text(body)[:300]}")
 _, _, html = get(loc or CS, ADMIN)
 t = text(html)
-for needle in ["State Board (Karnataka)", "2015 – 2016", "VTU", "8.4", "22 PG Hostel", "WhatsApp", "e2e.zoom@example.com", "E2E-BIO-77", "TV-E2E-1",
+for needle in ["State Board (Karnataka)", "2015", "VTU", "8.4", "22 PG Hostel", "WhatsApp", "e2e.zoom@example.com", "E2E-BIO-77", "TV-E2E-1",
                "Graduate Engineer", "2024-07 – 2026-01", "Meta", "50 LPA", "John Mathew", "Mr Suresh", "Dr Anil Kumar", "Profile saved"]:
     check(f"profile shows {needle!r}", needle in t)
 _, _, html = get(CS + "/edit", ADMIN)
@@ -725,7 +727,7 @@ check("documents limited to photo, resume, ID proof", 'value="photo"' in html an
 
 # student edits own profile from the portal; office re-verifies
 s, final, html = get("/portal/profile", STU)
-check("student can open My Profile", s == 200 and final == "/portal/profile" and "Save profile" in html)
+check("student can open My Profile", s == 200 and final == "/portal/profile" and "Save All" in html)
 check("student form hides office-only fields", 'name="ref.zoom"' not in html and 'name="validity_end"' not in html and 'name="after.company"' not in html)
 f = find_form(html, must=["full_name", "family.father_name"])
 s, _, body = submit("/portal/profile", STU, f, {"family.father_name": "E2E Father Self", "edu.2.institution": "E2E Self College"})

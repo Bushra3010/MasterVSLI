@@ -37,6 +37,7 @@ export interface Address {
   district?: string;
   state?: string;
   pincode?: string;
+  country?: string;
 }
 export interface Family {
   father_name?: string;
@@ -301,6 +302,7 @@ export const DOC_KINDS: Record<string, string> = {
   resume: "Resume",
   photo: "Photo",
   id_proof: "ID proof",
+  address_proof: "Address proof",
   certificate: "Certificate",
   other: "Other",
 };
