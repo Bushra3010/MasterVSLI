@@ -150,12 +150,13 @@ export function createHrRepo(db: Store) {
     },
 
     /** Log a conversation, then advance the stage and the next follow-up in one step. */
-    async contact(id: string, input: { mode: string; activity: string; outcome: string; remarks: string; stage?: HrStage | ""; nextAt?: string | null; nextNote?: string }, by: string) {
+    /** One interaction (ERP 360 "Record interaction"): `callDate` may be today or earlier; `relationship` updates the HR's relationship status. */
+    async contact(id: string, input: { mode: string; activity: string; outcome: string; remarks: string; stage?: HrStage | ""; nextAt?: string | null; nextNote?: string; callDate?: string | null; relationship?: RelationshipStatus | "" }, by: string) {
       if (input.remarks.trim().length < 3) throw new Error("Write what was discussed");
       const [hr] = await db.select<HrContact>("hr_contacts", { eq: { id } });
       if (!hr) throw new Error("HR not found");
       await db.insert<HrCall>("hr_calls", [{
-        hr_id: id, call_date: todayISO(), mode: input.mode || "call",
+        hr_id: id, call_date: input.callDate && input.callDate <= todayISO() ? input.callDate : todayISO(), mode: input.mode || "call",
         activity: input.activity || "Follow-up", outcome: input.outcome || "Connected",
         remarks: input.remarks.trim().slice(0, 2000), by_name: by, created_at: new Date().toISOString(),
       }]);
@@ -164,6 +165,7 @@ export function createHrRepo(db: Store) {
         next_follow_up: input.nextAt ?? null,
         follow_up_note: input.nextNote?.trim().slice(0, 300) || null,
         last_verified: todayISO(),
+        ...(input.relationship ? { relationship_status: input.relationship } : {}),
       });
     },
 
@@ -171,7 +173,9 @@ export function createHrRepo(db: Store) {
      * Move an HR to a new company. The previous stint is closed with a relieving date and
      * keeps its own email and designation; nothing historical is rewritten.
      */
-    async changeCompany(id: string, input: { company: string; designation?: string; email?: string; from: string; location?: string; replacementHrId?: string | null }, by: string) {
+    async changeCompany(id: string, input: { company: string; designation?: string; email?: string; from: string; location?: string; replacementHrId?: string | null; lastDay?: string | null }, by: string) {
+      // ERP 360: the last working date must come before the new joining date.
+      if (input.lastDay && input.lastDay >= input.from) throw new Error("The last working date must be before the joining date");
       const [hr] = await db.select<HrContact>("hr_contacts", { eq: { id } });
       if (!hr) throw new Error("HR not found");
       if (!input.company.trim()) throw new Error("Give the new company");
@@ -179,7 +183,7 @@ export function createHrRepo(db: Store) {
       const open = history.filter((h) => !h.to_date);
       for (const h of open)
         await db.update<HrHistory>("hr_company_history", { id: h.id }, {
-          to_date: input.from,
+          to_date: input.lastDay || input.from,
           ...(h.official_email ? {} : { official_email: hr.email ?? null }),
           replacement_hr_id: input.replacementHrId ?? null,
         });

@@ -67,6 +67,10 @@ export interface LeadSettings { id: number; report_time: string; report_email?: 
 export interface CounsellorDay {
   name: string;
   allocated: number;
+  /** Tasks completed that day (ERP 360 "Completed"). Older saved reports may lack it. */
+  completed?: number;
+  /** Follow-ups, visits, fee talks and notes recorded that day (ERP 360 "Activities"). */
+  activities?: number;
   attended: number;
   pending: number;
   connected: number;

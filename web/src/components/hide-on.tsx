@@ -2,7 +2,8 @@
 
 import { usePathname } from "next/navigation";
 
-/** Renders children everywhere except the given path (the dashboard shows its own copy in place). */
-export function HideOn({ path, children }: { path: string; children: React.ReactNode }) {
-  return usePathname() === path ? null : <>{children}</>;
+/** Renders children everywhere except the given path (or, with `prefix`, any path under it). */
+export function HideOn({ path, prefix, children }: { path?: string; prefix?: string; children: React.ReactNode }) {
+  const p = usePathname();
+  return p === path || (prefix && (p === prefix || p.startsWith(`${prefix}/`))) ? null : <>{children}</>;
 }

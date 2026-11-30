@@ -3,20 +3,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { DataGrid } from "@/components/data-grid";
-import { FormActions, FormGrid, FormGroup, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { FormActions, FormGrid, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
 import { Flash } from "@/components/student360";
 import { Badge, PageHeader, Stat } from "@/components/ui";
 import { nowMs } from "@/lib/calendar";
-import { fmtDate, istDateTime } from "@/lib/format";
+import { fmtDate, istDateTime, todayISO } from "@/lib/format";
 import { createLeadRepo } from "@/lib/leads";
 import { waNumber } from "@/lib/messaging";
 import { getRepo } from "@/lib/server";
 import { getStore, isAdmin, requireStaff } from "@/lib/session";
 import { FOLLOW_UP_OUTCOMES, LEAD_STAGES, PRIORITY_TONE, stageLabel, type LeadActivity } from "@/lib/types";
-import { moveLeadAction, updateLeadAction } from "../../crm-actions";
-import { allocateAction, archiveLeadAction, completeTaskAction, restoreLeadAction } from "../actions";
-import { AllocationFields, FollowUpForm, initials, srcTone } from "../parts";
+import { lastContact, leadDetails } from "@/lib/leads";
+import { moveLeadAction } from "../../crm-actions";
+import { allocateAction, archiveLeadAction, completeTaskAction, editLeadAction, restoreLeadAction } from "../actions";
+import { AddLeadForm, AllocationFields, FeeForm, FollowUpForm, initials, srcTone, VisitForm } from "../parts";
 
 /** One lead, laid out like ERP 360's lead record: one tab per part of the conversation towards admission. */
 export const LEAD_RECORD_TABS = [
@@ -27,15 +28,15 @@ export const LEAD_RECORD_TABS = [
   { id: "fee", label: "Fee Discussion" },
   { id: "allocation", label: "Allocation History" },
   { id: "admission", label: "Admission Conversion" },
-  { id: "tasks", label: "Tasks" },
-  { id: "details", label: "Edit Lead" },
+  // Opened by the "Edit" button, as in ERP 360.
+  { id: "details", label: "Edit Lead", hidden: true },
 ];
 
 const dash = <span className="text-slate-300">—</span>;
 const v = (x: ReactNode) => (x === null || x === undefined || x === "" ? dash : x);
-const kindLabel = (k: string) => ({ follow_up: "Follow-up", stage: "Stage change", allocation: "Allocation", created: "Created", archive: "Archive", note: "Note" })[k] ?? k.replace(/_/g, " ");
-const isVisit = (a: LeadActivity) => ["visit_scheduled", "visited"].includes(a.outcome ?? "") || /\b(visit|demo)/i.test(a.summary);
-const isFee = (a: LeadActivity) => a.outcome === "admission_pending" || /\b(fee|fees|payment|emi|instal|discount|scholarship)/i.test(a.summary);
+const kindLabel = (k: string) => ({ follow_up: "Follow-up", visit: "Visit & demo", fee: "Fee discussion", details: "Lead details", stage: "Stage change", allocation: "Allocation", created: "Created", archive: "Archive", note: "Note" })[k] ?? k.replace(/_/g, " ");
+const isVisit = (a: LeadActivity) => a.kind === "visit" || (a.kind === "follow_up" && (["visit_scheduled", "visited"].includes(a.outcome ?? "") || /\b(visit|demo)/i.test(a.summary)));
+const isFee = (a: LeadActivity) => a.kind === "fee" || (a.kind === "follow_up" && (a.outcome === "admission_pending" || /\b(fee|fees|payment|emi|instal|discount|scholarship)/i.test(a.summary)));
 
 /** "Field | Details | Field | Details" table, as on the ERP 360 overview. */
 function FieldTable({ rows }: { rows: [string, ReactNode][] }) {
@@ -145,13 +146,12 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
   const fees = acts.filter(isFee);
   const followUps = acts.filter((a) => a.kind === "follow_up");
   const student = l.student_id ? students.find((s) => s.id === l.student_id) : undefined;
-  const courseCodes = courses.map((c) => c.code);
   const course = courses.find((c) => c.code === l.course_code);
   const overdue = Boolean(l.next_follow_up && Date.parse(l.next_follow_up) < now && !closed);
-  const stageTone = l.stage === "lost" ? "red" : l.stage === "enrolled" ? "green" : "amber";
   const hasOutcome = (k: string) => FOLLOW_UP_OUTCOMES.some((o) => o.key === k);
-  const visitPreset = l.stage === "visit_scheduled" ? "visited" : "visit_scheduled";
-  const feePreset = "admission_pending";
+  const details = leadDetails(allActs, l.id);
+  const last = lastContact(allActs, l.id);
+  const owner = l.assigned_to ?? null;
 
   const followUpPanel = (tab: string, outcome?: string, note?: string) =>
     closed ? (
@@ -159,7 +159,7 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
     ) : (
       <>
         {note && <p className="mb-2 text-[12px] text-muted">{note}</p>}
-        <FollowUpForm leadId={l.id} back={back(tab)} taskId={open[0]?.id} outcome={outcome && hasOutcome(outcome) ? outcome : undefined} />
+        <FollowUpForm leadId={l.id} back={back(tab)} taskId={open[0]?.id} outcome={outcome && hasOutcome(outcome) ? outcome : undefined} counsellors={counsellors} owner={owner} />
       </>
     );
 
@@ -183,15 +183,17 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
         photo={<span className="grid size-full place-items-center bg-brand-soft text-base font-medium text-brand">{initials(l.full_name)}</span>}
         status={
           <span className="flex flex-wrap items-center gap-1.5">
-            <Badge tone={stageTone}>{stageLabel(l.stage)}</Badge>
+            <b className="text-[#23354b]">{stageLabel(l.stage)} | {l.assigned_to ?? "Unassigned"}</b>
             {l.priority && l.priority !== "normal" && <Badge tone={PRIORITY_TONE[l.priority]}>{l.priority} priority</Badge>}
             {l.archived && <Badge tone="slate">Archived</Badge>}
-            <span className="text-[#475569]">Counsellor: <b>{l.assigned_to ?? "Unassigned"}</b></span>
             <Badge tone={srcTone(l.source)}>{l.source}</Badge>
+            <span className="text-[#475569]">Last contact: {last ? <>{last.by_name} {istDateTime(last.created_at)} — {last.summary}</> : "— None"}</span>
             <span className={overdue ? "font-medium text-red-600" : "text-[#475569]"}>Next follow-up: <b>{l.next_follow_up ? istDateTime(l.next_follow_up) : "—"}</b></span>
           </span>
         }
       >
+        <TabLink to="details" className="btn-ghost py-1 text-xs">Edit</TabLink>
+        {admin && !l.archived && <TabLink to="allocation" className="btn-ghost py-1 text-xs">Allocate</TabLink>}
         {l.phone && <a href={`tel:${l.phone}`} className="btn-ghost py-1 text-xs"><Phone size={13} /> Call</a>}
         {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="btn-ghost py-1 text-xs"><MessageCircle size={13} /> WhatsApp</a>}
       </RecordHeader>
@@ -261,7 +263,9 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
           <FieldTable rows={[
             ["Full name", l.full_name], ["Lead ID", l.lead_no],
             ["Mobile", l.phone], ["Email", l.email],
-            ["Location", l.city], ["Education", l.education],
+            ["Alternate mobile", details.alt_phone], ["City", l.city],
+            ["Qualification", l.education], ["College / Company", details.org],
+            ["Category", details.category ?? "Individual"], ["Priority", l.priority === "normal" ? "Medium" : l.priority],
           ]} />
         </Block>
         <Block title="Enquiry & allocation" to="allocation">
@@ -316,58 +320,49 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
 
       {/* ---------------------------------------------------------------- Add Follow-up */}
       <TabPanel id="followup" className="space-y-3">
-        <Panel title="Complete follow-up" id="follow-up">
+        <Panel title={`Conversation history (${followUps.length})`}>
+          <ActivityGrid list={followUps} fileName={`lead-${l.lead_no ?? l.id}-follow-ups`} empty="No recorded conversations" />
+        </Panel>
+        <Panel title="Add follow-up" id="follow-up">
           {l.next_follow_up && (
             <div className="mb-3 rounded-[5px] border border-amber-200 bg-amber-50 p-2 text-[13px]">
-              <b className="font-medium text-navy">Next follow-up</b> <span className="text-orange-700">{istDateTime(l.next_follow_up)}</span> · Action: {l.follow_up_note ?? "—"}
+              <b className="font-medium text-navy">Next follow-up</b> <span className="text-orange-700">{istDateTime(l.next_follow_up)}</span> · {l.follow_up_note ?? "—"}
             </div>
           )}
-          {followUpPanel("followup", undefined, "Conversation remarks and the next action are mandatory (except when closing the lead). The outcome moves the lead's stage.")}
+          {followUpPanel("followup")}
         </Panel>
       </TabPanel>
 
       {/* ---------------------------------------------------------------- Visit & Demo */}
       <TabPanel id="visit" className="space-y-3">
         <Panel title="Visit & demo">
+          {closed ? <p className="text-[13px] text-muted">This lead is closed.</p> : <VisitForm leadId={l.id} back={back("visit")} counsellors={counsellors} owner={owner} status={l.stage === "visit_scheduled" ? "visited" : "visit_scheduled"} />}
+        </Panel>
+        <Panel title={`Visits & demos (${visits.length})`}>
           <FieldTable rows={[
-            ["Current stage", stageLabel(l.stage)], ["Next follow-up", l.next_follow_up ? istDateTime(l.next_follow_up) : null],
             ["Visit scheduled on", l.stage_dates?.visit_scheduled ? istDateTime(l.stage_dates.visit_scheduled) : null], ["Visited on", l.stage_dates?.visited ? istDateTime(l.stage_dates.visited) : null],
-            ["Mode preference", l.mode_pref], ["Batch preference", l.batch_pref],
           ]} />
-        </Panel>
-        <Panel title={`Visit & demo conversations (${visits.length})`}>
-          <ActivityGrid list={visits} fileName={`lead-${l.lead_no ?? l.id}-visits`} empty="No visit or demo recorded yet — schedule one with the follow-up below." />
-        </Panel>
-        <Panel title={l.stage === "visit_scheduled" ? "Record the visit" : "Schedule a visit / demo"}>
-          {followUpPanel("visit", visitPreset, "A visit or demo is recorded as a follow-up: choose “Visit scheduled” with the visit date as the next date, or “Visited the institute” after the visit.")}
+          <div className="mt-2"><ActivityGrid list={visits} fileName={`lead-${l.lead_no ?? l.id}-visits`} empty="No visit or demo recorded yet." /></div>
         </Panel>
       </TabPanel>
 
       {/* ---------------------------------------------------------------- Fee Discussion */}
       <TabPanel id="fee" className="space-y-3">
         <Panel title="Fee discussion">
-          <FieldTable rows={[
-            ["Course", course ? `${course.code} · ${course.name}` : l.course_code], ["Fee plan", l.fee_plan],
-            ["Batch preference", l.batch_pref], ["Mode", l.mode_pref],
-            ["Admission pending since", l.stage_dates?.admission_pending ? fmtDate(l.stage_dates.admission_pending) : null], ["Stage", stageLabel(l.stage)],
-          ]} />
-          <div className="mt-2"><TabLink to="details">Edit fee plan</TabLink></div>
+          <FeeForm leadId={l.id} back={back("fee")} counsellors={counsellors} owner={owner} fee={course?.fee} plan={l.fee_plan} />
         </Panel>
-        <Panel title={`Fee conversations (${fees.length})`}>
-          <ActivityGrid list={fees} fileName={`lead-${l.lead_no ?? l.id}-fees`} empty="No fee discussion recorded yet — follow-ups that mention the fee, or move the lead to Admission pending, appear here." />
-        </Panel>
-        <Panel title="Record a fee discussion">
-          {followUpPanel("fee", feePreset, "Record what was discussed about the fee (plan, instalments, discount). “Admission pending (fee / documents)” moves the lead towards admission.")}
+        <Panel title={`Fee discussions (${fees.length})`}>
+          <ActivityGrid list={fees} fileName={`lead-${l.lead_no ?? l.id}-fees`} empty="No fee discussion recorded yet." />
         </Panel>
       </TabPanel>
 
-      {/* ---------------------------------------------------------------- Allocation History */}
+      {/* ---------------------------------------------------------------- Allocation History (allocations and the lead's tasks) */}
       <TabPanel id="allocation" className="space-y-3">
         <Panel title={`Allocation history (${allocs.length})`}>
           <DataGrid
             fileName={`lead-${l.lead_no ?? l.id}-allocations`}
             minWidth="min-w-[48rem]"
-            empty="Not allocated yet."
+            empty="No records"
             columns={[{ key: "when", label: "When" }, { key: "fromto", label: "From → To" }, { key: "mode", label: "Type" }, { key: "deadline", label: "Deadline" }, { key: "priority", label: "Priority" }, { key: "ins", label: "Instructions" }, { key: "by", label: "By" }]}
             rows={allocs.map((a) => ({
               key: a.id,
@@ -397,22 +392,62 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
             </form>
           </Panel>
         )}
+        <Panel title={`Assigned tasks (${tasks.length})`}>
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[48rem] text-[13px]">
+              <thead><tr><th>Task</th><th>Counsellor</th><th>Due</th><th>Priority</th><th>Status</th><th>Complete / remarks</th></tr></thead>
+              <tbody>
+                {[...open, ...done].map((t) => (
+                  <tr key={t.id} className={t.status === "pending" && t.due_at && Date.parse(t.due_at) < now ? "bg-red-50" : ""}>
+                    <td className="px-2 py-1.5">{t.title}</td>
+                    <td className="px-2 py-1.5">{t.status === "pending" ? t.assigned_to : t.completed_by ?? t.assigned_to}</td>
+                    <td className="px-2 py-1.5 whitespace-nowrap text-xs">{t.due_at ? istDateTime(t.due_at) : "—"}</td>
+                    <td className="px-2 py-1.5"><Badge tone={PRIORITY_TONE[t.priority]}>{t.priority}</Badge></td>
+                    <td className="px-2 py-1.5"><Badge tone={t.status === "pending" ? "amber" : t.status === "completed" ? "green" : "slate"}>{t.status}</Badge></td>
+                    <td className="px-2 py-1.5">
+                      {t.status === "pending" ? (
+                        <form action={completeTaskAction.bind(null, t.id)} className="flex items-center gap-1">
+                          <input type="hidden" name="back" value={back("allocation")} />
+                          <input name="remarks" placeholder="Task remark" aria-label="Task remark" className="input w-36 py-1 text-[11px]" />
+                          <button className="rounded-[5px] border border-line px-2 py-1 text-[11px]">Done</button>
+                        </form>
+                      ) : <span className="text-xs">{t.remarks ?? "—"}</span>}
+                    </td>
+                  </tr>
+                ))}
+                {!tasks.length && <tr><td colSpan={6} className="px-2 py-2 text-muted">No records</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[11px] text-muted">Completing a task does not close the lead; the lead stays open until its stage is closed.</p>
+        </Panel>
       </TabPanel>
 
       {/* ---------------------------------------------------------------- Admission Conversion */}
       <TabPanel id="admission" className="space-y-3">
         <Panel title="Admission conversion">
-          <FieldTable rows={[
-            ["Admission status", <Badge key="s" tone={stageTone}>{l.stage === "enrolled" ? "Converted" : l.stage === "lost" ? "Closed — not interested" : ["visited", "admission_pending"].includes(l.stage) ? "Ready for admission" : "In follow-up"}</Badge>],
-            ["Stage", stageLabel(l.stage)],
-            ["Enquiry date", fmtDate(l.created_at)], ["Converted on", fmtDate(l.stage_dates?.enrolled)],
-            ["Student", student ? <Link key="st" href={`/students/${student.id}`} className="text-brand underline">{student.full_name} ({student.enrollment_no})</Link> : null], ["Course", l.course_code],
-          ]} />
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {!closed && <Link href={`/students/new?lead=${l.id}`} className="btn bg-orange-500 text-white hover:bg-orange-600"><GraduationCap size={14} /> Convert to Admission</Link>}
-            {student && <Link href={`/students/${student.id}`} className="btn-ghost">Open student record</Link>}
-          </div>
-          <p className="mt-2 text-xs text-muted">Converting opens the admission form with the lead&apos;s name, mobile, email, city and course already filled in — nothing is typed twice.</p>
+          {student ? (
+            <p className="text-[13px]">Converted on {fmtDate(l.stage_dates?.enrolled)} — <Link href={`/students/${student.id}`} className="text-brand underline">{student.full_name} ({student.enrollment_no})</Link></p>
+          ) : closed ? (
+            <p className="text-[13px] text-muted">This lead is closed — not interested.</p>
+          ) : (
+            /* Saving opens the admission form with these details and the lead's name, mobile, email, city and course filled in. */
+            <form action="/students/new">
+              <input type="hidden" name="lead" value={l.id} />
+              <FormGrid cols={3}>
+                <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+                <SelectField label="Student category" name="category" value={details.category === "College" ? "college" : details.category === "Corporate" ? "corporate" : "normal"} options={[["normal", "Normal"], ["college", "College"], ["corporate", "Corporate"]]} />
+                <TextField label="College / Company" name="org" value={details.org} />
+                <TextField label="University / Employee ID" name="identity" />
+                <TextField label="Joining date" name="joining" type="date" value={todayISO()} />
+                <TextField label="Fee" name="fee" type="number" min={0} value={course?.fee ?? 90000} />
+                <TextAreaField label="Notes" name="notes" wide="full" />
+              </FormGrid>
+              <FormActions note="Opens the admission form with these details filled in — nothing is typed twice.">
+                <button className="btn-primary"><GraduationCap size={14} /> Save</button>
+              </FormActions>
+            </form>
+          )}
         </Panel>
         <Panel title="Stage timeline">
           <DataGrid
@@ -428,79 +463,10 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
         </Panel>
       </TabPanel>
 
-      {/* ---------------------------------------------------------------- Tasks */}
-      <TabPanel id="tasks" className="space-y-3">
-        <Panel title={`Open tasks (${open.length})`}>
-          <div className="overflow-x-auto">
-            <table className="grid-edit min-w-[40rem] text-[13px]">
-              <thead><tr><th>Task</th><th>Counsellor</th><th>Due</th><th>Priority</th><th>Complete</th></tr></thead>
-              <tbody>
-                {open.map((t) => (
-                  <tr key={t.id} className={t.due_at && Date.parse(t.due_at) < now ? "bg-red-50" : ""}>
-                    <td className="px-2 py-1.5">{t.title}</td>
-                    <td className="px-2 py-1.5">{t.assigned_to}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap text-xs">{t.due_at ? istDateTime(t.due_at) : "—"}</td>
-                    <td className="px-2 py-1.5"><Badge tone={PRIORITY_TONE[t.priority]}>{t.priority}</Badge></td>
-                    <td className="px-2 py-1.5">
-                      <form action={completeTaskAction.bind(null, t.id)} className="flex items-center gap-1">
-                        <input type="hidden" name="back" value={back("tasks")} />
-                        <input name="remarks" placeholder="Task remark" aria-label="Task remark" className="input w-36 py-1 text-[11px]" />
-                        <button className="rounded-[5px] border border-line px-2 py-1 text-[11px]">Done</button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-                {!open.length && <tr><td colSpan={5} className="px-2 py-2 text-muted">No open tasks.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-[11px] text-muted">Completing a task does not close the lead; the lead stays open until its stage is closed.</p>
-        </Panel>
-        <Panel title={`Completed & cancelled tasks (${done.length})`}>
-          <DataGrid
-            fileName={`lead-${l.lead_no ?? l.id}-tasks`}
-            empty="No completed tasks."
-            columns={[{ key: "task", label: "Task" }, { key: "status", label: "Status" }, { key: "by", label: "By" }, { key: "when", label: "When" }, { key: "remarks", label: "Remarks" }]}
-            rows={done.map((t) => ({
-              key: t.id,
-              values: [t.title, t.status, t.completed_by ?? t.assigned_to, t.completed_at ?? t.created_at, t.remarks ?? ""],
-              cells: [
-                t.title,
-                <Badge key="s" tone={t.status === "completed" ? "green" : "slate"}>{t.status}</Badge>,
-                t.completed_by ?? t.assigned_to,
-                <span key="w" className="whitespace-nowrap text-xs">{istDateTime(t.completed_at ?? t.created_at)}</span>,
-                <span key="r" className="text-xs">{t.remarks ?? "—"}</span>,
-              ],
-            }))}
-          />
-        </Panel>
-      </TabPanel>
-
-      {/* ---------------------------------------------------------------- Edit Lead */}
+      {/* ---------------------------------------------------------------- Edit Lead (opened by "Edit") */}
       <TabPanel id="details" className="space-y-3">
-        <Panel title="Student & course details">
-          <form action={updateLeadAction.bind(null, l.id)}>
-            <FormGroup title="Contact details" first>
-              <FormGrid cols={2}>
-                {([["phone", "Mobile"], ["email", "Email"], ["city", "Location"], ["education", "Education"]] as const).map(([k, label]) => (
-                  <TextField key={k} label={label} name={k} value={(l[k] as string) ?? ""} />
-                ))}
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Course & preferences">
-              <FormGrid cols={2}>
-                {([["batch_pref", "Batch preference"], ["mode_pref", "Mode"], ["fee_plan", "Fee plan"]] as const).map(([k, label]) => (
-                  <TextField key={k} label={label} name={k} value={(l[k] as string) ?? ""} />
-                ))}
-                <SelectField label="Course" name="course_code" value={l.course_code ?? ""} blank="—" options={courseCodes} />
-                <TextAreaField label="Remarks" name="remarks" value={l.remarks ?? ""} />
-              </FormGrid>
-            </FormGroup>
-            <FormActions note={`${l.lead_no ?? ""} · the name, source and stage are changed through follow-ups and allocation.`}>
-              <Link href={self} className="btn-ghost">Cancel</Link>
-              <button className="btn-primary">Save details</button>
-            </FormActions>
-          </form>
+        <Panel title="Edit Lead">
+          <AddLeadForm action={editLeadAction.bind(null, l.id)} lead={l} details={details} counsellors={counsellors} admin={admin} cols={3} />
         </Panel>
       </TabPanel>
     </RecordTabs>

@@ -143,15 +143,17 @@ const staffNav: Section[] = [
 ];
 
 /** The ERP 360 main menu: these workspaces are always listed; every other module sits under "More workspaces". */
-const primaryNav: (Item & { adminOnly?: boolean })[] = [
+const primaryNav: (Item & { adminOnly?: boolean; staffOnly?: boolean })[] = [
   { href: "/dashboard", label: "Control center", icon: LayoutDashboard },
   { href: "/students", label: "Student", icon: Users },
   { href: "/leads", label: "Lead", icon: Filter },
   { href: "/colleges", label: "College", icon: Building2 },
   { href: "/hr-contacts", label: "HR & Placement", icon: Contact },
-  { href: "/fees", label: "Finance", icon: IndianRupee },
+  // Admins see the Finance module; other staff see student fees.
+  { href: "/finance", label: "Finance", icon: PieChart, adminOnly: true },
+  { href: "/fees", label: "Finance", icon: IndianRupee, staffOnly: true },
   { href: "/finance/tenants", label: "Tenant", icon: Home, adminOnly: true },
-  { href: "/finance", label: "Unified payment grid", icon: PieChart, adminOnly: true },
+  { href: "/finance/transactions", label: "Unified payment grid", icon: Receipt, adminOnly: true },
   { href: "/hr", label: "Staff & Payroll", icon: UserCog },
   { href: "/lab", label: "Lab & IT", icon: Monitor },
   { href: "/communication", label: "Marketing", icon: MessageCircle },
@@ -233,7 +235,7 @@ const studentNav: Section[] = [
 const alumniSection: Section = { title: "Alumni", items: [{ href: "/portal/alumni", label: "Alumni Profile", icon: Users }] };
 
 const isActive = (path: string, href: string) =>
-  path === href || (href !== "/portal" && href !== "/finance" && href !== "/incentives" && href !== "/portal/earn" && path.startsWith(href + "/"));
+  path === href || (href !== "/portal" && href !== "/incentives" && href !== "/portal/earn" && path.startsWith(href + "/"));
 
 const ITEM = "block w-full rounded-[6px] border-l-[3px] px-2.5 py-[7px] text-left text-[12px] leading-tight";
 const itemClass = (active: boolean) => clsx(ITEM, active ? "border-[#e68a4b] bg-[#e1ebf5] font-medium text-[#20354b]" : "border-transparent text-white hover:bg-white/10");
@@ -247,9 +249,9 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
   const nav = (role === "student" ? (alumni ? [studentNav[0], alumniSection, ...studentNav.slice(1)] : studentNav) : role === "college" ? collegeNav : staffNav).filter((sec) => !sec.adminOnly || admin);
 
   // Staff: the ERP 360 main list, then every other module under "More workspaces ▾" (the open one always shows).
-  const primary = primaryNav.filter((i) => !i.adminOnly || admin);
+  const primary = primaryNav.filter((i) => (!i.adminOnly || admin) && (!i.staffOnly || !admin));
   const primaryHrefs = new Set(primary.map((i) => i.href));
-  const extras = [...new Map(nav.flatMap((sec) => sec.items).filter((i) => !primaryHrefs.has(i.href)).map((i) => [i.href, i])).values()];
+  const extras = [...new Map(nav.flatMap((sec) => sec.items).filter((i) => !primaryHrefs.has(i.href) && !(admin && i.href.startsWith("/finance"))).map((i) => [i.href, i])).values()];
   const activeHref = staff ? [...primary, ...extras].filter((i) => isActive(path, i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href : undefined;
 
   const link = ({ href, label }: Item, hidden = false) => (

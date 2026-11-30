@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { FormTabs, type FormTab } from "@/components/form-tabs";
 import { Badge, ModuleTabs, PageHeader } from "@/components/ui";
@@ -29,22 +30,48 @@ import { saveRowAction } from "../crm-actions";
 import { addHrAction } from "./actions";
 import { Database, HR_TABS, HrProfile, type HCtx } from "./tabs";
 import { activities, companyProfile, drives as drivesTab, feedback as feedbackTab, interest, placements, reports } from "./tabs2";
+import { refAdd, refAlumni, refBulk, refCompanies, refCreateDrive, refDashboard, refDatabase, refFollowups, refRelations, refReminders, refReports, refSettings } from "./tabs3";
 
 export const metadata = { title: "HR management" };
 
+/** The menu, in the ERP 360 reference order. */
 const TABS: [string, string][] = [
-  ["dashboard", "Dashboard"], ["database", "HR Database"], ["pipeline", "Relationship Pipeline"],
-  ["requirements", "Hiring Requirements"], ["drives", "Drives & Reminders"], ["interest", "Student Interest"],
-  ["placements", "Placement Pipeline"], ["companies", "Company 360°"], ["activities", "Pending Activities"],
-  ["feedback", "Feedback"], ["reports", "Staff Reports"], ["reminders", "Reminder Centre"],
+  ["dashboard", "Dashboard"], ["database", "HR Database"], ["companies", "Companies"], ["add", "Add HR"], ["bulk", "Bulk Import"],
+  ["relations", "Staff Relations"], ["followups", "Follow-ups"], ["requirements", "Hiring Requirements"], ["drives", "Upcoming Drives"],
+  ["create-drive", "Create Drive"], ["interest", "Profile Sharing"], ["placements", "Placement History"], ["reminders", "Reminders"],
+  ["reports", "Reports"], ["alumni", "Alumni"], ["feedback", "HR Feedback"], ["settings", "Settings"],
 ];
+/** Sections that left the menu but keep working at their old URLs. */
+const UNLISTED = ["pipeline", "activities"];
 /** The older per-HR page used these tab names. */
 const ALIAS: Record<string, string> = { overview: "database", history: "database", calls: "database", opps: "database", notes: "database", edit: "database" };
+
+/** Every section's body, by tab key. `database` is handled in the page (add / profile / edit sub-views). */
+const VIEWS: Record<string, (c: HCtx) => ReactNode> = {
+  dashboard: (c) => <>{refDashboard(c)}{HR_TABS.dashboard(c)}</>,
+  companies: (c) => <div className="space-y-5">{refCompanies(c)}{companyProfile(c)}</div>,
+  add: refAdd,
+  bulk: () => refBulk(),
+  relations: refRelations,
+  followups: refFollowups,
+  requirements: HR_TABS.requirements,
+  drives: drivesTab,
+  "create-drive": refCreateDrive,
+  interest,
+  placements,
+  reminders: (c) => <div className="space-y-5">{refReminders(c)}{HR_TABS.reminders(c)}</div>,
+  reports: (c) => <div className="space-y-5">{refReports(c)}{reports(c)}</div>,
+  alumni: refAlumni,
+  feedback: feedbackTab,
+  settings: refSettings,
+  pipeline: HR_TABS.pipeline,
+  activities,
+};
 
 export default async function HrContactsPage({ searchParams }: PageProps<"/hr-contacts">) {
   const sp = await searchParams;
   const raw = typeof sp.tab === "string" ? ALIAS[sp.tab] ?? sp.tab : "dashboard";
-  const tab = TABS.some(([k]) => k === raw) ? raw : "dashboard";
+  const tab = TABS.some(([k]) => k === raw) || UNLISTED.includes(raw) ? raw : "dashboard";
   const session = await requireStaff();
   const repo = await getRepo();
   const db = await getStore();
@@ -83,7 +110,7 @@ export default async function HrContactsPage({ searchParams }: PageProps<"/hr-co
       <PageHeader
         title="HR Management 360°"
         subtitle="HR database with permanent IDs, relationship pipeline, employment history, company-wise current and previous HRs, staff relationships and hiring requirements."
-        actions={<Link href="/hr-contacts?tab=database&add=1" className="btn-primary"><Plus size={15} /> Add HR</Link>}
+        actions={<Link href="/hr-contacts?tab=add" className="btn-primary"><Plus size={15} /> Add HR</Link>}
         tabs={<ModuleTabs label="HR management sections" items={TABS.map(([k, l]) => ({ href: `/hr-contacts?tab=${k}`, label: l, active: tab === k }))} />}
       />
       <Flash sp={sp} />
@@ -101,15 +128,8 @@ export default async function HrContactsPage({ searchParams }: PageProps<"/hr-co
               </div>
               {sp.edit === "1" ? <EditHrForm hr={selected} staff={staff as Staff[]} /> : <HrProfile c={c} hr={selected} />}
             </div>
-          ) : <Database c={c} />
-      ) : tab === "drives" ? drivesTab(c)
-        : tab === "interest" ? interest(c)
-        : tab === "placements" ? placements(c)
-        : tab === "companies" ? companyProfile(c)
-        : tab === "activities" ? activities(c)
-        : tab === "feedback" ? feedbackTab(c)
-        : tab === "reports" ? reports(c)
-        : HR_TABS[tab]?.(c)}
+          ) : <div className="space-y-5">{refDatabase(c)}<Database c={c} hideSearch /></div>
+      ) : VIEWS[tab]?.(c)}
     </>
   );
 }

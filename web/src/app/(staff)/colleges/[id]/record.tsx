@@ -118,7 +118,7 @@ export async function CollegeRecord({ id, sp, initial }: { id: string; sp: Recor
   const now = nowMs();
   const today = todayISO();
   const byCollege = { eq: { college_id: id } };
-  const [me, tpos, mous, drives, allStudents, acts, refs, opps, events, feedback, finance, docs, leads, staff, courses, interactions, letters, applications] = await Promise.all([
+  const [me, tpos, mous, drives, allStudents, acts, refs, opps, events, feedback, finance, docs, leads, staff, courses, interactions, letters, applications, logins, submissions] = await Promise.all([
     repo.staffForUser(session.userId, session.email),
     db.select<TpoContact>("tpo_contacts", { ...byCollege, order: { column: "name" } }),
     db.select<Mou>("mous", { ...byCollege, order: { column: "start_date", ascending: false } }),
@@ -137,6 +137,8 @@ export async function CollegeRecord({ id, sp, initial }: { id: string; sp: Recor
     db.select<TpoInteraction>("tpo_interactions", { order: { column: "on_date", ascending: false } }),
     db.select<Letter>("issued_letters"),
     db.select<StudentApplication>("student_applications"),
+    db.select<{ user_id: string }>("college_logins", byCollege).catch(() => [] as { user_id: string }[]),
+    db.select<{ id: string; status: string }>("college_submissions", byCollege).catch(() => [] as { id: string; status: string }[]),
   ]);
   const myName = me?.full_name ?? session.name;
   const students = allStudents.filter((s) => s.college_id === id);
@@ -172,16 +174,46 @@ export async function CollegeRecord({ id, sp, initial }: { id: string; sp: Recor
         tabs={<RecordTabStrip label="College sections" />}
       />
       <RecordHeader name={x.name} code={x.code ?? undefined} status={statusBadge}>
-        <span className="text-[12px] text-[#475569]">{location || "Location not set"}</span>
-        <Badge tone="blue">{collegeStageLabel(stageOf(x))}</Badge>
-        <span className="text-[12px] text-[#475569]">Owner: <b>{x.assigned_to ?? "Unassigned"}</b></span>
-        <TabLink to="basic" className="btn-ghost py-1 text-xs">Edit</TabLink>
+        <span className="text-[12px] text-[#475569]">{x.city || "City not set"} · {collegeStageLabel(stageOf(x))} · {x.assigned_to ?? "Unassigned"}</span>
+        <TabLink to="basic" className="btn-ghost py-1 text-xs">Edit College</TabLink>
         <TabLink to="history" className="btn-ghost py-1 text-xs">Log follow-up</TabLink>
       </RecordHeader>
       <Flash sp={sp} />
 
       {/* ---------------------------------------------------------------- Overview */}
       <TabPanel id="overview" className="space-y-3">
+        {/* ERP 360 College Profile: strength figures, then one tile per register for this college. */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+          {([
+            ["Student Strength", x.student_strength ?? 0, "basic"],
+            ["Target Students", x.target_students ?? 0, "basic"],
+            ["Active Students", students.length - alumni.length, "students"],
+            ["Alumni", alumni.length, "students"],
+            ["Placed Alumni", alumni.filter(placed).length, "students"],
+            ["Contacts", tpos.length, "contacts"],
+            ["References", refs.length, "students"],
+            ["Incoming Leads", submissions.filter((r) => r.status === "pending").length, "/colleges?tab=incoming"],
+            ["Activities", acts.length + talks.length, "history"],
+            ["Opportunities", opps.length, "opportunities"],
+            ["MoU", mous.length, "mou"],
+            ["Seminars", events.length, "events"],
+            ["Student Leads", studentLeads.length, "students"],
+            ["Admissions", students.length, "students"],
+            ["Training", students.filter((s2) => s2.status === "active").length, "students"],
+            ["Attendance", students.filter((s2) => s2.status === "active").length, `/colleges?tab=attendance`],
+            ["Internships", internships.length, "students"],
+            ["Placements", drives.length, "placements"],
+            ["Finance", finance.length, "finance"],
+            ["Documents", docs.length, "documents"],
+            ["College Portal", logins.length, "/colleges?tab=portal"],
+            ["Reminders", reminders.length, "history"],
+            ["Feedback", feedback.length, "/colleges?tab=feedback"],
+          ] as [string, number, string][]).map(([label, n, to]) => {
+            const body = <><span className="block text-[11px] text-[#475569]">{label}</span><b className="text-[18px] text-[#23354b]">{n}</b></>;
+            const cls = "block rounded-[9px] border border-[#dce4ed] bg-white px-2.5 py-1.5 text-left shadow-sm hover:border-[#e68a4b]";
+            return to.startsWith("/") ? <Link key={label} href={to} className={cls}>{body}</Link> : <TabLink key={label} to={to} className={`${cls} w-full`}>{body}</TabLink>;
+          })}
+        </div>
         <h2 className="text-[16px] font-bold text-[#23354b]">Complete college overview</h2>
         <div className="grid gap-3 lg:grid-cols-3">
           <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
@@ -257,32 +289,26 @@ export async function CollegeRecord({ id, sp, initial }: { id: string; sp: Recor
       <RecordForm action={saveRowAction.bind(null, "colleges")}>
         <input type="hidden" name="id" value={x.id} />
         <TabPanel id="basic" className="space-y-3">
-          <Panel title="Basic Information">
-            <FormGroup title="College" first>
-              <FormGrid cols={4}>
-                <TextField label="College name" name="name" value={f("name")} required wide />
-                <TextField label="Code" name="code" value={f("code")} />
-                <TextField label="Type" name="college_type" value={f("college_type")} />
-                <TextField label="Affiliation" name="affiliation" value={f("affiliation")} wide />
-                <TextField label="Departments" name="departments" value={f("departments")} placeholder="e.g. ECE, EEE, CSE" wide />
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Location & partnership">
-              <FormGrid cols={4}>
-                <TextField label="City" name="city" value={f("city")} />
-                <TextField label="State" name="state" value={f("state")} />
-                <TextField label="Partner since" name="since" type="date" value={f("since")} />
-                <SelectField label="Status" name="status" value={x.status ?? "partner"} options={[["partner", "Partner"], ["prospect", "Prospect"], ["inactive", "Inactive"]]} />
-                <TextField label="Website" name="website" value={f("website")} wide />
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Strength & targets">
-              <FormGrid cols={4}>
-                <TextField label="Student strength" name="student_strength" type="number" min={0} value={x.student_strength ?? 0} />
-                <TextField label="Target students" name="target_students" type="number" min={0} value={x.target_students ?? 0} />
-              </FormGrid>
-            </FormGroup>
-            <FormActions note="Pipeline stage and staff allocation are changed from Follow-ups & History."><button className="btn-primary">Save college</button></FormActions>
+          <Panel title="Profile / Edit · Colleges">
+            {/* ERP 360 "Profile / Edit · Colleges" fields, in its order. */}
+            <FormGrid cols={3}>
+              <TextField label="College Name" name="name" value={f("name")} required />
+              <TextField label="City" name="city" value={f("city")} />
+              <TextField label="University" name="affiliation" value={f("affiliation")} />
+              <TextField label="College Code" name="code" value={f("code")} />
+              <SelectField label="College Type" name="college_type" value={f("college_type")} blank="Select" options={[...new Set(["Engineering", "Autonomous", "Affiliated", "Deemed University", "Private University", "Polytechnic", ...(f("college_type") ? [f("college_type")] : [])])]} />
+              <TextField label="State" name="state" value={f("state")} />
+              <TextField label="Website" name="website" value={f("website")} />
+              <TextField label="Student Strength" name="student_strength" type="number" min={0} value={x.student_strength ?? 0} />
+              <TextField label="Target Students" name="target_students" type="number" min={0} value={x.target_students ?? 0} />
+              <SelectField label="Information Source" name="source" value={f("source")} blank="Select" options={[...new Set(["Staff research", "Student", "Alumni", "Public registration", "Seminar", "Referral", ...(f("source") ? [f("source")] : [])])]} />
+              <TextField label="Departments" name="departments" value={f("departments")} placeholder="e.g. ECE, EEE, CSE" />
+              <TextField label="Partner since" name="since" type="date" value={f("since")} />
+              <SelectField label="Status" name="status" value={x.status ?? "partner"} options={[["partner", "Partner"], ["prospect", "Prospect"], ["inactive", "Inactive"]]} />
+              <TextField label="Assigned Staff" name="assigned_view" value={x.assigned_to ?? "Unassigned"} readOnly />
+              <TextField label="Stage" name="stage_view" value={collegeStageLabel(stageOf(x))} readOnly />
+            </FormGrid>
+            <FormActions note="Assigned Staff and Stage change through allocation and follow-ups (Follow-ups & History)."><button className="btn-primary">Save Record</button></FormActions>
           </Panel>
         </TabPanel>
       </RecordForm>

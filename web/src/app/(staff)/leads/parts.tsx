@@ -6,7 +6,9 @@ import { fmtDate, istDateTime, todayISO } from "@/lib/format";
 import { waNumber } from "@/lib/messaging";
 import { FOLLOW_UP_OUTCOMES, LEAD_PRIORITIES, LEAD_STAGES, PRIORITY_TONE, stageLabel, type Lead, type LeadActivity, type LeadAllocation, type LeadTask, type Staff } from "@/lib/types";
 import { moveLeadAction, updateLeadAction } from "../crm-actions";
-import { addLeadAction, allocateAction, archiveLeadAction, followUpAction } from "./actions";
+import { DataGrid } from "@/components/data-grid";
+import { lastContact } from "@/lib/leads";
+import { addLeadAction, allocateAction, archiveLeadAction, feeAction, followUpAction, visitAction } from "./actions";
 
 export const SOURCES = ["Website", "WhatsApp", "Referral", "Instagram", "Google", "Walk-in", "Manual call", "College / TPO", "Bulk upload"];
 export const srcTone = (s: string) => (s === "Website" ? "blue" : s === "WhatsApp" ? "green" : s === "Referral" ? "violet" : "slate") as "blue" | "green" | "violet" | "slate";
@@ -48,56 +50,155 @@ export function LeadCard({ l, href, now }: { l: Lead; href: string; now: number 
   );
 }
 
-export function AddLeadForm({ courses, counsellors, admin }: { courses: string[]; counsellors: Staff[]; admin: boolean }) {
+/** ERP 360 lead sources first, then the ones this ERP already records. */
+export const REF_SOURCES = ["Website", "WhatsApp", "Referral", "Walk-in", "Social media", "College seminar", "Corporate enquiry", "Other"];
+export const LEAD_CATEGORIES = ["Individual", "College", "Corporate"];
+/** ERP 360 priority list: High / Medium / Low ("Medium" is stored as normal). */
+export const PRIORITY_OPTIONS: [string, string][] = [["high", "High"], ["normal", "Medium"], ["low", "Low"]];
+const withCurrent = (list: string[], v?: string | null) => (v && !list.includes(v) ? [...list, v] : list);
+
+/**
+ * ERP 360 "Add Lead" (and "Edit Lead" when `lead` is given): Name, Mobile, Email, Alternate mobile, City, Qualification,
+ * College / Company, Category, Source, Counsellor, Next follow-up, Priority.
+ */
+export function AddLeadForm({ counsellors, admin, me, lead, details = {}, action, cols = 2, buttonLabel = "Save" }: {
+  courses?: string[]; counsellors: Staff[]; admin: boolean; me?: string; lead?: Lead; details?: Partial<Record<string, string>>;
+  action?: (form: FormData) => void | Promise<void>; cols?: 1 | 2 | 3 | 4; buttonLabel?: string;
+}) {
+  const next = lead?.next_follow_up ? istDateTime(lead.next_follow_up).slice(0, 10) : lead ? "" : todayISO();
+  const owner = lead ? lead.assigned_to ?? "__none" : admin ? "__none" : me ?? "__none";
   return (
-    <form id="add" action={addLeadAction}>
-      <FormGroup title="New lead — contact details" first>
-        <FormGrid cols={2}>
-          <TextField label="Full name" name="full_name" required wide />
-          <TextField label="Mobile *" name="phone" hint="The mobile number is checked against all leads and registered students." />
-          <TextField label="Email" name="email" type="email" />
-          <TextField label="City" name="city" />
-        </FormGrid>
-      </FormGroup>
-      <FormGroup title="Enquiry">
-        <FormGrid cols={2}>
-          <SelectField label="Source" name="source" options={SOURCES} />
-          <SelectField label="Course" name="course_code" blank="Course?" options={courses} />
-          <SelectField label="Assign to" name="assigned_to" blank="Assign to me" options={counsellors.map((s) => s.full_name)} wide />
-          <TextField label="Remarks" name="remarks" wide />
-          {admin && <div className="sm:col-span-2"><CheckField label="Save even if the mobile number already exists" name="allow_duplicate" inline /></div>}
-        </FormGrid>
-      </FormGroup>
+    <form id={lead ? undefined : "add"} action={action ?? addLeadAction}>
+      <FormGrid cols={cols}>
+        <TextField label="Name" name="full_name" required value={lead?.full_name} />
+        <TextField label="Mobile" name="phone" value={lead?.phone} hint={lead ? undefined : "Checked against all leads and registered students."} />
+        <TextField label="Email" name="email" type="email" value={lead?.email} />
+        <TextField label="Alternate mobile" name="alt_phone" value={details.alt_phone} />
+        <TextField label="City" name="city" value={lead?.city} />
+        <TextField label="Qualification" name="education" value={lead?.education} />
+        <TextField label="College / Company" name="org" value={details.org} />
+        <SelectField label="Category" name="category" value={details.category ?? "Individual"} options={withCurrent(LEAD_CATEGORIES, details.category)} />
+        <SelectField label="Source" name="source" value={lead?.source ?? "Website"} options={withCurrent(REF_SOURCES, lead?.source)} />
+        {admin || !lead ? (
+          <SelectField label="Counsellor" name="assigned_to" value={owner} disabled={!admin && Boolean(lead)}>
+            <option value="__none">Unassigned</option>
+            {counsellors.map((s) => <option key={s.id} value={s.full_name}>{s.full_name}</option>)}
+          </SelectField>
+        ) : <TextField label="Counsellor" name="counsellor_view" value={lead.assigned_to ?? "Unassigned"} readOnly />}
+        <TextField label="Next follow-up" name="next_follow_up" type="date" value={next} />
+        <SelectField label="Priority" name="priority" value={lead?.priority === "urgent" ? "urgent" : lead?.priority ?? "normal"} options={lead?.priority === "urgent" ? [...PRIORITY_OPTIONS, ["urgent", "Urgent"]] : PRIORITY_OPTIONS} />
+        {admin && !lead && <div className="sm:col-span-2"><CheckField label="Save even if the mobile number already exists" name="allow_duplicate" inline /></div>}
+      </FormGrid>
       <FormActions>
-        <button className="btn-primary">Save lead</button>
+        <button className="btn-primary">{buttonLabel}</button>
       </FormActions>
     </form>
   );
 }
 
-/** Follow-up completion: remarks and next action are mandatory (except when closing the lead). */
-export function FollowUpForm({ leadId, back, taskId, outcome }: { leadId: string; back: string; taskId?: string; outcome?: string }) {
+const METHODS = ["Phone call", "WhatsApp", "Email", "Visit"];
+const RESULTS = ["Connected", "Not answered", "Busy", "Message sent", "Replied", "Wrong number"];
+
+/**
+ * ERP 360 "Add Follow-up": Date, Time, Contacted by, Method, Outcome, Stage, Next date, Next time and
+ * Discussion / commitment / reason. The discussion is mandatory, and so is the next date unless the lead is closed.
+ */
+export function FollowUpForm({ leadId, back, taskId, outcome, counsellors = [], owner }: { leadId: string; back: string; taskId?: string; outcome?: string; counsellors?: Staff[]; owner?: string | null }) {
+  const today = todayISO();
   return (
     <form action={followUpAction.bind(null, leadId)}>
       <input type="hidden" name="back" value={back} />
       {taskId && <input type="hidden" name="task_id" value={taskId} />}
-      <FormGroup title="Conversation" first>
-        <FormGrid cols={2}>
-          <SelectField label="Outcome" name="outcome" required value={outcome} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, o.label] as const)} wide />
-          <TextAreaField label="Conversation remarks" name="remarks" required minLength={5} placeholder="What was discussed?" />
-        </FormGrid>
-      </FormGroup>
-      <FormGroup title="Next step">
-        <FormGrid cols={2}>
-          <TextField label="Next action *" name="next_action" placeholder="e.g. Share fee structure, confirm visit" wide />
-          <TextField label="Next date *" name="next_date" type="date" min={todayISO()} />
-          <TextField label="Time" name="next_time" type="time" value="11:00" />
-        </FormGrid>
-      </FormGroup>
-      <FormActions>
-        <button className="btn-primary">Complete follow-up</button>
+      <input type="hidden" name="next_action" value="" />
+      <FormGrid cols={3}>
+        <TextField label="Date" name="contact_date" type="date" value={today} max={today} />
+        <TextField label="Time" name="contact_time" type="time" value="10:00" />
+        <SelectField label="Contacted by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <SelectField label="Method" name="method" value="Phone call" options={METHODS} />
+        <SelectField label="Outcome" name="result" value="Connected" options={RESULTS} />
+        <SelectField label="Stage" name="outcome" required value={outcome} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, stageLabel(o.stage)] as const)} />
+        <TextField label="Next date" name="next_date" type="date" value={today} min={today} />
+        <TextField label="Next time" name="next_time" type="time" value="11:00" />
+        <div />
+        <TextAreaField label="Discussion / commitment / reason" name="remarks" required minLength={5} wide="full" />
+      </FormGrid>
+      <FormActions note="The stage moves the lead in the pipeline; the next date becomes a follow-up task (not needed when the lead is closed).">
+        <button className="btn-primary">Save follow-up</button>
       </FormActions>
     </form>
+  );
+}
+
+/** ERP 360 "Visit & Demo": Handled by, Visit status, Visit date, Notes. */
+export function VisitForm({ leadId, back, counsellors, owner, status }: { leadId: string; back: string; counsellors: Staff[]; owner?: string | null; status: "visit_scheduled" | "visited" }) {
+  return (
+    <form action={visitAction.bind(null, leadId)}>
+      <input type="hidden" name="back" value={back} />
+      <FormGrid cols={3}>
+        <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <SelectField label="Visit status" name="visit_status" value={status} options={[["visit_scheduled", "Visit scheduled"], ["visited", "Visited"]]} />
+        <TextField label="Visit date" name="visit_date" type="date" value={todayISO()} required />
+        <TextAreaField label="Notes" name="notes" wide="full" />
+      </FormGrid>
+      <FormActions><button className="btn-primary">Save</button></FormActions>
+    </form>
+  );
+}
+
+/** ERP 360 "Fee Discussion": Handled by, Fee, GST %, Plan, Notes. */
+export function FeeForm({ leadId, back, counsellors, owner, fee, plan }: { leadId: string; back: string; counsellors: Staff[]; owner?: string | null; fee?: number | null; plan?: string | null }) {
+  return (
+    <form action={feeAction.bind(null, leadId)}>
+      <input type="hidden" name="back" value={back} />
+      <FormGrid cols={4}>
+        <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <TextField label="Fee" name="fee" type="number" min={1} value={fee ?? 90000} required />
+        <TextField label="GST %" name="gst" type="number" min={0} max={28} value={18} />
+        <SelectField label="Plan" name="plan" value={plan && ["Installments", "Full payment", "Pay after placement"].includes(plan) ? plan : "Installments"} options={["Installments", "Full payment", "Pay after placement"]} />
+        <TextAreaField label="Notes" name="notes" wide="full" />
+      </FormGrid>
+      <FormActions><button className="btn-primary">Save</button></FormActions>
+    </form>
+  );
+}
+
+/** The ERP 360 lead list: [select] · Name / Mobile · Stage · Counsellor · Last contact / Discussion · Next follow-up · Action. */
+export function LeadTable({ leads, acts, admin, select = false, fileName = "leads", empty = "No records", next }: {
+  leads: Lead[]; acts: LeadActivity[]; admin: boolean; select?: boolean; fileName?: string; empty?: string;
+  /** Overrides the "Next follow-up" cell (e.g. a task's due time and action). */
+  next?: (l: Lead) => { at?: string | null; note?: string | null };
+}) {
+  return (
+    <DataGrid
+      fileName={fileName}
+      minWidth="min-w-[60rem]"
+      empty={empty}
+      columns={[
+        ...(select ? [{ key: "sel", label: "" }] : []),
+        { key: "name", label: "Name / Mobile" }, { key: "stage", label: "Stage" }, { key: "counsellor", label: "Counsellor" },
+        { key: "last", label: "Last contact / Discussion" }, { key: "next", label: "Next follow-up" }, { key: "act", label: "Action" },
+      ]}
+      rows={leads.map((l) => {
+        const last = lastContact(acts, l.id);
+        const n = next ? next(l) : { at: l.next_follow_up, note: l.follow_up_note };
+        return {
+          key: l.id,
+          values: [...(select ? [""] : []), `${l.full_name} ${l.phone ?? ""} ${l.lead_no ?? ""}`, stageLabel(l.stage), l.assigned_to ?? "Unassigned", last ? `${last.created_at} ${last.by_name ?? ""} ${last.summary}` : "Not contacted", `${n.at ?? ""} ${n.note ?? ""}`, ""],
+          cells: [
+            ...(select ? [<input key="sel" type="checkbox" name="ids" value={l.id} aria-label={`Select ${l.full_name}`} />] : []),
+            <span key="n"><Link href={leadHref(l.id)} className="font-medium text-brand hover:underline">{l.full_name}</Link><div className="text-[11px] text-muted">{l.phone ?? "—"}</div></span>,
+            <span key="s" className="text-xs">{stageLabel(l.stage)}</span>,
+            <span key="c" className="text-xs">{l.assigned_to ?? <span className="text-amber-700">Unassigned</span>}</span>,
+            <span key="l" className="text-xs">{last ? <>{istDateTime(last.created_at)} {last.by_name}<div className="text-muted">{last.summary}</div></> : "Not contacted"}</span>,
+            <span key="x" className="whitespace-nowrap text-xs">{n.at ? istDateTime(n.at) : "—"}{n.note && <div className="whitespace-normal text-muted">{n.note}</div>}</span>,
+            <span key="a" className="flex gap-1.5">
+              <Link href={leadHref(l.id, "followup")} className="rounded-[5px] border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-slate-50">Follow up</Link>
+              {admin && <Link href={leadHref(l.id, "allocation")} className="rounded-[5px] border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-slate-50">Allocate</Link>}
+            </span>,
+          ],
+        };
+      })}
+    />
   );
 }
 
@@ -172,7 +273,7 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
 
         {!closed && (
           <FormSection id="follow-up" title="Complete follow-up">
-            <FollowUpForm leadId={l.id} back={back} taskId={open[0]?.id} />
+            <FollowUpForm leadId={l.id} back={back} taskId={open[0]?.id} counsellors={counsellors} owner={l.assigned_to} />
           </FormSection>
         )}
 

@@ -25,7 +25,7 @@ import type {
 /** Tables the generic save/remove actions may touch, and the columns each accepts. */
 export const EDITABLE: Partial<Record<TableName, string[]>> = {
   branches: ["name", "city", "domain", "company"],
-  colleges: ["code", "name", "city", "state", "affiliation", "college_type", "since", "status", "student_strength", "target_students", "departments", "website"],
+  colleges: ["code", "name", "city", "state", "affiliation", "college_type", "since", "status", "student_strength", "target_students", "departments", "website", "source"],
   tpo_contacts: ["college_id", "name", "designation", "phone", "alt_phone", "email", "is_primary", "active", "remarks", "next_follow_up", "last_interaction", "department", "call_status"],
   mous: ["college_id", "mou_no", "agreement_type", "start_date", "end_date", "scope", "status", "document_url"],
   campus_drives: ["college_id", "company", "job_role", "drive_date", "mode", "eligibility", "package", "registered", "attended", "shortlisted", "selected", "status"],
@@ -113,8 +113,8 @@ export function createCrmRepo(db: Store) {
       const { createIncentiveRepo } = await import("./incentives");
       await createIncentiveRepo(db).creditLeadStage(lead, stage, { by }).catch(() => null);
     },
-    addLeadActivity: (lead_id: string, kind: string, summary: string, outcome?: string | null, by_name?: string | null) =>
-      db.insert<LeadActivity>("lead_activities", [{ lead_id, kind, summary, outcome: outcome ?? null, by_name: by_name ?? null, created_at: new Date().toISOString() }]),
+    addLeadActivity: (lead_id: string, kind: string, summary: string, outcome?: string | null, by_name?: string | null, created_at?: string | null) =>
+      db.insert<LeadActivity>("lead_activities", [{ lead_id, kind, summary, outcome: outcome ?? null, by_name: by_name ?? null, created_at: created_at || new Date().toISOString() }]),
 
     // ---- terms & consent ---------------------------------------------------------
     async activeTerms(kind: "general" | "placement") {

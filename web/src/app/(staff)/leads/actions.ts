@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { todayISO } from "@/lib/format";
-import { createLeadRepo, parseCsv } from "@/lib/leads";
+import { createLeadRepo, detailsSummary, leadDetails, LEAD_DETAIL_FIELDS, parseCsv, type LeadDetails } from "@/lib/leads";
 import { getRepo } from "@/lib/server";
 import { getStore, isAdmin, requireStaff } from "@/lib/session";
 import { istToUtc, LEAD_PRIORITIES, LEAD_STAGES, type LeadPriority, type LeadStage, type Staff } from "@/lib/types";
@@ -54,6 +54,18 @@ const deadlineOf = (f: FormData) => {
 };
 const priorityOf = (f: FormData): LeadPriority => (LEAD_PRIORITIES.some(([k]) => k === str(f, "priority")) ? (str(f, "priority") as LeadPriority) : "normal");
 
+/** ERP 360 priority: High / Medium / Low (Medium is our "normal"; Urgent still accepted). */
+const nextOf = (f: FormData, key = "next_date", time = "next_time", fallback = "11:00") => {
+  const d = str(f, key);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? istToUtc(d, str(f, time) || fallback) : null;
+};
+const detailsOf = (f: FormData): LeadDetails => Object.fromEntries(LEAD_DETAIL_FIELDS.map(([k]) => [k, str(f, k).slice(0, 120)]).filter(([, v]) => v));
+/** Who handled it: a listed counsellor, else the signed-in staff member. */
+async function handledBy(f: FormData, fallback: string) {
+  const who = str(f, "by");
+  return who && (await (await leadRepo()).counsellors()).some((c) => c.full_name === who) ? who : fallback;
+}
+
 export async function addLeadAction(form: FormData) {
   const { session, name } = await actor();
   const full_name = str(form, "full_name");
@@ -64,7 +76,13 @@ export async function addLeadAction(form: FormData) {
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) go("tab=all", "Enter a valid email.", false);
   const assigned = str(form, "assigned_to");
   const res = await (await leadRepo()).create(
-    { full_name, phone: phone || null, email: email || null, city: str(form, "city") || null, source: str(form, "source") || "Manual call", course_code: str(form, "course_code") || null, remarks: str(form, "remarks") || null, assigned_to: assigned || name },
+    {
+      full_name, phone: phone || null, email: email || null, city: str(form, "city") || null, source: str(form, "source") || "Manual call",
+      course_code: str(form, "course_code") || null, remarks: str(form, "remarks") || null, education: str(form, "education") || null,
+      assigned_to: assigned === "__none" ? null : assigned || name,
+      ...(form.has("priority") ? { priority: priorityOf(form) } : {}),
+      ...(nextOf(form, "next_follow_up") ? { next_follow_up: nextOf(form, "next_follow_up"), follow_up_note: "Follow up" } : {}),
+    },
     name,
     { allowDuplicate: isAdmin(session) && form.get("allow_duplicate") === "on" },
   );
@@ -74,8 +92,79 @@ export async function addLeadAction(form: FormData) {
     go(duplicate ? `tab=duplicates&id=${duplicate.id}` : "tab=duplicates", `Duplicate mobile number — already used by ${what}.`, false);
     return;
   }
+  const details = detailsOf(form);
+  if (Object.keys(details).length) await (await leadRepo()).addActivity(res.lead.id, "details", detailsSummary(details), name);
   refresh();
   redirect(`/leads?id=${res.lead.id}`);
+}
+
+/** ERP 360 "Edit Lead": the same fields as Add Lead. */
+export async function editLeadAction(id: string, form: FormData) {
+  const { name } = await actor();
+  const lr = await leadRepo();
+  const back = `/leads/${id}?tab=overview`;
+  const full_name = str(form, "full_name");
+  if (full_name.length < 2) redirect(`/leads/${id}?tab=details&error=${encodeURIComponent("Enter the lead's name.")}`);
+  const phone = str(form, "phone");
+  if (phone && phone.replace(/\D/g, "").length < 10) redirect(`/leads/${id}?tab=details&error=${encodeURIComponent("Enter a 10-digit mobile number.")}`);
+  const admin = isAdmin((await actor()).session);
+  await lr.update(id, {
+    full_name, phone: phone || null, email: str(form, "email") || null, city: str(form, "city") || null, education: str(form, "education") || null,
+    source: str(form, "source") || "Manual call", priority: priorityOf(form),
+    next_follow_up: nextOf(form, "next_follow_up"),
+  });
+  const before = leadDetails(await lr.activities(), id);
+  const details = detailsOf(form);
+  if (detailsSummary(details) !== detailsSummary(before)) await lr.addActivity(id, "details", detailsSummary(details), name);
+  // Changing the counsellor is an allocation (kept in Allocation History), and only admins allocate.
+  const to = str(form, "assigned_to");
+  const lead = (await lr.leads()).find((l) => l.id === id);
+  if (admin && to && to !== "__none" && lead && lead.assigned_to !== to) await lr.allocate([id], { to }, { mode: "individual" }, name);
+  refresh();
+  redirect(`${back}&saved=${encodeURIComponent("Lead saved.")}`);
+}
+
+/** ERP 360 "Visit & Demo": handled by, visit status, visit date and notes. */
+export async function visitAction(leadId: string, form: FormData) {
+  const { name } = await actor();
+  const by = await handledBy(form, name);
+  const visited = str(form, "visit_status") === "visited";
+  const d = str(form, "visit_date");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) goBack(form, `id=${leadId}`, "Choose the visit date.", false);
+  const notes = str(form, "notes");
+  const when = istToUtc(d, "11:00");
+  try {
+    await (await leadRepo()).completeFollowUp(leadId, {
+      outcome: visited ? "visited" : "visit_scheduled",
+      remarks: `${visited ? "Visited the institute" : "Visit / demo scheduled"} on ${d}${notes ? `. ${notes}` : "."}`,
+      nextAction: visited ? "Follow up after the visit" : "Visit / demo",
+      // After a visit, the next follow-up is the following day; a scheduled visit is itself the next follow-up.
+      nextAt: visited ? new Date(Date.parse(when) + 86_400_000).toISOString() : when,
+      contactedBy: by,
+      kind: "visit",
+    }, name);
+  } catch (e) {
+    goBack(form, `id=${leadId}`, e instanceof Error ? e.message : "Could not save the visit", false);
+  }
+  refresh();
+  goBack(form, `id=${leadId}`, visited ? "Visit recorded." : "Visit scheduled.");
+}
+
+/** ERP 360 "Fee Discussion": handled by, fee, GST %, plan and notes. Recorded on the lead; the stage is unchanged. */
+export async function feeAction(leadId: string, form: FormData) {
+  const { name } = await actor();
+  const by = await handledBy(form, name);
+  const fee = Number(str(form, "fee"));
+  const gst = Number(str(form, "gst"));
+  if (!(fee > 0)) goBack(form, `id=${leadId}`, "Enter the fee discussed.", false);
+  const plan = ["Installments", "Full payment", "Pay after placement"].includes(str(form, "plan")) ? str(form, "plan") : "Installments";
+  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const total = fee * (1 + (gst >= 0 ? gst : 0) / 100);
+  const lr = await leadRepo();
+  await lr.addActivity(leadId, "fee", `Fee ${inr(fee)} + ${gst || 0}% GST = ${inr(total)} · ${plan}${str(form, "notes") ? ` — ${str(form, "notes").slice(0, 1000)}` : ""}`, by);
+  await lr.update(leadId, { fee_plan: plan });
+  refresh();
+  goBack(form, `id=${leadId}`, "Fee discussion saved.");
 }
 
 export async function allocateAction(form: FormData) {
@@ -110,6 +199,10 @@ export async function followUpAction(leadId: string, form: FormData) {
       nextAction: str(form, "next_action"),
       nextAt: /^\d{4}-\d{2}-\d{2}$/.test(d) ? istToUtc(d, str(form, "next_time") || "11:00") : null,
       taskId: str(form, "task_id") || null,
+      contactedBy: await handledBy(form, name),
+      at: /^\d{4}-\d{2}-\d{2}$/.test(str(form, "contact_date")) ? istToUtc(str(form, "contact_date"), str(form, "contact_time") || "10:00") : null,
+      method: str(form, "method").slice(0, 40) || null,
+      result: str(form, "result").slice(0, 40) || null,
     }, name);
   } catch (e) {
     goBack(form, back, e instanceof Error ? e.message : "Could not save the follow-up", false);

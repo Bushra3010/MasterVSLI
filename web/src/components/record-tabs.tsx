@@ -8,12 +8,14 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
  * Every tab's content is on the page; the strip only shows one at a time, like the reference ERP,
  * and keeps `?tab=` in the address so a tab can be linked to and survives a reload.
  */
-type Ctx = { active: string; setActive: (id: string) => void; tabs: { id: string; label: ReactNode }[] };
+/** `hidden` tabs are opened by a button (e.g. "Edit") rather than listed in the strip. */
+type Tab = { id: string; label: ReactNode; hidden?: boolean };
+type Ctx = { active: string; setActive: (id: string) => void; tabs: Tab[] };
 const RecordTabsContext = createContext<Ctx | null>(null);
 
 export const useRecordTabs = () => useContext(RecordTabsContext);
 
-export function RecordTabs({ tabs, initial, children }: { tabs: { id: string; label: ReactNode }[]; initial?: string; children: ReactNode }) {
+export function RecordTabs({ tabs, initial, children }: { tabs: Tab[]; initial?: string; children: ReactNode }) {
   const first = tabs[0]?.id ?? "";
   const [active, setState] = useState(initial && tabs.some((t) => t.id === initial) ? initial : first);
   const setActive = useCallback(
@@ -52,7 +54,7 @@ export function RecordTabStrip({ label }: { label: string }) {
   if (!ctx) return null;
   return (
     <div role="tablist" aria-label={label} className="flex flex-wrap gap-1">
-      {ctx.tabs.map((t) => (
+      {ctx.tabs.filter((t) => !t.hidden).map((t) => (
         <button
           key={t.id}
           type="button"

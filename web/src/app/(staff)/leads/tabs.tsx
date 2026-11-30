@@ -4,7 +4,7 @@ import { DataGrid } from "@/components/data-grid";
 import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";
 import { Badge, Card, Empty, Stat } from "@/components/ui";
-import { addDays, fmtDate, istDate, istDateTime } from "@/lib/format";
+import { fmtDate, istDate, istDateTime } from "@/lib/format";
 import type { LeadRepo } from "@/lib/leads";
 import {
   LEAD_STAGES,
@@ -22,7 +22,7 @@ import {
   type StudentListItem,
 } from "@/lib/types";
 import { allocateAction, bulkUploadAction, completeTaskAction, generateReportAction, mergeDuplicateAction, restoreLeadAction, saveCounsellorAction, saveLeadSettingsAction } from "./actions";
-import { AllocationFields, LeadCard, leadHref, pct, SOURCES, srcTone } from "./parts";
+import { AddLeadForm, AllocationFields, LeadCard, leadHref, LeadTable, pct, SOURCES, srcTone } from "./parts";
 
 export interface Ctx {
   sp: Record<string, string | string[] | undefined>;
@@ -48,6 +48,58 @@ export interface Ctx {
 const isOpen = (l: Lead) => OPEN_STAGES.includes(l.stage);
 const due = (t: LeadTask, now: number) => t.status === "pending" && t.due_at && Date.parse(t.due_at) < now;
 const name = (c: Ctx, id: string) => c.allLeads.find((l) => l.id === id);
+/** ERP 360 "Due": an open lead whose next follow-up is today or earlier. */
+const isDue = (c: Ctx, l: Lead) => isOpen(l) && Boolean(l.next_follow_up) && istDate(l.next_follow_up!) <= c.today;
+const param = (c: Ctx, k: string) => (typeof c.sp[k] === "string" ? (c.sp[k] as string) : "");
+const lastAt = (c: Ctx, id: string) => c.acts.find((a) => a.lead_id === id && ["follow_up", "visit", "fee", "note"].includes(a.kind))?.created_at ?? "";
+
+/** ERP 360 list filters: search (name, mobile, conversations), stage (All · Due · stages), counsellor and sort. */
+function applyFilters(c: Ctx, list: Lead[], fixedStage?: string) {
+  const q = param(c, "q").trim().toLowerCase();
+  const st = fixedStage ?? param(c, "stage");
+  const co = param(c, "counsellor");
+  const src = param(c, "source");
+  const said = (id: string) => c.acts.filter((a) => a.lead_id === id).map((a) => a.summary.toLowerCase());
+  const out = list.filter((l) =>
+    (!st || (st === "due" ? isDue(c, l) : l.stage === st)) &&
+    (!src || l.source === src) &&
+    (!co || (co === "__none" ? !l.assigned_to : l.assigned_to === co)) &&
+    (!q || [l.full_name, l.phone, l.email, l.lead_no].some((v) => v?.toLowerCase().includes(q)) || said(l.id).some((x) => x.includes(q))),
+  );
+  const sort = param(c, "sort") || "next";
+  const by: Record<string, (a: Lead, b: Lead) => number> = {
+    next: (a, b) => (a.next_follow_up ?? "9").localeCompare(b.next_follow_up ?? "9"),
+    name: (a, b) => a.full_name.localeCompare(b.full_name),
+    last: (a, b) => lastAt(c, b.id).localeCompare(lastAt(c, a.id)),
+    newest: (a, b) => b.created_at.localeCompare(a.created_at),
+  };
+  return [...out].sort(by[sort] ?? by.next);
+}
+
+function Filters({ c, tab, stage = true }: { c: Ctx; tab: string; stage?: boolean }) {
+  return (
+    <form className="mb-3 flex flex-wrap items-center gap-2">
+      <input type="hidden" name="tab" value={tab} />
+      <input name="q" defaultValue={param(c, "q")} placeholder="Search name, mobile, conversations" aria-label="Search leads" className="input max-w-xs" />
+      {stage && (
+        <select name="stage" defaultValue={param(c, "stage")} aria-label="Stage" className="input w-auto">
+          <option value="">All</option><option value="due">Due</option>
+          {LEAD_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+      )}
+      {c.admin && (
+        <select name="counsellor" defaultValue={param(c, "counsellor")} aria-label="Counsellor" className="input w-auto">
+          <option value="">All</option><option value="__none">Unassigned</option>
+          {c.counsellors.map((s) => <option key={s.id}>{s.full_name}</option>)}
+        </select>
+      )}
+      <select name="sort" defaultValue={param(c, "sort") || "next"} aria-label="Sort" className="input w-auto">
+        {([["next", "Next follow-up"], ["name", "Name"], ["last", "Last contacted"], ["newest", "Newest"]] as const).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <button className="btn-ghost">Filter</button>
+    </form>
+  );
+}
 
 function LeadLink({ c, id }: { c: Ctx; id: string }) {
   const l = name(c, id);
@@ -77,14 +129,14 @@ function Pipeline({ c, leads }: { c: Ctx; leads: Lead[] }) {
 }
 
 function ReportTable({ r }: { r: DailyLeadReport }) {
-  const cols = ["allocated", "attended", "pending", "connected", "non_connected", "interested", "scheduled", "visited", "converted"] as const;
-  const head = ["Allocated", "Attended", "Pending", "Connected", "Non-connected", "Interested", "Scheduled", "Visited", "Converted"];
+  const cols = ["allocated", "completed", "activities", "attended", "connected", "non_connected", "interested", "scheduled", "visited", "converted"] as const;
+  const head = ["Allocated", "Completed", "Activities", "Attended", "Connected", "NonConnected", "Interested", "Scheduled", "Visited", "Converted"];
   return (
     <table className="table">
       <thead><tr><th>Counsellor</th>{head.map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
       <tbody>
-        {r.rows.map((x) => <tr key={x.name}><td className="font-medium">{x.name}</td>{cols.map((k) => <td key={k} className="text-right tabular-nums">{x[k]}</td>)}</tr>)}
-        <tr className="bg-slate-50 font-semibold"><td>Total</td>{cols.map((k) => <td key={k} className="text-right tabular-nums">{r.total[k]}</td>)}</tr>
+        {r.rows.map((x) => <tr key={x.name}><td className="font-medium">{x.name}</td>{cols.map((k) => <td key={k} className="text-right tabular-nums">{x[k] ?? 0}</td>)}</tr>)}
+        <tr className="bg-slate-50 font-semibold"><td>Total</td>{cols.map((k) => <td key={k} className="text-right tabular-nums">{r.total[k] ?? 0}</td>)}</tr>
       </tbody>
     </table>
   );
@@ -108,100 +160,57 @@ function ReportKpis({ r }: { r: DailyLeadReport }) {
 // ---------------------------------------------------------------- views ----
 async function dashboard(c: Ctx) {
   const dup = c.admin ? (await c.lr.duplicateGroups()).length : 0;
-  const myTasks = c.admin ? c.tasks : c.tasks.filter((t) => t.assigned_to === c.me);
-  const todayF = myTasks.filter((t) => t.status === "pending" && t.due_at && istDate(t.due_at) === c.today).length;
-  const overdue = myTasks.filter((t) => due(t, c.now)).length;
   const r = await c.lr.dailyReport(c.today);
+  const dueLeads = applyFilters(c, c.leads.filter((l) => isDue(c, l)));
   return (
-    <>
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Link href="/leads?tab=all"><Kpi label="Total leads" value={c.leads.length} /></Link>
-        <Link href="/leads?tab=allocation#unassigned"><Kpi label="Unassigned" value={c.leads.filter((l) => !l.assigned_to && isOpen(l)).length} tone="amber" /></Link>
-        <Link href="/leads?tab=followups"><Kpi label="Today follow-ups" value={todayF} /></Link>
-        <Link href="/leads?tab=followups"><Kpi label="Overdue" value={overdue} tone={overdue ? "red" : undefined} /></Link>
-        {c.admin && <Link href="/leads?tab=duplicates"><Kpi label="Duplicates" value={dup} tone={dup ? "amber" : undefined} /></Link>}
-        <Link href="/leads?tab=admissions"><Kpi label="Converted" value={c.leads.filter((l) => l.stage === "enrolled").length} tone="green" /></Link>
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <Link href="/leads?tab=all"><Stat label="Total" value={c.leads.length} /></Link>
+        <Link href="/leads?tab=all&stage=due"><Stat label="Due" value={c.leads.filter((l) => isDue(c, l)).length} tone="amber" /></Link>
+        <Link href="/leads?tab=all&counsellor=__none"><Stat label="Unassigned" value={c.leads.filter((l) => !l.assigned_to && isOpen(l)).length} tone="amber" /></Link>
+        <Link href="/leads?tab=admissions"><Stat label="Converted" value={c.leads.filter((l) => l.stage === "enrolled").length} tone="green" /></Link>
+        <Link href="/leads?tab=duplicates"><Stat label="Duplicate groups" value={dup} tone={dup ? "red" : "navy"} /></Link>
       </div>
-      <Card title="Complete Lead Pipeline" className="mb-5" bodyClass="p-2"><Pipeline c={c} leads={c.leads} /></Card>
-      <Card title={`Today's lead activity — ${fmtDate(c.today)}`} actions={<Link href="/leads?tab=report" className="text-xs underline">Daily report →</Link>} bodyClass="p-0 overflow-x-auto">
+      <Pipeline c={c} leads={c.leads} />
+      <Card title="Daily performance" actions={<Link href="/leads?tab=report" className="text-xs underline">Daily report →</Link>} bodyClass="p-0 overflow-x-auto">
         <ReportTable r={r} />
         <div className="border-t border-line px-3 py-2 text-sm">Daily allocated lead completion: <b>{r.completion}%</b></div>
       </Card>
-    </>
+      <Card title={`Due follow-ups (${dueLeads.length})`} bodyClass="p-3">
+        <LeadTable leads={dueLeads} acts={c.acts} admin={c.admin} fileName="due-follow-ups" />
+      </Card>
+    </div>
   );
 }
 
 function all(c: Ctx) {
-  const q = typeof c.sp.q === "string" ? c.sp.q.trim().toLowerCase() : "";
-  const f = (k: string) => (typeof c.sp[k] === "string" ? (c.sp[k] as string) : "");
-  const shown = c.leads.filter(
-    (l) =>
-      (!f("source") || l.source === f("source")) &&
-      (!f("stage") || l.stage === f("stage")) &&
-      (!f("counsellor") || (f("counsellor") === "__none" ? !l.assigned_to : l.assigned_to === f("counsellor"))) &&
-      (!q || [l.full_name, l.phone, l.email, l.lead_no].some((v) => v?.toLowerCase().includes(q))),
-  );
-  // Bulk allocation: the `ids` checkboxes sit in the grid, which sits inside the allocation form.
-  const rows = (
-    <div className="p-3">
-      <DataGrid
-        fileName="leads"
-        minWidth="min-w-[72rem]"
-        empty="No leads match."
-        columns={[
-          ...(c.admin ? [{ key: "sel", label: "" }] : []),
-          { key: "no", label: "Lead ID" }, { key: "name", label: "Name" }, { key: "source", label: "Source" }, { key: "course", label: "Course" },
-          { key: "stage", label: "Stage" }, { key: "counsellor", label: "Counsellor" }, { key: "priority", label: "Priority" },
-          { key: "next", label: "Next follow-up" }, { key: "added", label: "Added" }, { key: "quick", label: "" },
-        ]}
-        rows={shown.map((l) => ({
-          key: l.id,
-          values: [
-            ...(c.admin ? [""] : []),
-            l.lead_no, `${l.full_name} ${l.phone ?? ""}`, l.source, l.course_code, stageLabel(l.stage), l.assigned_to ?? "Unassigned",
-            l.priority ?? "normal", l.next_follow_up ?? "", l.created_at, "",
-          ],
-          cells: [
-            ...(c.admin ? [<input key="sel" type="checkbox" name="ids" value={l.id} aria-label={`Select ${l.full_name}`} />] : []),
-            <span key="no" className="font-mono text-xs">{l.lead_no}</span>,
-            <span key="name"><Link href={leadHref(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link><div className="text-[11px] text-muted">{l.phone}</div></span>,
-            <Badge key="src" tone={srcTone(l.source)}>{l.source}</Badge>,
-            l.course_code ?? "—",
-            stageLabel(l.stage),
-            l.assigned_to ?? <span key="u" className="text-amber-700">Unassigned</span>,
-            l.priority && l.priority !== "normal" ? <Badge key="p" tone={PRIORITY_TONE[l.priority]}>{l.priority}</Badge> : "—",
-            <span key="nf" className="whitespace-nowrap text-xs">{l.next_follow_up ? istDateTime(l.next_follow_up) : "—"}</span>,
-            <span key="ad" className="whitespace-nowrap">{fmtDate(l.created_at)}</span>,
-            <Link key="q" href={c.linkTo(l.id)} className="whitespace-nowrap text-[11px] text-muted hover:text-brand">Quick view</Link>,
-          ],
-        }))}
-      />
-    </div>
-  );
+  const shown = applyFilters(c, c.leads);
+  const table = <LeadTable leads={shown} acts={c.acts} admin={c.admin} select={c.admin} fileName="leads" empty="No leads match." />;
   return (
     <>
-      <form className="mb-3 flex flex-wrap gap-2">
-        <input type="hidden" name="tab" value="all" />
-        <input name="q" defaultValue={q} placeholder="Search name / mobile / email / lead ID" aria-label="Search leads" className="input max-w-xs" />
-        <select name="stage" defaultValue={f("stage")} aria-label="Stage" className="input w-auto"><option value="">All stages</option>{LEAD_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-        <select name="source" defaultValue={f("source")} aria-label="Source" className="input w-auto"><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
-        {c.admin && <select name="counsellor" defaultValue={f("counsellor")} aria-label="Counsellor" className="input w-auto"><option value="">All counsellors</option><option value="__none">Unassigned</option>{c.counsellors.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>}
-        <button className="btn-ghost">Filter</button>
-        <span className="self-center text-xs text-muted">{shown.length} lead{shown.length === 1 ? "" : "s"}</span>
-      </form>
+      <Filters c={c} tab="all" />
       {c.admin ? (
+        // Bulk allocation: the `ids` checkboxes sit in the grid, which sits inside the allocation form.
         <form action={allocateAction}>
           <input type="hidden" name="mode" value="bulk" />
-          <Card className="mb-3" bodyClass="p-4">
-            <FormGroup title="Bulk allocation — tick leads below" first>
+          <Card bodyClass="p-3">{table}</Card>
+          <Card className="mt-3" bodyClass="p-4">
+            <FormGroup title="Allocate the ticked leads" first>
               <AllocationFields counsellors={c.counsellors} />
             </FormGroup>
-            <FormActions><button className="btn-primary">Allocate selected</button></FormActions>
+            <FormActions note={<Link href="/api/export/leads" prefetch={false} className="underline">Export</Link>}><button className="btn-primary">Allocate selected</button></FormActions>
           </Card>
-          <Card bodyClass="p-0 overflow-x-auto">{rows}</Card>
         </form>
-      ) : <Card bodyClass="p-0 overflow-x-auto">{rows}</Card>}
+      ) : <Card bodyClass="p-3">{table}</Card>}
     </>
+  );
+}
+
+function addLead(c: Ctx) {
+  return (
+    <Card title="Add Lead" bodyClass="p-4">
+      <AddLeadForm counsellors={c.counsellors} admin={c.admin} me={c.me} cols={3} />
+    </Card>
   );
 }
 
@@ -214,8 +223,23 @@ function allocation(c: Ctx) {
   const stage = typeof c.sp.stage === "string" ? c.sp.stage : "lead";
   const open = c.leads.filter(isOpen);
   const load = (n: string) => c.tasks.filter((t) => t.assigned_to === n && t.status === "pending").length;
+  // ERP 360 Allocation: the lead list with tick boxes, then "Allocate to · Deadline · Priority · Instructions".
+  const list = applyFilters(c, param(c, "stage") || param(c, "q") || param(c, "counsellor") ? c.leads : unassigned);
   return (
     <div className="space-y-5">
+      <Filters c={c} tab="allocation" />
+      <form id="unassigned" action={allocateAction}>
+        <input type="hidden" name="mode" value="bulk" />
+        <Card title={param(c, "stage") || param(c, "q") || param(c, "counsellor") ? `Leads (${list.length})` : `Unassigned leads (${unassigned.length})`} bodyClass="p-3">
+          <LeadTable leads={list} acts={c.acts} admin={c.admin} select fileName="allocation" empty="Every open lead is allocated." />
+        </Card>
+        <Card className="mt-3" bodyClass="p-4">
+          <FormGroup title="Allocate selected" first>
+            <AllocationFields counsellors={c.counsellors} />
+          </FormGroup>
+          <FormActions><button className="btn-primary">Allocate selected</button></FormActions>
+        </Card>
+      </form>
       <Card title="Counsellor load" bodyClass="p-3">
         <div className="flex flex-wrap gap-2">
           {c.counsellors.map((s) => {
@@ -258,35 +282,6 @@ function allocation(c: Ctx) {
           </form>
         </Card>
       </div>
-      <form id="unassigned" action={allocateAction}>
-        <input type="hidden" name="mode" value="bulk" />
-        <Card title={`Unassigned leads (${unassigned.length})`} bodyClass="p-0 overflow-x-auto">
-          <div className="border-b border-line p-4">
-            <FormGroup title="Allocate the ticked leads" first>
-              <AllocationFields counsellors={c.counsellors} />
-            </FormGroup>
-            <FormActions><button className="btn-primary">Allocate selected</button></FormActions>
-          </div>
-          <div className="p-3">
-            <DataGrid
-              fileName="unassigned-leads"
-              empty="Every open lead is allocated."
-              columns={[{ key: "sel", label: "" }, { key: "lead", label: "Lead" }, { key: "source", label: "Source" }, { key: "stage", label: "Stage" }, { key: "added", label: "Added" }]}
-              rows={unassigned.map((l) => ({
-                key: l.id,
-                values: ["", `${l.full_name} ${l.phone ?? ""}`, l.source, stageLabel(l.stage), l.created_at],
-                cells: [
-                  <input key="sel" type="checkbox" name="ids" value={l.id} defaultChecked aria-label={`Select ${l.full_name}`} />,
-                  <LeadLink key="l" c={c} id={l.id} />,
-                  l.source,
-                  stageLabel(l.stage),
-                  fmtDate(l.created_at),
-                ],
-              }))}
-            />
-          </div>
-        </Card>
-      </form>
       <p className="text-xs text-muted">Allocation instructions, deadline and priority are shown to the counsellor on the lead and as a task in their workspace. See <Link href="/leads?tab=history" className="underline">Allocation History</Link>.</p>
     </div>
   );
@@ -359,7 +354,7 @@ async function workspace(c: Ctx) {
         {notes.length ? <ul className="space-y-1.5">{notes.map((n) => <li key={n.k} className={`rounded-r-[5px] border-l-4 px-2 py-1 text-[13px] ${n.tone === "red" ? "border-red-600 bg-red-50" : n.tone === "amber" ? "border-amber-500 bg-amber-50" : "border-sky-600 bg-sky-50"}`}><Link href={leadHref(n.id)} className="hover:underline">{n.text}</Link></li>)}</ul> : <Empty>No notifications.</Empty>}
       </Card>
       <Card title={`Today's follow-ups & pending tasks (${pending.length})`} bodyClass="p-0 overflow-x-auto">{taskTable([...overdue, ...pending.filter((t) => !overdue.includes(t))])}</Card>
-      <Card title="My pipeline" bodyClass="p-2"><Pipeline c={c} leads={mine} /></Card>
+      <Card title={`My leads (${mine.length})`} bodyClass="p-3"><LeadTable leads={applyFilters(c, mine)} acts={c.acts} admin={c.admin} fileName="my-leads" /></Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title={`Completed tasks today (${completed.length})`} bodyClass="p-0 overflow-x-auto">{taskTable(completed, true)}</Card>
         <Card title="My daily performance" bodyClass="p-3">
@@ -378,6 +373,10 @@ async function workspace(c: Ctx) {
 
 function followups(c: Ctx) {
   const list = c.tasks.filter((t) => t.status === "pending" && (c.admin || t.assigned_to === c.me)).sort((a, b) => (a.due_at ?? "9").localeCompare(b.due_at ?? "9"));
+  // One row per lead: its earliest open follow-up task.
+  const firstTask = new Map<string, LeadTask>();
+  for (const t of list) if (!firstTask.has(t.lead_id)) firstTask.set(t.lead_id, t);
+  const leads = applyFilters(c, c.allLeads.filter((l) => firstTask.has(l.id)), undefined).sort((a, b) => (firstTask.get(a.id)!.due_at ?? "9").localeCompare(firstTask.get(b.id)!.due_at ?? "9"));
   return (
     <>
       <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -386,28 +385,15 @@ function followups(c: Ctx) {
         <Stat label="Due today" value={list.filter((t) => t.due_at && istDate(t.due_at) === c.today).length} tone="amber" />
         <Stat label="No date" value={list.filter((t) => !t.due_at).length} />
       </div>
-      <Card title={`Follow-up management (${list.length} open)`} bodyClass="p-3">
-        <DataGrid
+      <Filters c={c} tab="followups" />
+      <Card bodyClass="p-3">
+        <LeadTable
+          leads={leads}
+          acts={c.acts}
+          admin={c.admin}
           fileName="follow-ups"
-          minWidth="min-w-[56rem]"
           empty="No open follow-ups."
-          columns={[{ key: "due", label: "Due" }, { key: "lead", label: "Lead" }, { key: "stage", label: "Stage" }, { key: "action", label: "Next action" }, { key: "counsellor", label: "Counsellor" }, { key: "go", label: "" }]}
-          rows={list.map((t) => {
-            const l = name(c, t.lead_id);
-            return {
-              key: t.id,
-              className: due(t, c.now) ? "bg-red-50" : "",
-              values: [t.due_at ?? "", l ? `${l.full_name} ${l.phone ?? ""}` : "", l ? stageLabel(l.stage) : "", t.title, t.assigned_to, ""],
-              cells: [
-                <span key="d" className="whitespace-nowrap text-xs">{t.due_at ? istDateTime(t.due_at) : "No date"}{due(t, c.now) && <div className="font-medium text-red-600">Overdue</div>}</span>,
-                <LeadLink key="l" c={c} id={t.lead_id} />,
-                <span key="s" className="text-xs">{l ? stageLabel(l.stage) : "—"}</span>,
-                <span key="a" className="text-xs">{t.title}</span>,
-                <span key="c" className="text-xs">{t.assigned_to}</span>,
-                <Link key="g" href={leadHref(t.lead_id, "followup")} className="text-xs font-medium text-brand underline">Complete</Link>,
-              ],
-            };
-          })}
+          next={(l) => ({ at: firstTask.get(l.id)?.due_at, note: firstTask.get(l.id)?.title })}
         />
       </Card>
     </>
@@ -496,28 +482,19 @@ async function report(c: Ctx) {
 }
 
 function calendar(c: Ctx) {
-  const days = Array.from({ length: 14 }, (_, i) => addDays(c.today, i));
-  const tasks = c.tasks.filter((t) => t.status === "pending" && t.due_at && (c.admin || t.assigned_to === c.me));
-  const overdue = tasks.filter((t) => istDate(t.due_at!) < c.today);
+  const open = c.leads.filter((l) => isOpen(l) && l.next_follow_up);
+  const dates = [...new Set(open.map((l) => istDate(l.next_follow_up!)))].sort();
   return (
     <div className="space-y-3">
-      {overdue.length > 0 && <Card title={`Overdue (${overdue.length})`} bodyClass="p-3"><ul className="space-y-1 text-[13px]">{overdue.map((t) => <li key={t.id} className="text-red-700"><LeadLink c={c} id={t.lead_id} /> — {t.title} · {istDateTime(t.due_at)}</li>)}</ul></Card>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-7">
-        {days.map((d) => {
-          const list = tasks.filter((t) => istDate(t.due_at!) === d);
-          return (
-            <div key={d} className={`min-h-28 rounded-[5px] border border-line bg-white p-2 ${d === c.today ? "ring-2 ring-brand/30" : ""}`}>
-              <div className="text-[11px] font-semibold text-navy">{fmtDate(d)}</div>
-              <ul className="mt-1 space-y-1">
-                {list.map((t) => {
-                  const l = name(c, t.lead_id);
-                  return <li key={t.id} className={`rounded px-1.5 py-1 text-[11px] ${l?.stage === "visit_scheduled" ? "bg-orange-50 text-orange-900" : "bg-sky-50 text-sky-900"}`}><Link href={leadHref(t.lead_id)} className="hover:underline"><b>{istDateTime(t.due_at).slice(11)}</b> {l?.full_name}{l?.stage === "visit_scheduled" ? " · Visit" : ""}</Link><div className="text-muted">{t.assigned_to}</div></li>;
-                })}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
+      {dates.map((d) => {
+        const list = open.filter((l) => istDate(l.next_follow_up!) === d);
+        return (
+          <Card key={d} title={`${d}${d === c.today ? " · Today" : d < c.today ? " · Overdue" : ""}`} bodyClass="p-3">
+            <LeadTable leads={list} acts={c.acts} admin={c.admin} fileName={`follow-ups-${d}`} />
+          </Card>
+        );
+      })}
+      {!dates.length && <Empty>No follow-ups scheduled.</Empty>}
     </div>
   );
 }
@@ -816,5 +793,5 @@ function archive(c: Ctx) {
 }
 
 export const TAB_VIEWS: Record<string, (c: Ctx) => ReactNode | Promise<ReactNode>> = {
-  dashboard, all, pipeline, allocation, workspace, followups, report, calendar, upload, duplicates, counsellors, admissions, analytics, history, audit, archive,
+  dashboard, all, add: addLead, pipeline, allocation, workspace, followups, report, calendar, upload, duplicates, counsellors, admissions, analytics, history, audit, archive,
 };

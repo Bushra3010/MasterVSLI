@@ -9,7 +9,6 @@ import { companyRoster, excelRecipients } from "@/lib/hr";
 import { fmtDate, istDateTime } from "@/lib/format";
 import {
   CONFIRMATIONS,
-  confirmationTone,
   SENTIMENTS,
   sentimentTone,
   SUBMISSION_STATUSES,
@@ -17,6 +16,7 @@ import {
   type Drive,
 } from "@/lib/types";
 import { chip, type HCtx } from "./tabs";
+import { DriveTable, TaskTable, upcomingDrives } from "./tabs3";
 import { addFeedbackAction, approveSubmissionAction, closeFeedbackAction, completeTaskAction, prepareSubmissionAction, saveDriveConfigAction, syncSequenceAction } from "./actions";
 
 const hLink = (id: string) => `/hr-contacts/${id}`;
@@ -29,52 +29,33 @@ function HrOf({ c, id }: { c: HCtx; id?: string | null }) {
   return x ? <Link href={hLink(x.id)} className="text-navy hover:text-brand">{x.full_name}</Link> : <span className="text-muted">—</span>;
 }
 
-/** §9 + §10 + §11: the drive calendar, one drive's configuration, and its reminder sequence. */
+/** §9 + §10 + §11: upcoming drives, their 7-day "confirm with HR" reminders, one drive's configuration and its sequence. */
 export function drives(c: HCtx) {
   const sel = typeof c.sp.drive === "string" ? c.drives.find((d) => d.id === c.sp.drive) : undefined;
-  const upcoming = c.drives
-    .filter((d) => (dateOf(d.drive_date) ?? "") >= c.today)
-    .sort((a, b) => (a.drive_date ?? "").localeCompare(b.drive_date ?? ""));
-  const lead = (d: Drive) => (d.drive_date ? new Date(Date.parse(d.drive_date.slice(0, 10) + "T00:00:00Z") - (d.reminder_lead_days ?? 7) * 86_400_000).toISOString().slice(0, 10) : null);
+  const upcoming = upcomingDrives(c);
+  const confirmSteps = c.tasks.filter((t) => t.step === "reconfirm");
 
   return (
     <div className="space-y-5">
+      <Card title={`Upcoming drives (${upcoming.length})`} bodyClass="p-3">
+        <DriveTable
+          c={c}
+          rows={upcoming}
+          fileName="hr-upcoming-drives"
+          toolbar={<Link href="/hr-contacts?tab=create-drive" className="btn-primary py-1 text-xs">Add drive</Link>}
+        />
+      </Card>
+
+      <Card title={`7-day reminders (${confirmSteps.filter((t) => t.status === "pending").length} pending)`} bodyClass="p-3">
+        <TaskTable c={c} rows={confirmSteps} fileName="hr-7-day-reminders" back="/hr-contacts?tab=drives" empty="No “confirm with HR” reminders yet. They are created with each drive that has an interview date." />
+      </Card>
+
       <div className="grid gap-3 sm:grid-cols-4">
         <Kpi label="Upcoming drives" value={upcoming.length} />
         <Kpi label="Within 7 days" value={upcoming.filter((d) => (dateOf(d.drive_date) ?? "") <= new Date(c.now + 7 * 86_400_000).toISOString().slice(0, 10)).length} tone="amber" />
         <Kpi label="Confirmed" value={c.drives.filter((d) => d.confirmation === "confirmed").length} tone="green" />
         <Kpi label="Completed" value={c.drives.filter((d) => (dateOf(d.drive_date) ?? "") < c.today).length} />
       </div>
-
-      <Card title={`All upcoming drives (${upcoming.length})`} bodyClass="p-0 overflow-x-auto">
-        <div className="p-3">
-          <DataGrid
-            fileName="hr-upcoming-drives"
-            minWidth="min-w-[52rem]"
-            empty={<>No upcoming drives. <Link href="/placements" className="text-brand hover:underline">Create one</Link>.</>}
-            columns={[
-              { key: "c", label: "Company" }, { key: "h", label: "HR" }, { key: "i", label: "Interview" }, { key: "r", label: "Reminder starts" },
-              { key: "co", label: "Coordinator" }, { key: "s", label: "Status" }, { key: "a", label: "" },
-            ]}
-            rows={upcoming.map((d) => {
-              const st = CONFIRMATIONS.find(([k]) => k === d.confirmation)?.[1] ?? "Pending";
-              return {
-                key: d.id,
-                values: [`${d.company} ${d.job_role ?? ""}`, hrNameOf(c, d.hr_id), dateOf(d.drive_date), lead(d), d.coordinator, st, ""],
-                cells: [
-                  <span key="c"><div className="text-[13px] font-medium text-navy">{d.company}</div><div className="text-[11px] text-muted">{d.job_role}</div></span>,
-                  <span key="h" className="text-xs"><HrOf c={c} id={d.hr_id} /></span>,
-                  <span key="i" className="text-xs">{fmtDate(d.drive_date)}</span>,
-                  <span key="r" className="text-xs">{fmtDate(lead(d))}</span>,
-                  <span key="co" className="text-xs">{d.coordinator ?? "—"}</span>,
-                  <Badge key="s" tone={confirmationTone(d.confirmation)}>{st}</Badge>,
-                  <Link key="a" href={`/hr-contacts?tab=drives&drive=${d.id}`} className="text-xs text-brand hover:underline">Configure</Link>,
-                ],
-              };
-            })}
-          />
-        </div>
-      </Card>
 
       {sel && <DriveConfig c={c} d={sel} />}
       {sel && <DriveSequence c={c} d={sel} />}
@@ -246,6 +227,13 @@ export function interest(c: HCtx) {
   const subs = sel ? c.subs.filter((s) => s.drive_id === sel.id) : [];
   const recipients = sel ? excelRecipients(c.contacts, c.history, sel.company) : [];
   const student = (id: string) => c.students.find((s) => s.id === id);
+  // The sheet goes to a current HR with a verified email; if the drive names its HR, that HR must be one of them.
+  const to = (sel?.hr_id && recipients.find((h) => h.id === sel.hr_id)) || recipients[0];
+  const matched = Boolean(to) && (!sel?.hr_id || recipients.some((h) => h.id === sel.hr_id));
+  const deadline = sel?.excel_due_at ?? sel?.interest_close_at ?? null;
+  const draft = sel && to
+    ? `mailto:${to.email}?subject=${encodeURIComponent(`${sel.company}${sel.job_role ? ` — ${sel.job_role}` : ""}: interested student profiles`)}&body=${encodeURIComponent(`Dear ${to.full_name},\n\nPlease find attached the profiles of ${yes.length} student${yes.length === 1 ? "" : "s"} interested in the ${sel.job_role ?? ""} drive${sel.drive_date ? ` on ${fmtDate(sel.drive_date)}` : ""}.\n\nRegards,\n${c.me}\nMasterVLSI`)}`
+    : "";
 
   return (
     <div className="space-y-5">
@@ -258,10 +246,22 @@ export function interest(c: HCtx) {
 
       {sel && (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Kpi label="Interested students" value={yes.length} />
+          <Card title={`Profile sharing — ${sel.company}${sel.job_role ? ` · ${sel.job_role}` : ""}`} bodyClass="p-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Kpi label="Recipient" value={<span className="text-sm">{to ? <>{to.full_name}<div className="text-[11px] font-normal text-muted">{to.email}</div></> : "No eligible recipient"}</span>} />
+              <Kpi label="Deadline" value={<span className="text-sm">{deadline ? istDateTime(deadline) : "—"}</span>} />
+              <Kpi label="Interested" value={yes.length} />
+              <Kpi label="Recipient match" value={<span className="text-sm">{matched ? "Matched" : "Review required"}</span>} tone={matched ? "green" : "red"} />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <a href={`/api/export/drive?drive=${sel.id}`} className="btn-navy py-1.5 text-xs">Export student CSV</a>
+              {to ? <a href={draft} className="btn-primary py-1.5 text-xs">Prepare email draft</a> : <span className="text-[11px] text-red-700">No current HR with a verified email — no draft can be prepared.</span>}
+              <span className="text-[11px] text-muted">The draft opens in your mail app; attach the exported CSV. To send through the approval flow, use “Prepare sheet” below.</span>
+            </div>
+          </Card>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <Kpi label="Interest closes" value={sel.interest_close_at ? istDateTime(sel.interest_close_at) : "—"} />
-            <Kpi label="Excel due" value={sel.excel_due_at ? istDateTime(sel.excel_due_at) : "—"} />
             <Kpi label="Sending mode" value={sel.sending_mode === "automatic" ? "Automatic" : "After approval"} />
           </div>
 
@@ -338,7 +338,7 @@ export function interest(c: HCtx) {
   );
 }
 
-/** §14 + §15: the funnel overall, and what each HR has delivered over time. */
+/** §14 + §15: completed drives, what each HR has delivered over time, and the funnel overall. */
 export function placements(c: HCtx) {
   const all = new Set(c.drives.map((d) => d.id));
   const p = pipelineFor(all, c.responses, c.apps);
@@ -352,31 +352,50 @@ export function placements(c: HCtx) {
     ["Not selected", p.not_selected], ["Offer not joined", p.not_joined],
   ];
   const withDrives = c.contacts.filter((h) => c.drives.some((d) => d.hr_id === h.id));
+  const done = c.drives.filter((d) => (dateOf(d.drive_date) ?? "9") < c.today).sort((a, b) => (b.drive_date ?? "").localeCompare(a.drive_date ?? ""));
 
   return (
     <div className="space-y-5">
-      <Card title="Complete placement pipeline" bodyClass="p-3">
-        <div className="grid gap-2 sm:grid-cols-4 xl:grid-cols-8">
-          {stages.map(([l, v, tone]) => <Kpi key={l} label={l} value={v} tone={tone} />)}
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-4">
-          {drops.map(([l, v]) => <Kpi key={l} label={l} value={v} tone={v ? "red" : undefined} />)}
-        </div>
+      <Card title={`Completed drives (${done.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName="hr-completed-drives"
+          minWidth="min-w-[48rem]"
+          empty="No drive has taken place yet."
+          columns={[
+            { key: "c", label: "Company / role" }, { key: "h", label: "HR" }, { key: "d", label: "Date" }, { key: "i", label: "Interested", align: "right" },
+            { key: "a", label: "Attended", align: "right" }, { key: "s", label: "Selected", align: "right" }, { key: "j", label: "Joined", align: "right" },
+          ]}
+          rows={done.map((d) => {
+            const k = pipelineFor(new Set([d.id]), c.responses, c.apps);
+            const v = [k.interested, k.attended, k.selected, k.joined];
+            return {
+              key: d.id,
+              values: [`${d.company} ${d.job_role ?? ""}`, hrNameOf(c, d.hr_id), dateOf(d.drive_date), ...v],
+              cells: [
+                <Link key="c" href={`/hr-contacts?tab=drives&drive=${d.id}`} className="hover:text-brand"><div className="text-[13px] font-medium text-navy">{d.company}</div><div className="text-[11px] text-muted">{d.job_role}</div></Link>,
+                <span key="h" className="text-xs"><HrOf c={c} id={d.hr_id} /></span>,
+                <span key="d" className="text-xs">{fmtDate(d.drive_date)}</span>,
+                ...v,
+              ],
+            };
+          })}
+        />
       </Card>
 
-      <Card title={`HR-wise lifetime contribution (${withDrives.length})`} bodyClass="p-0 overflow-x-auto">
+      <Card title={`HR lifetime contribution (${withDrives.length})`} bodyClass="p-0 overflow-x-auto">
         <div className="p-3">
           <DataGrid
             fileName="hr-lifetime-contribution"
             minWidth="min-w-[52rem]"
             empty="No drive is linked to an HR yet. Set the HR on a drive under Drives."
             columns={[
-              { key: "h", label: "HR" }, { key: "d", label: "Drives", align: "right" }, { key: "i", label: "Interested", align: "right" }, { key: "s", label: "Shared", align: "right" },
-              { key: "sl", label: "Shortlisted", align: "right" }, { key: "a", label: "Attended", align: "right" }, { key: "se", label: "Selected", align: "right" }, { key: "j", label: "Joined", align: "right" },
+              { key: "h", label: "HR" }, { key: "d", label: "Drives", align: "right" }, { key: "i", label: "Interested", align: "right" }, { key: "a", label: "Attended", align: "right" },
+              { key: "se", label: "Selected", align: "right" }, { key: "j", label: "Joined", align: "right" },
+              { key: "s", label: "Shared", align: "right", hidden: true }, { key: "sl", label: "Shortlisted", align: "right", hidden: true },
             ]}
             rows={withDrives.map((h) => {
               const k = contributionFor(h.id, c.drives, c.responses, c.apps);
-              const v = [k.drives, k.interested, k.shared, k.shortlisted, k.attended, k.selected, k.joined];
+              const v = [k.drives, k.interested, k.attended, k.selected, k.joined, k.shared, k.shortlisted];
               return {
                 key: h.id,
                 values: [`${h.full_name} ${h.hr_code ?? ""}`, ...v],
@@ -384,6 +403,15 @@ export function placements(c: HCtx) {
               };
             })}
           />
+        </div>
+      </Card>
+
+      <Card title="Complete placement pipeline" bodyClass="p-3">
+        <div className="grid gap-2 sm:grid-cols-4 xl:grid-cols-8">
+          {stages.map(([l, v, tone]) => <Kpi key={l} label={l} value={v} tone={tone} />)}
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-4">
+          {drops.map(([l, v]) => <Kpi key={l} label={l} value={v} tone={v ? "red" : undefined} />)}
         </div>
       </Card>
     </div>
@@ -500,20 +528,14 @@ export function feedback(c: HCtx) {
   const open = c.feedback.filter((f) => f.status !== "closed");
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-4">
-        <Kpi label="Feedback records" value={c.feedback.length} />
-        <Kpi label="Open actions" value={open.length} tone={open.length ? "amber" : undefined} />
-        <Kpi label="Concerns" value={c.feedback.filter((f) => f.sentiment === "concern").length} tone="red" />
-        <Kpi label="Positive" value={c.feedback.filter((f) => f.sentiment === "positive").length} tone="green" />
-      </div>
-      <Card title={`HR feedback and corrective action (${c.feedback.length})`} bodyClass="p-0 overflow-x-auto">
+      <Card title={`HR Feedback (${c.feedback.length})`} bodyClass="p-0 overflow-x-auto">
         <div className="p-3">
           <DataGrid
             fileName="hr-feedback"
             minWidth="min-w-[60rem]"
             empty="No feedback recorded yet."
             columns={[
-              { key: "c", label: "Company" }, { key: "h", label: "HR" }, { key: "f", label: "Feedback" }, { key: "a", label: "Action" },
+              { key: "c", label: "Company" }, { key: "h", label: "Name / HR" }, { key: "f", label: "Details" }, { key: "a", label: "Action" },
               { key: "o", label: "Owner" }, { key: "d", label: "Due" }, { key: "s", label: "Status" }, { key: "x", label: "" },
             ]}
             rows={c.feedback.map((f) => {
@@ -559,6 +581,12 @@ export function feedback(c: HCtx) {
           <FormActions><button className="btn-primary">Record feedback</button></FormActions>
         </FormSection>
       </form>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Kpi label="Feedback records" value={c.feedback.length} />
+        <Kpi label="Open actions" value={open.length} tone={open.length ? "amber" : undefined} />
+        <Kpi label="Concerns" value={c.feedback.filter((f) => f.sentiment === "concern").length} tone="red" />
+        <Kpi label="Positive" value={c.feedback.filter((f) => f.sentiment === "positive").length} tone="green" />
+      </div>
     </div>
   );
 }

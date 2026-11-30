@@ -1103,7 +1103,7 @@ check("office student page shows completion and reminders", "Profile completion:
 
 # 31. Lead Management 360°: tabs, 10-stage pipeline, duplicate prevention, bulk upload, allocation,
 #     counsellor workspace, mandatory follow-up remarks, daily report (+ automatic), archive
-TABS31 = ["dashboard", "all", "pipeline", "allocation", "workspace", "followups", "report", "calendar", "upload", "duplicates", "counsellors", "admissions", "analytics", "history", "audit", "archive"]
+TABS31 = ["dashboard", "all", "add", "pipeline", "allocation", "workspace", "followups", "report", "calendar", "upload", "duplicates", "counsellors", "admissions", "analytics", "history", "audit", "archive"]
 for t_ in TABS31:
     s, final, html = get(f"/leads?tab={t_}", ADMIN)
     check(f"leads tab {t_}", s == 200 and "Application error" not in html and "Lead Management 360" in html, f"status {s}")
@@ -1172,7 +1172,8 @@ row = next((r for r in re.findall(r"<tr[\s\S]*?</tr>", html) if "Sowmya Rao" in 
 nums = [int(x) for x in re.findall(r">(\d+)<", row)]
 tot = [int(x) for x in re.findall(r">(\d+)<", next((r for r in re.findall(r"<tr[\s\S]*?</tr>", html) if ">Total<" in r), ""))]
 check("daily report: Sowmya's allocations counted", len(nums) >= 9 and nums[0] >= 2, str(nums))
-check("daily report: connected and interested counted", len(tot) >= 9 and tot[3] >= 1 and tot[5] >= 1, str(tot))
+# columns: Allocated, Completed, Activities, Attended, Connected, NonConnected, Interested, Scheduled, Visited, Converted
+check("daily report: connected and interested counted", len(tot) >= 10 and tot[4] >= 1 and tot[6] >= 1, str(tot))
 check("detailed activity register lists the follow-up", "E2E spoke about DV batch and fee" in html)
 s, h, raw = http("GET", f"/api/export/lead-report?date={TODAY}", ADMIN)
 check("daily report exports to CSV", s == 200 and b"Daily Lead Management Report" in raw and b"Sowmya Rao" in raw)

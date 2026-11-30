@@ -2,11 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createHrRepo, excelRecipients } from "@/lib/hr";
+import { companyRoster, createHrRepo, excelRecipients, findDuplicates } from "@/lib/hr";
 import { createHrDriveRepo } from "@/lib/hr-drives";
 import { getRepo } from "@/lib/server";
 import { getStore, isAdmin, requireStaff } from "@/lib/session";
-import { HR_STAGES, istToUtc, type Drive, type DriveResponse, type HrContact, type HrFeedback, type HrHistory, type HrRequirement, type HrStage, type HrSubmission } from "@/lib/types";
+import { CONFIRMATIONS, HR_STAGES, istToUtc, RELATIONSHIP_STATUSES, type RelationshipStatus, type Drive, type DriveResponse, type HrContact, type HrFeedback, type HrHistory, type HrRequirement, type HrStage, type HrSubmission } from "@/lib/types";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => Math.max(0, Math.trunc(Number(str(f, k)) || 0));
@@ -39,8 +39,11 @@ export async function addHrAction(form: FormData) {
   const full_name = str(form, "full_name");
   const phone = str(form, "phone");
   const email = str(form, "email");
-  if (full_name.length < 2) go("tab=database&add=1", "Enter the HR's full name.", false);
-  if (phone.replace(/\D/g, "").length < 10 && !email) go("tab=database&add=1", "Give a 10-digit mobile number or an official email.", false);
+  // The flat "Add HR" section sends back=/hr-contacts?tab=add; the older tabbed form sends nothing.
+  const retry = back(form, "") === "tab=add" ? "tab=add" : "tab=database&add=1";
+  const nextD = str(form, "next_follow_up");
+  if (full_name.length < 2) go(retry, "Enter the HR's full name.", false);
+  if (phone.replace(/\D/g, "").length < 10 && !email) go(retry, "Give a 10-digit mobile number or an official email.", false);
 
   const res = await (await repo()).create(
     {
@@ -62,6 +65,7 @@ export async function addHrAction(form: FormData) {
       relationship_status: str(form, "relationship_status") || "new",
       hiring_status: str(form, "hiring_status") || "unknown",
       reference_note: str(form, "reference_note") || null,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(nextD) ? { next_follow_up: istToUtc(nextD, "11:00") } : {}),
     },
     name,
     { allowDuplicate: str(form, "confirm_duplicate") === "1" },
@@ -69,7 +73,7 @@ export async function addHrAction(form: FormData) {
 
   if (!res.ok) {
     const d = res.duplicates[0];
-    go("tab=database&add=1", `Already on file: ${d.hr.full_name} (${d.hr.hr_code ?? "no code"}) — matched on ${res.duplicates[0].on.join(", ")}. Tick "add anyway" to override.`, false);
+    go(retry, `Already on file: ${d.hr.full_name} (${d.hr.hr_code ?? "no code"}) — matched on ${res.duplicates[0].on.join(", ")}. Tick "add anyway" to override.`, false);
   }
   refresh();
   go(`tab=database&id=${res.hr.id}`, `${res.hr.full_name} added as ${res.hr.hr_code}.`);
@@ -84,6 +88,14 @@ export async function moveHrStageAction(id: string, stage: HrStage, form: FormDa
 }
 
 /** Log a conversation and set the next follow-up in one step. */
+/** ERP 360 "Staff" on an interaction: an active staff member, else the signed-in person. */
+async function staffName(form: FormData, fallback: string) {
+  const who = str(form, "staff");
+  if (!who) return fallback;
+  const staff = (await (await getRepo()).staff()) as { full_name: string; active?: boolean }[];
+  return staff.some((s) => s.full_name === who && s.active !== false) ? who : fallback;
+}
+
 export async function logContactAction(id: string, form: FormData) {
   const { name } = await actor();
   const qs = back(form, `tab=database&id=${id}`);
@@ -96,7 +108,9 @@ export async function logContactAction(id: string, form: FormData) {
       remarks: str(form, "remarks"), stage,
       nextAt: /^\d{4}-\d{2}-\d{2}$/.test(d) ? istToUtc(d, str(form, "next_time") || "11:00") : null,
       nextNote: str(form, "next_note"),
-    }, name);
+      callDate: /^\d{4}-\d{2}-\d{2}$/.test(str(form, "call_date")) ? str(form, "call_date") : null,
+      relationship: RELATIONSHIP_STATUSES.some(([k]) => k === str(form, "relationship")) ? (str(form, "relationship") as RelationshipStatus) : "",
+    }, await staffName(form, name));
   } catch (e) {
     go(qs, e instanceof Error ? e.message : "Could not save", false);
   }
@@ -114,6 +128,7 @@ export async function changeCompanyAction(id: string, form: FormData) {
     await (await repo()).changeCompany(id, {
       company: str(form, "company"), designation: str(form, "designation"), email: str(form, "email"),
       from, location: str(form, "location"), replacementHrId: str(form, "replacement_hr_id") || null,
+      lastDay: /^\d{4}-\d{2}-\d{2}$/.test(str(form, "end_date")) ? str(form, "end_date") : null,
     }, name);
   } catch (e) {
     go(qs, e instanceof Error ? e.message : "Could not save", false);
@@ -286,4 +301,87 @@ export async function closeFeedbackAction(id: string, form: FormData) {
   await (await getStore()).update<HrFeedback>("hr_feedback", { id }, { status: "closed", closed_by: name, closed_at: new Date().toISOString() });
   refresh();
   go(back(form, "tab=feedback"), "Feedback closed.");
+}
+
+/* -------------------------------------------------------------------------- */
+/* ERP 360 reference sections: bulk HR registration and drive creation          */
+
+/**
+ * Bulk HR registration from pasted CSV lines "Name,Company,Email,Mobile". A row is skipped when
+ * the name is missing, it has neither a 10-digit mobile nor a valid email, or its mobile / email
+ * is already on file (or earlier in the same paste). Each imported HR gets a permanent code.
+ */
+export async function bulkImportHrAction(form: FormData) {
+  const { name } = await actor();
+  const lines = str(form, "csv").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length && /^name\s*,/i.test(lines[0])) lines.shift();
+  if (!lines.length) go("tab=bulk", "Paste at least one row: Name,Company,Email,Mobile.", false);
+  if (lines.length > 500) go("tab=bulk", "Import at most 500 rows at a time.", false);
+  const db = await getStore();
+  const r = await repo();
+  const [all, history] = await Promise.all([db.select<HrContact>("hr_contacts"), db.select<HrHistory>("hr_company_history")]);
+  let imported = 0, skipped = 0;
+  for (const line of lines) {
+    const [full_name = "", company = "", email = "", phone = ""] = line.split(",").map((x) => x.trim().replace(/^"|"$/g, "").trim());
+    const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const okPhone = phone.replace(/\D/g, "").length >= 10;
+    if (full_name.length < 2 || (email && !okEmail) || (!okEmail && !okPhone)) { skipped++; continue; }
+    const probe = { phone: okPhone ? phone : null, email: okEmail ? email : null };
+    if (findDuplicates(all, probe, history).some((d) => d.on.includes("phone") || d.on.includes("email"))) { skipped++; continue; }
+    const res = await r.create({ full_name, current_company: company || null, ...probe }, name, { allowDuplicate: true });
+    if (!res.ok) { skipped++; continue; }
+    all.push(res.hr);
+    imported++;
+  }
+  refresh();
+  go("tab=bulk", `${imported} imported; ${skipped ? `${skipped} ` : ""}invalid or duplicate rows skipped.`, imported > 0);
+}
+
+/**
+ * Create a placement drive from the HR module, with its HR-side configuration in one step, then
+ * generate the reminder sequence. Uses the same placement_drives row the Placements page creates.
+ */
+export async function createHrDriveAction(form: FormData) {
+  await actor();
+  const company = str(form, "company");
+  const job_role = str(form, "job_role");
+  const retry = `tab=create-drive${company ? `&company=${encodeURIComponent(company)}` : ""}`;
+  if (company.length < 2 || job_role.length < 2) go(retry, "Give the company and the role.", false);
+  const date = str(form, "drive_date");
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) go(retry, "Give a valid interview date.", false);
+  const mode = str(form, "interview_mode");
+  if (mode && !["Online", "Offline", "Hybrid"].includes(mode)) go(retry, "Choose Online, Offline or Hybrid.", false);
+  const confirmation = str(form, "confirmation") || "pending";
+  if (!CONFIRMATIONS.some(([k]) => k === confirmation)) go(retry, "Choose a valid drive status.", false);
+  const db = await getStore();
+  const hr_id = str(form, "hr_id");
+  if (hr_id) {
+    const [contacts, history] = await Promise.all([db.select<HrContact>("hr_contacts"), db.select<HrHistory>("hr_company_history")]);
+    if (!companyRoster(contacts, history, company).current.some((h) => h.id === hr_id))
+      go(retry, `That HR is not a current HR at ${company}.`, false);
+  }
+  const closeD = str(form, "interest_close_date");
+  const excelD = str(form, "excel_due_date");
+  const d = await (await getRepo()).createDrive({
+    company, job_role,
+    location: str(form, "location") || undefined,
+    drive_date: date || undefined,
+    interview_mode: mode || undefined,
+    ctc: str(form, "ctc") || undefined,
+    eligibility: str(form, "eligibility") || undefined,
+    status: "upcoming",
+  });
+  await db.update<Drive>("placement_drives", { id: d.id }, {
+    hr_id: hr_id || null,
+    coordinator: str(form, "coordinator") || null,
+    vacancies: num(form, "vacancies"),
+    interest_close_at: /^\d{4}-\d{2}-\d{2}$/.test(closeD) ? istToUtc(closeD, "10:00") : null,
+    excel_due_at: /^\d{4}-\d{2}-\d{2}$/.test(excelD) ? istToUtc(excelD, "12:00") : null,
+    sending_mode: str(form, "sending_mode") === "automatic" ? "automatic" : "after_approval",
+    confirmation: confirmation as Drive["confirmation"],
+    reminder_lead_days: 7,
+  });
+  const added = await (await driveRepo()).syncSequence(d.id);
+  refresh();
+  go(`tab=drives&drive=${d.id}`, `Drive saved${added ? ` — ${added} reminder step${added === 1 ? "" : "s"} created` : ""}.`);
 }

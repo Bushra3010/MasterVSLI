@@ -256,6 +256,9 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
         }
       >
         {header}
+        <TabLink to="employment" className="btn-ghost py-1 text-xs">Update company / email</TabLink>
+        <TabLink to="conversations" className="btn-ghost py-1 text-xs">Log interaction</TabLink>
+        <TabLink to="relationship" className="btn-ghost py-1 text-xs">Manage staff</TabLink>
       </RecordHeader>
       <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-[9px] border border-[#dce4ed] bg-white px-3 py-2 shadow-sm">
         <span className="mr-1 text-[12px] font-medium text-[#475569]">Pipeline stage</span>
@@ -351,6 +354,39 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
       </TabPanel>
 
       <TabPanel id="overview" className="space-y-3">
+        {/* ERP 360 HR Profile: key facts, staff relationships and the lifetime placement contribution. */}
+        <h2 className="text-[16px] font-bold text-[#23354b]">{hr.full_name} — {hr.hr_code ?? "HR"}</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {([
+            ["Current company", hr.current_company], ["Official email", hr.email], ["Mobile", hr.phone], ["Owner", hr.assigned_to ?? "Unassigned"],
+            ["Last spoken by", myCalls[0] ? `${myCalls[0].by_name ?? "—"} · ${fmtDate(myCalls[0].call_date)}` : "—"],
+            ["Strong connections", rels.filter((r) => r.strength === "strong").map((r) => r.staff).join(", ") || "—"],
+            ["Next follow-up", hr.next_follow_up ? istDateTime(hr.next_follow_up) : "—"],
+            ["Completed drives", myDrives.filter((d) => d.hr_id === id && d.drive_date && d.drive_date < today).length],
+          ] as [string, ReactNode][]).map(([label, v]) => (
+            <div key={label} className="rounded-[9px] border border-[#dce4ed] bg-white px-2.5 py-1.5 shadow-sm">
+              <span className="block text-[11px] text-[#475569]">{label}</span>
+              <b className="block truncate text-[14px] text-[#23354b]">{v || "—"}</b>
+            </div>
+          ))}
+        </div>
+        <Panel title="Staff relationships">
+          <Register
+            head={["Staff", "Relationship", "Interactions"]}
+            rows={rels.map((r) => [r.staff, RELATIONSHIP_STATUSES.find(([x]) => x === r.strength)?.[1] ?? r.strength, r.interactions])}
+            empty="No staff has logged an interaction yet."
+          />
+        </Panel>
+        <Panel title="Lifetime placement contribution">
+          <div className="grid grid-cols-4 gap-2 lg:grid-cols-7">
+            {([["Interested", k.interested], ["Shared", k.shared], ["Shortlisted", k.shortlisted], ["Attended", k.attended], ["Selected", k.selected], ["Offered", k.offers], ["Joined", k.joined]] as [string, number][]).map(([label, n]) => (
+              <div key={label} className="rounded-[9px] border border-[#dce4ed] bg-white px-2.5 py-1.5 text-center">
+                <span className="block text-[11px] text-[#475569]">{label}</span>
+                <b className="text-[18px] text-[#23354b]">{n}</b>
+              </div>
+            ))}
+          </div>
+        </Panel>
         <h2 className="text-[16px] font-bold text-[#23354b]">Complete HR overview</h2>
         <div className="grid gap-3 lg:grid-cols-3">
           <SummaryCard title={`HR reminders (${rem.length})`}>
@@ -435,20 +471,21 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
           />
           <form action={changeCompanyAction.bind(null, hr.id)} className="mt-3 border-t border-[#dce4ed] pt-3">
             {backTo("employment")}
-            <FormGroup title="Record a company change" first>
-              <p className="mb-2 text-[11px] text-muted">The current stint is closed with this date and keeps its own email and designation. Nothing already recorded is overwritten.</p>
-              <FormGrid cols={4}>
+            <FormGroup title="Preserve employment history" first>
+              <p className="mb-2 text-[11px] text-muted">The current stint is closed on the last working date and keeps its own email and designation. Nothing already recorded is overwritten.</p>
+              <FormGrid cols={3}>
+                <TextField label="Last working date" name="end_date" type="date" />
                 <TextField label="New company" name="company" required />
-                <TextField label="New designation" name="designation" />
                 <TextField label="New official email" name="email" />
-                <TextField label="Joined on" name="from_date" type="date" required />
-                <TextField label="Location" name="location" />
-                <SelectField label="Replacement HR at the old company" name="replacement_hr_id" blank="Replacement HR at old company…">
+                <TextField label="Joining date" name="from_date" type="date" required />
+                <TextField label="New designation" name="designation" />
+                <SelectField label="Replacement HR reference" name="replacement_hr_id" blank="Replacement HR at old company…">
                   {contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
                 </SelectField>
+                <TextField label="Location" name="location" />
               </FormGrid>
             </FormGroup>
-            <FormActions><button className="btn-primary">Record company change</button></FormActions>
+            <FormActions><button className="btn-primary">Save</button></FormActions>
           </form>
         </Panel>
       </TabPanel>
@@ -493,23 +530,24 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
           />
           <form action={logContactAction.bind(null, hr.id)} className="mt-3 border-t border-[#dce4ed] pt-3">
             {backTo("conversations")}
-            <FormGroup title="Log a conversation" first>
+            {/* ERP 360 "Record interaction": Staff, Date, Time, Mode, Outcome, Relationship, Pipeline, Next follow-up, Discussion, Next action. */}
+            <FormGroup title="Record interaction" first>
               <FormGrid cols={4}>
+                <SelectField label="Staff" name="staff" value={hr.assigned_to ?? ""} blank="Me">{staffOpts}</SelectField>
+                <TextField label="Date" name="call_date" type="date" value={today} max={today} />
+                <TextField label="Time" name="call_time" type="time" value="10:00" />
                 <SelectField label="Mode" name="mode" options={CONTACT_MODES} />
-                <SelectField label="Outcome" name="outcome" options={["Connected", "Interested", "Replied", "To follow up", "Not connected", "Not interested"]} />
-                <SelectField label="Activity" name="activity" wide options={["Introduction call", "Placement discussion", "Follow-up", "Profiles shared", "Interview scheduling", "Drive confirmation"]} />
-                <TextAreaField label="Discussion" name="remarks" required rows={3} placeholder="What was discussed" />
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Next step">
-              <FormGrid cols={4}>
-                <SelectField label="Move to stage" name="stage" blank="Keep current stage" options={HR_STAGES.map((s) => [s.key, s.label] as const)} />
+                <SelectField label="Outcome" name="outcome" options={["Connected", "Not connected", "Replied", "No response", "Interested", "To follow up", "Not interested"]} />
+                <SelectField label="Relationship" name="relationship" value={hr.relationship_status ?? "developing"} options={RELATIONSHIP_STATUSES.filter(([x]) => x !== "new")} />
+                <SelectField label="Pipeline" name="stage" value={stage} options={HR_STAGES.map((s) => [s.key, s.label] as const)} />
                 <TextField label="Next follow-up" name="next_date" type="date" />
-                <TextField label="Time" name="next_time" type="time" />
-                <TextField label="Next action" name="next_note" />
+                <TextAreaField label="Discussion" name="remarks" required rows={2} placeholder="What was discussed" wide />
+                <TextField label="Next action" name="next_note" wide />
+                <SelectField label="Activity" name="activity" options={["Follow-up", "Introduction call", "Placement discussion", "Profiles shared", "Interview scheduling", "Drive confirmation"]} />
+                <TextField label="Next follow-up time" name="next_time" type="time" />
               </FormGrid>
             </FormGroup>
-            <FormActions><button className="btn-primary">Save conversation</button></FormActions>
+            <FormActions><button className="btn-primary">Save</button></FormActions>
           </form>
         </Panel>
       </TabPanel>

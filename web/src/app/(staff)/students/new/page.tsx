@@ -18,7 +18,14 @@ export default async function NewStudentPage({ searchParams }: PageProps<"/stude
   const [options, me, staff] = await Promise.all([createProfileRepo(await getStore()).options(), getSession(), repo.staff()]);
   const meStaff = await repo.staffForUser(me?.userId, me?.email);
   const defaults: AdmissionDefaults = lead
-    ? { lead_id: lead.id, full_name: lead.full_name, email: lead.email ?? undefined, phone: lead.phone ?? undefined, city: lead.city ?? undefined, course_code: lead.course_code ?? undefined, source: lead.source }
+    ? {
+        lead_id: lead.id, full_name: lead.full_name, email: lead.email ?? undefined, phone: lead.phone ?? undefined, city: lead.city ?? undefined, course_code: lead.course_code ?? undefined, source: lead.source,
+        // Filled in on the lead's "Admission Conversion" tab.
+        category: (["normal", "college", "corporate"] as const).find((c) => c === sp.category),
+        admission_date: typeof sp.joining === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.joining) ? sp.joining : undefined,
+        total_fee: typeof sp.fee === "string" && Number(sp.fee) > 0 ? Number(sp.fee) : undefined,
+        counsellor_id: typeof sp.by === "string" ? staff.find((x) => x.full_name === sp.by)?.id : undefined,
+      }
     : e
       ? { enquiry_id: e.id, full_name: e.full_name, email: e.email ?? undefined, phone: e.phone ?? undefined, city: e.city ?? undefined, course_code: e.course_code ?? undefined, source: "Website" }
       : {};

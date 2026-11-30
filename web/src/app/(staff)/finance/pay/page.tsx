@@ -1,15 +1,15 @@
 import { ArrowLeftRight, Handshake, Send } from "lucide-react";
 import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
-import { EntityBadge, FIELD, RefSelect } from "@/components/finance-bits";
-import { FormGrid, FormGroup } from "@/components/form-sections";
+import { EntityBadge } from "@/components/finance-bits";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { balanceSheet, refLabel, tenancyView } from "@/lib/finance";
 import { fmtDate, inr } from "@/lib/format";
 import { getFinance } from "@/lib/server";
 import { ENTITY_SHORT } from "@/lib/types-finance";
-import { settleAction, transferAction } from "../actions";
+import { settleAction } from "../actions";
 import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
+import { TransferForm, TransfersGrid } from "../transfer-parts";
 import { PaymentForm } from "./payment-form";
 
 export const metadata = { title: "Payments & fund transfer" };
@@ -33,25 +33,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           <PaymentForm refs={refs} bills={bills} tenancies={tenancies} preselect={typeof sp.expense === "string" ? sp.expense : undefined} today={d.today} />
         </Card>
         <Card title="Transfer between accounts" icon={<ArrowLeftRight size={15} />}>
-          <ActionForm action={transferAction} submit="Transfer" className="">
-            <FormGroup title="Transfer" first>
-              <FormGrid cols={1}>
-                <RefSelect name="from_ref" label="From *" required options={refs} />
-                <RefSelect name="to_ref" label="To *" required options={refs} />
-              </FormGrid>
-              <FormGrid cols={2} className="mt-3">
-                <FIELD label="Amount (₹) *" name="amount" type="number" required min={1} />
-                <FIELD label="Date" name="transfer_date" type="date" defaultValue={d.today} required />
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Reference">
-              <FormGrid cols={2}>
-                <FIELD label="Reference" name="reference" placeholder="IMPS / cash deposit slip" wide />
-                <FIELD label="Note" name="note" wide />
-              </FormGrid>
-              <p className="mt-2 text-[11px] text-muted">Use this to bank cash collections too: from &quot;Rent collections&quot; or &quot;Student fee collections&quot; into a bank account.</p>
-            </FormGroup>
-          </ActionForm>
+          <TransferForm refs={refs} today={d.today} />
         </Card>
       </div>
 
@@ -117,23 +99,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           />
         </Card>
         <Card title="Transfers history" bodyClass="p-3">
-          <DataGrid
-            fileName="transfers"
-            empty="No transfers yet"
-            footer={<>Moved {inr(d.transfers.reduce((t, x) => t + Number(x.amount), 0))}</>}
-            columns={[{ key: "date", label: "Date" }, { key: "from", label: "From" }, { key: "to", label: "To" }, { key: "ref", label: "Reference" }, { key: "amount", label: "Amount", align: "right" }]}
-            rows={d.transfers.map((t) => ({
-              key: t.id,
-              values: [t.transfer_date, refLabel(t.from_ref, d.accounts), refLabel(t.to_ref, d.accounts), t.reference, Number(t.amount)],
-              cells: [
-                <span key="d" className="whitespace-nowrap">{fmtDate(t.transfer_date)}</span>,
-                <span key="f" className="text-xs">{refLabel(t.from_ref, d.accounts)}</span>,
-                <span key="t" className="text-xs">{refLabel(t.to_ref, d.accounts)}</span>,
-                <span key="r" className="text-xs">{t.reference ?? ""}</span>,
-                inr(Number(t.amount)),
-              ],
-            }))}
-          />
+          <TransfersGrid d={d} />
         </Card>
       </div>
     </>

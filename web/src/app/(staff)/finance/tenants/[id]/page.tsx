@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, FileText, IndianRupee, LogOut, Phone, Plug, User, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarClock, FileText, IndianRupee, LogOut, Phone, Plug, User, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/finance-ui";
@@ -19,7 +19,7 @@ import {
   uploadTenantDocAction,
   utilityBillAction,
 } from "../../actions";
-import { FINANCE_TITLE, FinanceTabs } from "../../finance-tabs";
+import { monthBill, monthRange, plusMonths, rateHistory, reviewDates } from "../rental";
 import { OpenEdit, RecordLinkStrip } from "./record-strip";
 
 export const metadata = { title: "Tenant record" };
@@ -53,15 +53,24 @@ export default async function TenantRecord({ params, searchParams }: { params: P
   const nextDue = v.dues.find((r) => dueBalance(r) > 0);
   const ended = t.status === "ended";
   const profile = [tn.full_name, tn.phone, tn.email, tn.id_proof_type, tn.id_proof_no, tn.occupation, tn.permanent_address, tn.emergency_name, tn.emergency_phone, tn.kyc_verified || null, tn.police_verified || null, docs.length || null];
+  // Tenant financial summary 360: every month from joining to now (or exit); months without a raised due are shown, not assumed paid.
+  const firstMonth = monthOf(t.start_date);
+  const lastMonth = ended && t.exit_date ? monthOf(t.exit_date) : month;
+  const ledger = monthRange(firstMonth, lastMonth < firstMonth ? firstMonth : lastMonth).map((m) => ({ m, b: monthBill(d, t, m) }));
+  const billed = ledger.reduce((a, r) => a + (r.b.generated ? r.b.total : 0), 0);
+  const verified = ledger.reduce((a, r) => a + r.b.paid, 0);
+  const rates = rateHistory(t, v.dues);
+  const reviews = reviewDates(t.start_date, ended && t.exit_date ? t.exit_date : d.today).filter((x) => !ended || !t.exit_date || x <= t.exit_date);
+  const soon = plusMonths(d.today, 1);
+  const previous = d.tenancies.filter((x) => x.unit_id === t.unit_id && x.id !== t.id && x.status === "ended").sort((a, b) => (b.exit_date ?? "").localeCompare(a.exit_date ?? ""));
   const completion = (100 * profile.filter((x) => x !== null && x !== undefined && x !== "").length) / profile.length;
 
   return (
     <>
       <PageHeader
-        title={FINANCE_TITLE}
+        title="Tenant Management 360°"
         subtitle={`Tenant record — ${tn.full_name}${v.unit?.code ? `, ${v.unit.code}` : ""}: agreement, rent, utilities, maintenance, deposit and documents.`}
         actions={<Link href="/finance/tenants" className="btn-ghost"><ArrowLeft size={14} /> All tenants</Link>}
-        tabs={<FinanceTabs active="/finance/tenants" />}
       />
       <RecordHeader
         name={tn.full_name}
@@ -93,6 +102,103 @@ export default async function TenantRecord({ params, searchParams }: { params: P
 
 
       {tab === "overview" && (
+        <>
+        <Card
+          title="Tenant financial summary 360"
+          icon={<IndianRupee size={15} />}
+          className="mb-5"
+          actions={
+            <nav className="flex flex-wrap gap-1" aria-label="Tenant profile">
+              <Link href={`/finance/tenants/${t.id}?tab=agreement`} className="btn-ghost py-0.5 text-xs">Edit profile</Link>
+              <Link href="#rates" className="btn-ghost py-0.5 text-xs">Rate history</Link>
+              <Link href={`/finance/tenants/${t.id}?tab=agreement`} className="btn-ghost py-0.5 text-xs">Agreement</Link>
+            </nav>
+          }
+        >
+          <p className="mb-3 text-sm text-[#475569]">
+            Joining: <b>{fmtDate(t.start_date)}</b> · Deposit: <b>{inr(Number(t.security_deposit))}</b> (held {inr(v.depositHeld)}) · {ended ? <>Closed {fmtDate(t.exit_date)}</> : t.status === "notice" ? "Current tenancy (on notice)" : "Current tenancy"}
+          </p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            <Stat label="Billed" value={inr(billed)} />
+            <Stat label="Verified paid" value={inr(verified)} tone="green" />
+            <Stat label="Outstanding" value={inr(v.outstanding)} tone={v.outstanding ? "red" : "navy"} />
+            <Stat label="Months billed" value={v.dues.length} />
+            <Stat label="Months missing" value={ledger.filter((r) => !r.b.generated).length} tone={ledger.some((r) => !r.b.generated) ? "amber" : "navy"} hint="Months since joining with no due raised" />
+          </div>
+
+          <h3 className="mt-4 mb-1 text-[14px] font-bold text-[#23354b]">Month-wise ledger</h3>
+          <p className="mb-2 text-[11px] text-muted">Months with no due raised are not assumed paid or unpaid. Payments are posted when recorded (no separate proof verification is stored).</p>
+          <div className="overflow-x-auto rounded-[6px] border border-[#dce4ed]">
+            <table className="table">
+              <thead><tr><th>Month</th><th>Rent</th><th>Maint.</th><th>EB</th><th>Water</th><th>Bill</th><th>Verified</th><th>Balance</th><th>Details</th></tr></thead>
+              <tbody>
+                {ledger.map(({ m, b }) => (
+                  <tr key={m} className={m === month ? "bg-brand-soft/40" : ""}>
+                    <td className="font-medium">{m}</td>
+                    {b.generated ? (
+                      <>
+                        <td className="tabular-nums">{inr(b.rent)}</td><td className="tabular-nums">{inr(b.maint)}</td><td className="tabular-nums">{b.eb ? inr(b.eb) : "—"}</td><td className="tabular-nums">{b.waterAmount ? inr(b.waterAmount) : "—"}</td>
+                        <td className="font-semibold tabular-nums">{inr(b.total)}</td><td className="tabular-nums text-emerald-700">{inr(b.paid)}</td>
+                        <td className={`tabular-nums ${b.balance ? "text-red-600" : ""}`}>{inr(b.balance ?? 0)}</td>
+                        <td><Link href={`/finance/tenants/${t.id}?tab=rent`} className="text-xs text-navy underline">{v.pays.filter((p) => p.rent_due_id === b.due?.id).length} payment(s)</Link></td>
+                      </>
+                    ) : (
+                      <><td>—</td><td>—</td><td>—</td><td>—</td><td className="text-muted">Not generated</td><td>—</td><td>—</td><td>—</td></>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 grid gap-5 xl:grid-cols-3">
+            <div id="rates" className="scroll-mt-4 xl:col-span-2">
+              <h3 className="mb-1 text-[14px] font-bold text-[#23354b]">Actual rate history</h3>
+              <p className="mb-2 text-[11px] text-muted">Read from the rent and maintenance on each raised due. Electricity and water are billed from actual bills, so they have no fixed rate here.</p>
+              <div className="overflow-x-auto rounded-[6px] border border-[#dce4ed]">
+                <table className="table">
+                  <thead><tr><th>Effective</th><th>Rent</th><th>Rent change</th><th>Maint.</th><th>Source</th></tr></thead>
+                  <tbody>
+                    {rates.map((r) => (
+                      <tr key={r.effective}><td className="whitespace-nowrap">{/^\d{4}-/.test(r.effective) ? fmtDate(r.effective) : r.effective}</td><td className="tabular-nums">{inr(r.rent)}</td><td className="tabular-nums">{r.change === null ? "Opening" : `${r.change >= 0 ? "+" : ""}${inr(r.change)}`}</td><td className="tabular-nums">{inr(r.maint)}</td><td className="text-xs text-muted">{r.source}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3 className="mb-1 flex items-center gap-1.5 text-[14px] font-bold text-[#23354b]"><CalendarClock size={14} className="text-brand" /> Scheduled 11-month reviews</h3>
+              <p className="mb-2 text-[11px] text-muted">Every 11 months from the joining date{Number(t.escalation_pct) ? `; hike ${t.escalation_pct}% per review` : ""}.</p>
+              <div className="overflow-x-auto rounded-[6px] border border-[#dce4ed]">
+                <table className="table">
+                  <thead><tr><th>Date</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {reviews.map((x) => (
+                      <tr key={x}><td className="whitespace-nowrap">{fmtDate(x)}</td><td><Badge tone={x <= d.today ? "amber" : x <= soon ? "blue" : "slate"}>{x <= d.today ? "Date passed" : x <= soon ? "Due soon" : "Upcoming"}</Badge></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <h3 className="mt-4 mb-1 flex items-center gap-1.5 text-[14px] font-bold text-[#23354b]"><Users size={14} className="text-brand" /> Previous tenants</h3>
+          {previous.length ? (
+            <div className="overflow-x-auto rounded-[6px] border border-[#dce4ed]">
+              <table className="table">
+                <thead><tr><th>Tenant</th><th>Joining</th><th>Left</th><th>Rent</th><th>Refund</th></tr></thead>
+                <tbody>
+                  {previous.map((x) => (
+                    <tr key={x.id}>
+                      <td><Link href={`/finance/tenants/${x.id}`} className="text-navy hover:text-brand">{d.tenants.find((p) => p.id === x.tenant_id)?.full_name ?? "Tenant"}</Link></td>
+                      <td>{fmtDate(x.start_date)}</td><td>{fmtDate(x.exit_date)}</td><td className="tabular-nums">{inr(Number(x.monthly_rent))}</td><td className="tabular-nums">{inr(Number(x.refund_amount ?? 0))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="text-sm text-muted">No earlier tenants recorded for {v.unit?.code ?? "this home"}.</p>}
+        </Card>
         <div className="grid gap-5 xl:grid-cols-3">
           <Card title="Tenant & property details" icon={<User size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=agreement`} />}>
             <dl>
@@ -111,13 +217,13 @@ export default async function TenantRecord({ params, searchParams }: { params: P
           <Card title="Agreement details" icon={<FileText size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=agreement`} />}>
             <dl>
               <Field label="Agreement no." value={t.agreement_no} />
-              <Field label="Start date" value={fmtDate(t.start_date)} />
+              <Field label="Joining date" value={fmtDate(t.start_date)} />
               <Field label="End date" value={fmtDate(t.end_date)} />
-              <Field label="Monthly rent" value={inr(Number(t.monthly_rent))} />
+              <Field label="Confirmed base rent" value={inr(Number(t.monthly_rent))} />
               <Field label="Maintenance / month" value={inr(Number(t.maintenance_charge))} />
-              <Field label="Rent escalation" value={`${t.escalation_pct}% yearly`} />
+              <Field label="Hike every 11 months" value={`${t.escalation_pct}%`} />
               <Field label="Notice period" value={`${t.notice_days} days`} />
-              <Field label="Security deposit (agreed)" value={inr(Number(t.security_deposit))} />
+              <Field label="Advance / security deposit" value={inr(Number(t.security_deposit))} />
             </dl>
           </Card>
           <Card title="Financial summary" icon={<IndianRupee size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=rent`} />}>
@@ -150,6 +256,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
             </table>
           </Card>
         </div>
+        </>
       )}
 
       {tab === "agreement" && (
@@ -159,7 +266,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               <input type="hidden" name="id" value={tn.id} />
               <FormGroup title="Personal information" first>
                 <FormGrid cols={2}>
-                  <FIELD label="Full name" name="full_name" defaultValue={tn.full_name} required />
+                  <FIELD label="Main tenant name" name="full_name" defaultValue={tn.full_name} required />
                   <FIELD label="Email" name="email" type="email" defaultValue={tn.email} />
                   <FIELD label="Mobile" name="phone" defaultValue={tn.phone} />
                   <FIELD label="Alternate mobile" name="alt_phone" defaultValue={tn.alt_phone} />
@@ -193,17 +300,17 @@ export default async function TenantRecord({ params, searchParams }: { params: P
                 <FormGrid cols={2}>
                   <FIELD label="Agreement no." name="agreement_no" defaultValue={t.agreement_no} />
                   <FIELD label="Notice period (days)" name="notice_days" type="number" defaultValue={t.notice_days} />
-                  <FIELD label="Start date" name="start_date" type="date" defaultValue={t.start_date} required />
-                  <FIELD label="End date" name="end_date" type="date" defaultValue={t.end_date} />
+                  <FIELD label="Joining date (agreement commencement)" name="start_date" type="date" defaultValue={t.start_date} required />
+                  <FIELD label="Agreement end date" name="end_date" type="date" defaultValue={t.end_date} />
                 </FormGrid>
               </FormGroup>
               <FormGroup title="Rent & deposit">
                 <FormGrid cols={2}>
-                  <FIELD label="Monthly rent (₹)" name="monthly_rent" type="number" defaultValue={t.monthly_rent} required />
-                  <FIELD label="Due day (1–28)" name="due_day" type="number" defaultValue={t.due_day} />
-                  <FIELD label="Maintenance / month (₹)" name="maintenance_charge" type="number" defaultValue={t.maintenance_charge} />
-                  <FIELD label="Security deposit agreed (₹)" name="security_deposit" type="number" defaultValue={t.security_deposit} />
-                  <FIELD label="Yearly escalation %" name="escalation_pct" type="number" step="0.5" defaultValue={t.escalation_pct} />
+                  <FIELD label="Confirmed base rent ₹" name="monthly_rent" type="number" defaultValue={t.monthly_rent} required />
+                  <FIELD label="Due day" name="due_day" type="number" defaultValue={t.due_day} />
+                  <FIELD label="Maintenance ₹" name="maintenance_charge" type="number" defaultValue={t.maintenance_charge} />
+                  <FIELD label="Advance / security deposit ₹" name="security_deposit" type="number" defaultValue={t.security_deposit} />
+                  <FIELD label="Hike % every 11 months" name="escalation_pct" type="number" step="0.5" defaultValue={t.escalation_pct} />
                 </FormGrid>
               </FormGroup>
               <FormActions note="Rent changes apply to dues raised from now on; existing months keep their amounts."><button className="btn-primary">Save agreement</button></FormActions>
@@ -237,13 +344,13 @@ export default async function TenantRecord({ params, searchParams }: { params: P
                   <FormGrid cols={2}>
                     <SelectField id="kind" label="For" name="kind" wide options={[["rent", "Rent / monthly dues"], ["deposit", "Security deposit"], ["other", "Other"]]} />
                     <FIELD label="Amount (₹)" name="amount" type="number" required min={1} defaultValue={nextDue ? dueBalance(nextDue) : ""} />
-                    <FIELD label="Paid on" name="paid_on" type="date" defaultValue={d.today} required />
+                    <FIELD label="Date" name="paid_on" type="date" defaultValue={d.today} required />
                   </FormGrid>
                 </FormGroup>
                 <FormGroup title="Mode & account">
                   <FormGrid cols={2}>
                     <SelectField id="mode" label="Mode" name="mode"><option>UPI</option><option>Cash</option><option>Bank transfer</option><option>Cheque</option></SelectField>
-                    <FIELD label="Reference" name="reference" placeholder="UTR / receipt no." />
+                    <FIELD label="UTR / reference" name="reference" placeholder="UTR / receipt no." />
                     <SelectField id="account" label="Received into" name="account" wide>
                       <option value="">Cash in hand (rent collections, not yet banked)</option>
                       {propertyRefs.filter((r) => r.ref.startsWith("account:")).map((r) => <option key={r.ref} value={r.ref}>{r.label}</option>)}
@@ -366,10 +473,10 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               </form>
             )}
           </Card>
-          <Card title="Exit & settlement" icon={<LogOut size={15} />}>
+          <Card title="Close tenancy — exit & settlement" icon={<LogOut size={15} />}>
             {ended ? (
               <dl>
-                <Field label="Exit date" value={fmtDate(t.exit_date)} />
+                <Field label="Actual leaving date" value={fmtDate(t.exit_date)} />
                 <Field label="Deductions" value={inr(Number(t.deductions))} />
                 <Field label="Refunded" value={inr(Number(t.refund_amount ?? 0))} />
                 <Field label="Settled on" value={fmtDate(t.settled_on)} />
@@ -379,10 +486,10 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               <ActionForm action={exitTenancyAction.bind(null, t.id)} submit="Close tenancy & settle" reset={false} className="">
                 <FormGroup title="Exit & refund" first>
                   <FormGrid cols={2}>
-                    <FIELD label="Exit date" name="exit_date" type="date" defaultValue={t.exit_date ?? d.today} required />
-                    <FIELD label="Deductions (damages, cleaning) ₹" name="deductions" type="number" defaultValue={0} min={0} />
+                    <FIELD label="Actual leaving date" name="exit_date" type="date" defaultValue={t.exit_date ?? d.today} required />
+                    <FIELD label="Deposit deductions ₹" name="deductions" type="number" defaultValue={0} min={0} />
                     <RefSelect name="refund_ref" label="Refund paid from" options={propertyRefs} defaultValue={propertyRefs[0]?.ref} wide />
-                    <FIELD label="Settlement note" name="note" placeholder="Keys returned, meter reading noted…" wide />
+                    <FIELD label="Settlement / handover reference" name="note" placeholder="Keys returned, meter reading noted…" wide />
                   </FormGrid>
                   <p className="mt-2 text-xs text-muted">Refund = deposit held ({inr(v.depositHeld)}) − deductions − unpaid dues ({inr(v.outstanding)}). The home becomes vacant.</p>
                 </FormGroup>

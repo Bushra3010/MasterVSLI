@@ -31,6 +31,9 @@ export function createLeadRepo(db: Store) {
     activities: () => db.select<LeadActivity>("lead_activities", { order: { column: "created_at", ascending: false } }),
     tasks: (assigned_to?: string) => db.select<LeadTask>("lead_tasks", { ...(assigned_to ? { eq: { assigned_to } } : {}), order: { column: "due_at" } }),
     allocations: () => db.select<LeadAllocation>("lead_allocations", { order: { column: "created_at", ascending: false } }),
+    /** Records one entry in the lead's activity log (fee talk, visit, lead details …). */
+    addActivity: (leadId: string, kind: string, summary: string, by: string, outcome?: string | null, at?: string | null) => crm.addLeadActivity(leadId, kind, summary.slice(0, 2000), outcome ?? null, by, at),
+    update: (id: string, patch: Partial<Lead>) => db.update<Lead>("leads", { id }, patch),
 
     /** Active counsellors; until anyone is marked as a counsellor, every active staff member can take leads. */
     async counsellors(): Promise<Staff[]> {
@@ -103,15 +106,22 @@ export function createLeadRepo(db: Store) {
     },
 
     /** A follow-up needs conversation remarks and the next action; it moves the stage and closes the task. */
-    async completeFollowUp(leadId: string, input: { outcome: string; remarks: string; nextAction?: string; nextAt?: string | null; taskId?: string | null }, by: string) {
+    /**
+     * One conversation, as on the ERP 360 "Add Follow-up" form: when it happened, who contacted the lead, by which method,
+     * the call result, the stage it leads to and the next follow-up. `outcome` is the stage choice (FOLLOW_UP_OUTCOMES).
+     */
+    async completeFollowUp(leadId: string, input: { outcome: string; remarks: string; nextAction?: string; nextAt?: string | null; taskId?: string | null; contactedBy?: string | null; at?: string | null; method?: string | null; result?: string | null; kind?: string }, actor: string) {
       const out = FOLLOW_UP_OUTCOMES.find((o) => o.key === input.outcome);
-      if (!out) throw new Error("Choose the outcome of the conversation");
-      if (input.remarks.trim().length < 5) throw new Error("Write the conversation remarks");
-      if (out.needsDate && (!input.nextAction?.trim() || !input.nextAt)) throw new Error("Add the next action and its date");
+      if (!out) throw new Error("Choose the stage after this conversation");
+      if (input.remarks.trim().length < 5) throw new Error("Write the discussion / commitment / reason");
+      if (out.needsDate && !input.nextAt) throw new Error("Add the next follow-up date");
+      const by = input.contactedBy?.trim() || actor;
+      input = { ...input, nextAction: input.nextAction?.trim() || `Follow up${input.method ? ` (${input.method})` : ""}` };
+      const head = [input.method, input.result].filter(Boolean).join(" · ");
       const [lead] = await db.select<Lead>("leads", { eq: { id: leadId } });
       if (!lead) throw new Error("Lead not found");
       const now = new Date().toISOString();
-      await crm.addLeadActivity(leadId, "follow_up", input.remarks.trim().slice(0, 2000), out.key, by);
+      await crm.addLeadActivity(leadId, input.kind ?? "follow_up", `${head ? `${head} — ` : ""}${input.remarks.trim()}`.slice(0, 2000), out.key, by, input.at && input.at < now ? input.at : null);
       if (lead.stage !== out.stage) await crm.moveLead(leadId, out.stage, by);
       await db.update<Lead>("leads", { id: leadId }, { next_follow_up: out.needsDate ? input.nextAt : null, follow_up_note: out.needsDate ? input.nextAction!.trim().slice(0, 300) : null });
       const tasks = (await repo.tasks()).filter((t) => t.lead_id === leadId && t.status === "pending" && (!input.taskId || t.id === input.taskId));
@@ -149,8 +159,8 @@ export function createLeadRepo(db: Store) {
 
     /** Counsellor-wise activity for one India date. */
     async dailyReport(date: string): Promise<DailyLeadReport> {
-      const [allocs, acts, leads, counsellors] = await Promise.all([repo.allocations(), repo.activities(), db.select<Lead>("leads"), repo.counsellors()]);
-      return buildDailyReport(date, allocs, acts, leads, counsellors.map((c) => c.full_name));
+      const [allocs, acts, leads, counsellors, tasks] = await Promise.all([repo.allocations(), repo.activities(), db.select<Lead>("leads"), repo.counsellors(), repo.tasks()]);
+      return buildDailyReport(date, allocs, acts, leads, counsellors.map((c) => c.full_name), tasks);
     },
     savedReports: () => db.select<LeadDailyReportRow>("lead_daily_reports", { order: { column: "report_date", ascending: false }, limit: 30 }),
     saveReport: (r: DailyLeadReport) => db.upsert<LeadDailyReportRow>("lead_daily_reports", [{ report_date: r.date, data: r, created_at: new Date().toISOString() }], "report_date"),
@@ -159,9 +169,12 @@ export function createLeadRepo(db: Store) {
 }
 export type LeadRepo = ReturnType<typeof createLeadRepo>;
 
-const blank = (name: string): CounsellorDay => ({ name, allocated: 0, attended: 0, pending: 0, connected: 0, non_connected: 0, interested: 0, scheduled: 0, visited: 0, converted: 0 });
+const blank = (name: string): CounsellorDay => ({ name, allocated: 0, completed: 0, activities: 0, attended: 0, pending: 0, connected: 0, non_connected: 0, interested: 0, scheduled: 0, visited: 0, converted: 0 });
 
-export function buildDailyReport(date: string, allocs: LeadAllocation[], acts: LeadActivity[], leads: Lead[], counsellors: string[]): DailyLeadReport {
+/** Activity kinds that count as work on a lead (ERP 360 "Activities"). */
+const WORK_KINDS = ["follow_up", "visit", "fee", "note"];
+
+export function buildDailyReport(date: string, allocs: LeadAllocation[], acts: LeadActivity[], leads: Lead[], counsellors: string[], tasks: LeadTask[] = []): DailyLeadReport {
   const rows = new Map<string, CounsellorDay>(counsellors.map((n) => [n, blank(n)]));
   const row = (n: string) => rows.get(n) ?? rows.set(n, blank(n)).get(n)!;
   const owner = new Map(leads.map((l) => [l.id, l.assigned_to ?? ""]));
@@ -176,7 +189,8 @@ export function buildDailyReport(date: string, allocs: LeadAllocation[], acts: L
   for (const a of dayActs) {
     const who = a.by_name || owner.get(a.lead_id) || "";
     if (!who) continue;
-    if (a.kind === "follow_up") {
+    if (WORK_KINDS.includes(a.kind)) row(who).activities! += 1;
+    if (a.kind === "follow_up" || a.kind === "visit") {
       if (a.outcome === "non_connected") row(who).non_connected++;
       else row(who).connected++;
     }
@@ -188,6 +202,7 @@ export function buildDailyReport(date: string, allocs: LeadAllocation[], acts: L
       if (s === "enrolled") row(who).converted++;
     }
   }
+  for (const t of tasks) if (t.status === "completed" && t.completed_at && t.completed_by && IST(t.completed_at) === date) row(t.completed_by).completed! += 1;
   const list = [...rows.values()].map((r) => ({ ...r, pending: Math.max(0, r.allocated - r.attended) }));
   const total = list.reduce((t, r) => {
     for (const k of Object.keys(t) as (keyof CounsellorDay)[]) if (k !== "name") (t[k] as number) += r[k] as number;
@@ -200,12 +215,12 @@ export { parseCsv } from "./csv";
 
 /** Plain-text daily report for the super admin's email. */
 export function reportText(r: DailyLeadReport) {
-  const cols: (keyof CounsellorDay)[] = ["allocated", "attended", "pending", "connected", "non_connected", "interested", "scheduled", "visited", "converted"];
-  const line = (x: CounsellorDay) => `${x.name.padEnd(16)} ${cols.map((c) => String(x[c]).padStart(5)).join(" ")}`;
+  const cols: (keyof CounsellorDay)[] = ["allocated", "completed", "activities", "attended", "connected", "non_connected", "interested", "scheduled", "visited", "converted"];
+  const line = (x: CounsellorDay) => `${x.name.padEnd(16)} ${cols.map((c) => String(x[c] ?? 0).padStart(5)).join(" ")}`;
   return [
     `MasterVLSI — Daily Lead Management Report, ${r.date}`,
     "",
-    `${"Counsellor".padEnd(16)} ${["Alloc", "Attnd", "Pend", "Conn", "NConn", "Intr", "Sched", "Visit", "Conv"].map((h) => h.padStart(5)).join(" ")}`,
+    `${"Counsellor".padEnd(16)} ${["Alloc", "Compl", "Acts", "Attnd", "Conn", "NConn", "Intr", "Sched", "Visit", "Conv"].map((h) => h.padStart(5)).join(" ")}`,
     ...r.rows.map(line),
     line(r.total),
     "",
@@ -232,4 +247,29 @@ export async function runDailyLeadReport(db: Store, nowMs: number) {
     if (emailConfigured()) emailed = await sendEmail(settings.report_email, `Daily Lead Report — ${date}`, reportText(r)).then(() => true).catch(() => false);
   }
   return { report: "generated" as const, date, emailed };
+}
+
+/**
+ * ERP 360 lead fields with no column of their own (Alternate mobile, College / Company, Category) are kept as a
+ * readable "Lead details" entry in the lead's activity log; the latest entry wins.
+ */
+export const LEAD_DETAIL_FIELDS = [["alt_phone", "Alternate mobile"], ["org", "College / Company"], ["category", "Category"]] as const;
+export type LeadDetails = Partial<Record<(typeof LEAD_DETAIL_FIELDS)[number][0], string>>;
+export function detailsSummary(d: LeadDetails) {
+  return LEAD_DETAIL_FIELDS.map(([k, label]) => `${label}: ${d[k]?.replace(/ · /g, ", ") || "—"}`).join(" · ");
+}
+export function leadDetails(acts: LeadActivity[], leadId: string): LeadDetails {
+  const last = acts.filter((a) => a.lead_id === leadId && a.kind === "details").sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (!last) return {};
+  const out: LeadDetails = {};
+  for (const part of last.summary.split(" · ")) {
+    const f = LEAD_DETAIL_FIELDS.find(([, label]) => part.startsWith(`${label}: `));
+    const v = f ? part.slice(f[1].length + 2) : "";
+    if (f && v && v !== "—") out[f[0]] = v;
+  }
+  return out;
+}
+/** Latest conversation on a lead (for "Last contact / Discussion"). */
+export function lastContact(acts: LeadActivity[], leadId: string) {
+  return acts.filter((a) => a.lead_id === leadId && ["follow_up", "visit", "fee", "note"].includes(a.kind)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 }

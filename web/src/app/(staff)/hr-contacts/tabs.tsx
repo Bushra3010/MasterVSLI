@@ -92,14 +92,12 @@ const hrSelect = (c: HCtx, name = "hr_id") => (
 
 /* -------------------------------------------------------------------------- */
 
-/** §1 Control centre: the numbers a super admin opens the module to see. */
+/** §1 The extra control-centre figures and HR follow-up reminders, shown under the reference dashboard. */
 function dashboard(c: HCtx) {
-  const companies = new Set(c.contacts.map((h) => h.current_company).filter(Boolean));
   const openStint = new Set(c.history.filter((h) => !h.to_date).map((h) => h.hr_id));
   const hasHistory = new Set(c.history.map((h) => h.hr_id));
   const currentIds = new Set(c.contacts.filter((h) => openStint.has(h.id) || (!hasHistory.has(h.id) && h.current_company)).map((h) => h.id));
   const previousOnly = c.contacts.filter((h) => !currentIds.has(h.id) && hasHistory.has(h.id));
-  const strong = c.contacts.filter((h) => h.relationship_status === "strong");
   const future = c.contacts.filter((h) => h.hiring_status === "future_hiring");
   const active = c.contacts.filter((h) => h.hiring_status === "active_hiring");
   const rem = hrReminders({ contacts: c.contacts, calls: c.calls, history: c.history, drives: c.drives, reqs: c.reqs, subs: c.subs, feedback: c.feedback, apps: c.apps, today: c.today, nowMs: c.now });
@@ -108,37 +106,22 @@ function dashboard(c: HCtx) {
   const vacancies = c.reqs.reduce((a, r) => a + Number(r.vacancies), 0);
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="HR contacts" value={c.contacts.length} />
-        <Kpi label="Companies" value={companies.size} />
-        <Kpi label="Current HRs" value={currentIds.size} />
-        <Kpi label="Previous HRs" value={previousOnly.length} />
-        <Kpi label="Strong relationships" value={strong.length} tone="green" />
-        <Kpi label="Active hiring" value={active.length} tone="green" />
-        <Kpi label="Future hiring" value={future.length} />
-        <Kpi label="Hiring requirements" value={c.reqs.length} />
-        <Kpi label="Expected vacancies" value={vacancies} />
-        <Kpi label="Email missing" value={noEmail.length} tone={noEmail.length ? "red" : undefined} />
-        <Kpi label="Overdue activities" value={overdue.length} tone={overdue.length ? "red" : undefined} />
-        <Kpi label="Follow-ups due" value={rem.filter((r) => r.tone === "amber").length} tone="amber" />
-      </div>
-
-      <Card title="HR relationship pipeline" bodyClass="p-3">
-        <div className="grid gap-2 sm:grid-cols-4 xl:grid-cols-8">
-          {HR_STAGES.map((s) => {
-            const n = c.contacts.filter((h) => stageOf(h) === s.key).length;
-            return (
-              <Link key={s.key} href={`/hr-contacts?tab=pipeline#${s.key}`} className={`rounded-[5px] border border-t-4 border-line bg-white px-3 py-2 hover:bg-slate-50 ${s.bar}`}>
-                <div className="text-[11px] text-muted">{s.label}</div>
-                <div className="text-lg font-semibold tabular-nums text-navy">{n}</div>
-              </Link>
-            );
-          })}
+    <div className="mt-5 space-y-5">
+      <Card title="More figures" bodyClass="p-3">
+        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-9">
+          <Kpi label="Current HRs" value={currentIds.size} />
+          <Kpi label="Previous HRs" value={previousOnly.length} />
+          <Kpi label="Active hiring" value={active.length} tone="green" />
+          <Kpi label="Future hiring" value={future.length} />
+          <Kpi label="Hiring requirements" value={c.reqs.length} />
+          <Kpi label="Expected vacancies" value={vacancies} />
+          <Kpi label="Email missing" value={noEmail.length} tone={noEmail.length ? "red" : undefined} />
+          <Kpi label="Overdue activities" value={overdue.length} tone={overdue.length ? "red" : undefined} />
+          <Kpi label="Follow-ups due" value={rem.filter((r) => r.tone === "amber").length} tone="amber" />
         </div>
       </Card>
 
-      <Card title={`Priority reminders (${rem.length})`} bodyClass="p-0 overflow-x-auto">
+      <Card title={`HR follow-up reminders (${rem.length})`} bodyClass="p-0 overflow-x-auto">
         <div className="p-3">
           <DataGrid
             fileName="hr-priority-reminders"
@@ -208,13 +191,7 @@ function requirements(c: HCtx) {
   const total = c.reqs.reduce((a, r) => a + Number(r.vacancies), 0);
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-4">
-        <Kpi label="Requirements" value={c.reqs.length} />
-        <Kpi label="Expected vacancies" value={total} />
-        <Kpi label="Confirmed" value={c.reqs.filter((r) => r.status === "confirmed").length} tone="green" />
-        <Kpi label="Pending" value={c.reqs.filter((r) => r.status === "pending").length} tone="amber" />
-      </div>
-      <Card title={`Upcoming hiring requirements (${c.reqs.length})`} bodyClass="p-0 overflow-x-auto">
+      <Card title={`Hiring requirements (${c.reqs.length})`} bodyClass="p-0 overflow-x-auto">
         <div className="p-3">
           <DataGrid
             fileName="hr-requirements"
@@ -222,16 +199,17 @@ function requirements(c: HCtx) {
             empty="No hiring requirements recorded yet."
             footer={<>Vacancies {total}</>}
             columns={[
-              { key: "c", label: "Company / HR" }, { key: "r", label: "Role" }, { key: "v", label: "Vacancies", align: "right" }, { key: "e", label: "Expected" },
+              { key: "c", label: "Company" }, { key: "h", label: "HR" }, { key: "r", label: "Role" }, { key: "v", label: "Vacancies", align: "right" }, { key: "e", label: "Expected" },
               { key: "o", label: "Owner" }, { key: "s", label: "Status" }, { key: "a", label: "" },
             ]}
             rows={c.reqs.map((r) => {
               const st = REQUIREMENT_STATUSES.find(([k]) => k === r.status)?.[1] ?? r.status;
               return {
                 key: r.id,
-                values: [`${r.company} ${hrNameOf(c, r.hr_id)}`, r.role, Number(r.vacancies), r.expected_period ?? r.expected_date, r.assigned_to, st, ""],
+                values: [r.company, hrNameOf(c, r.hr_id), r.role, Number(r.vacancies), r.expected_period ?? r.expected_date, r.assigned_to, st, ""],
                 cells: [
-                  <span key="c"><div className="text-[13px] font-medium text-navy">{r.company}</div><div className="text-[11px] text-muted"><HrName c={c} id={r.hr_id} /></div></span>,
+                  <span key="c" className="text-[13px] font-medium text-navy">{r.company}</span>,
+                  <span key="h" className="text-xs"><HrName c={c} id={r.hr_id} /></span>,
                   <span key="r" className="text-xs">{r.role}</span>,
                   r.vacancies,
                   <span key="e" className="text-xs">{r.expected_period ?? fmtDate(r.expected_date)}</span>,
@@ -248,7 +226,7 @@ function requirements(c: HCtx) {
         </div>
       </Card>
       <form action={addRequirementAction}>
-        <FormSection title="Add a hiring requirement">
+        <FormSection title="Add a hiring requirement" note="The company is taken from the HR’s current company.">
           <FormGroup title="Requirement" first>
             <FormGrid cols={4}>
               {hrSelect(c)}
@@ -272,6 +250,12 @@ function requirements(c: HCtx) {
           <FormActions><button className="btn-primary">Add requirement</button></FormActions>
         </FormSection>
       </form>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Kpi label="Requirements" value={c.reqs.length} />
+        <Kpi label="Expected vacancies" value={total} />
+        <Kpi label="Confirmed" value={c.reqs.filter((r) => r.status === "confirmed").length} tone="green" />
+        <Kpi label="Pending" value={c.reqs.filter((r) => r.status === "pending").length} tone="amber" />
+      </div>
     </div>
   );
 }
@@ -572,7 +556,7 @@ export function HrProfile({ c, hr }: { c: HCtx; hr: HrContact }) {
 }
 
 /** §4 The HR database: searchable list, allocation, and the registration form. */
-export function Database({ c }: { c: HCtx }) {
+export function Database({ c, hideSearch = false }: { c: HCtx; hideSearch?: boolean }) {
   const q = typeof c.sp.q === "string" ? c.sp.q.trim().toLowerCase() : "";
   const shown = c.contacts.filter((h) => !q || [h.full_name, h.current_company, h.phone, h.email, h.hr_code].some((v) => v?.toLowerCase().includes(q)));
   return (
@@ -585,11 +569,13 @@ export function Database({ c }: { c: HCtx }) {
       <Stat label="Unassigned" value={c.contacts.filter((h) => !h.assigned_to).length} tone="amber" />
       <Stat label="Email missing" value={c.contacts.filter((h) => !(h.email ?? "").includes("@")).length} tone="red" />
     </div>
-    <Card title={`HR database (${shown.length} of ${c.contacts.length})`} bodyClass="p-0">
-      <form className="border-b border-line p-3">
-        <input type="hidden" name="tab" value="database" />
-        <input name="q" defaultValue={q} placeholder="Search by name, HR ID, company, phone or email" aria-label="Search HR" className="input" />
-      </form>
+    <Card title={`HR database — allocation (${shown.length} of ${c.contacts.length})`} bodyClass="p-0">
+      {!hideSearch && (
+        <form className="border-b border-line p-3">
+          <input type="hidden" name="tab" value="database" />
+          <input name="q" defaultValue={q} placeholder="Search by name, HR ID, company, phone or email" aria-label="Search HR" className="input" />
+        </form>
+      )}
       <form action={allocateHrAction} className="overflow-x-auto">
         <input type="hidden" name="back" value="/hr-contacts?tab=database" />
         <div className="p-3">

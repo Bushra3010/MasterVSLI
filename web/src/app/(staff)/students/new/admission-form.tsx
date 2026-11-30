@@ -12,16 +12,20 @@ import type {
 import { createStudentAction } from "../../actions";
 import { CollegeDetails, CompanyDetails } from "./org-details";
 
-export type AdmissionDefaults = { enquiry_id?: string; lead_id?: string; source?: string; full_name?: string; email?: string; phone?: string; city?: string; course_code?: string };
+export type AdmissionDefaults = {
+  enquiry_id?: string; lead_id?: string; source?: string; full_name?: string; email?: string; phone?: string; city?: string; course_code?: string;
+  /** From a lead's "Admission Conversion": category, joining date, fee and who handled it. */
+  category?: "normal" | "college" | "corporate"; admission_date?: string; total_fee?: number; counsellor_id?: string;
+};
 
 export function AdmissionForm({ courses, batches, vendors, defaults = {}, branches = [], colleges = [], clients = [], kacha = false, designations = [], canRemove = false, hrStaff = [], meStaffId }: {
   courses: Course[]; batches: Batch[]; vendors: Vendor[]; defaults?: AdmissionDefaults;
   branches?: Branch[]; colleges?: College[]; clients?: Client[]; kacha?: boolean; designations?: string[]; canRemove?: boolean; hrStaff?: { id: string; full_name: string }[]; meStaffId?: string;
 }) {
-  const [category, setCategory] = useState<"normal" | "college" | "corporate">("normal");
+  const [category, setCategory] = useState<"normal" | "college" | "corporate">(defaults.category ?? "normal");
   const [courseId, setCourseId] = useState(courses.find((c) => c.code === defaults.course_code)?.id ?? courses[0]?.id ?? "");
   const course = courses.find((c) => c.id === courseId);
-  const [fee, setFee] = useState(course?.fee ?? 0);
+  const [fee, setFee] = useState(defaults.total_fee || course?.fee || 0);
   const parents = vendors.filter((v) => !v.parent_id);
   const [alloc, setAlloc] = useState(() =>
     parents.slice(0, 2).map((v, i) => ({ vendor: v.id, sub: "", amount: i === 0 ? Math.round((fee * 2) / 3) : fee - Math.round((fee * 2) / 3), n: i === 0 ? 3 : 2 })),
@@ -125,7 +129,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     </div>
                     <SelectField label="Batch" name="batch_id" blank="—" options={courseBatches.map((b) => [b.id, b.name] as const)} />
                     <SelectField label="Training mode" name="training_mode" value="hybrid" options={[["online", "Online (Zoom + recordings)"], ["offline", "Offline (biometric)"], ["hybrid", "Hybrid"]]} />
-                    <TextField label="Admission date" name="admission_date" type="date" value={todayISO()} />
+                    <TextField label="Admission date" name="admission_date" type="date" value={defaults.admission_date || todayISO()} />
                     <div>
                       <label className="label" htmlFor="adm-total-fee">Total fee (₹)</label>
                       <input id="adm-total-fee" name="total_fee" type="number" value={fee} onChange={(e) => setFee(Number(e.target.value))} className="input" />
@@ -139,7 +143,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                   <FormGrid cols={4}>
                     <SelectField label="Lead source" name="lead_source" value={defaults.source} options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])]} />
                     <TextField label="Referred by" name="referred_by" />
-                    <SelectField id="counsellor_id" label="Admitted by (HR / counsellor)" name="counsellor_id" value={meStaffId ?? ""} blank="—" options={hrStaff.map((h) => [h.id, h.full_name] as const)} />
+                    <SelectField id="counsellor_id" label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" options={hrStaff.map((h) => [h.id, h.full_name] as const)} />
                     {defaults.lead_id ? (
                       <p className="self-end text-[11px] text-muted">Commission for this lead is credited automatically to the HR it is assigned to (Lead → Interested → Visited → Admission).</p>
                     ) : (

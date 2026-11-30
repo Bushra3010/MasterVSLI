@@ -17,6 +17,7 @@ const TABS: [string, string, boolean][] = [
   // key, label, admin only
   ["dashboard", "Dashboard", false],
   ["all", "All Leads", false],
+  ["add", "Add Lead", false],
   ["pipeline", "Pipeline", false],
   ["allocation", "Allocation", true],
   ["workspace", "My Workspace", false],
@@ -87,7 +88,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
             <details className="relative">
               <summary className="btn-primary cursor-pointer list-none"><Plus size={15} /> Add Lead</summary>
               <div className="absolute right-0 z-20 mt-1 w-[30rem] max-w-[calc(100vw-2rem)] rounded-[5px] border border-line bg-white p-4 shadow-lg">
-                <AddLeadForm courses={courses.map((c) => c.code)} counsellors={counsellors} admin={admin} />
+                <AddLeadForm counsellors={counsellors} admin={admin} me={me} />
               </div>
             </details>
             {admin && <Link href="/leads?tab=upload" className="btn-ghost">Bulk Upload</Link>}
