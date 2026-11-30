@@ -1,12 +1,14 @@
 import { Briefcase, Building2, Clock, FileText, GraduationCap, IndianRupee, Users } from "lucide-react";
 import Link from "next/link";
-import { I, Save } from "@/components/form-bits";
-import { Badge, Card, PageHeader, Stat } from "@/components/ui";
+import { DataGrid } from "@/components/data-grid";
+import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { Badge, Card, ModuleTabs, PageHeader, Stat } from "@/components/ui";
 import { addDays, fmtDate, inr, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import type { Client, Invoice, Milestone, Project, Timesheet } from "@/lib/types";
 import { saveStaffAction } from "../actions";
-import { addInvoiceAction, hireStudentAction, markInvoicePaidAction, saveRowAction, toggleMilestoneAction } from "../crm-actions";
+import { addInvoiceAction, hireStudentAction, markInvoicePaidAction, saveRowAction } from "../crm-actions";
+import { gross, invoiceGrid, milestoneGrid, projectGrid, timesheetGrid } from "./grids";
 
 export const metadata = { title: "Enrich Silicon" };
 
@@ -32,7 +34,6 @@ export default async function EnrichPage({ searchParams }: PageProps<"/enrich">)
   const pname = new Map(projects.map((p) => [p.id, p.name]));
   const sname = new Map(staff.map((s) => [s.id, s.full_name]));
   const hired = new Set(staff.map((s) => s.source_student_id).filter(Boolean));
-  const gross = (i: Invoice) => Number(i.amount) * (1 + Number(i.gst_pct) / 100);
   const book = (company: "mastervlsi" | "enrich") => ({
     income: entries.filter((e) => (e.company ?? "mastervlsi") === company && e.kind === "income").reduce((a, e) => a + Number(e.amount), 0),
     expense: entries.filter((e) => (e.company ?? "mastervlsi") === company && e.kind !== "income").reduce((a, e) => a + Number(e.amount), 0),
@@ -42,10 +43,11 @@ export default async function EnrichPage({ searchParams }: PageProps<"/enrich">)
 
   return (
     <>
-      <PageHeader title="MasterVLSI + Enrich Silicon" subtitle="Training → Placement → Employment on one platform. Both companies keep separate employees, invoices, GST and books." />
-      <nav className="mb-4 flex flex-wrap gap-4 border-b border-line text-[13px]">
-        {TABS.map(([k, l]) => <Link key={k} href={`/enrich?tab=${k}`} className={`-mb-px border-b-2 pb-2 ${tab === k ? "border-brand font-medium text-brand" : "border-transparent text-muted hover:text-brand"}`}>{l}</Link>)}
-      </nav>
+      <PageHeader
+        title="Enrich Silicon Management 360°"
+        subtitle="MasterVLSI + Enrich Silicon — training → placement → employment on one platform. Both companies keep separate employees, invoices, GST and books."
+        tabs={<ModuleTabs label="Enrich Silicon sections" items={TABS.map(([k, l]) => ({ href: `/enrich?tab=${k}`, label: l, active: tab === k }))} />}
+      />
 
       {tab === "overview" && (
         <>
@@ -81,72 +83,106 @@ export default async function EnrichPage({ searchParams }: PageProps<"/enrich">)
       {tab === "employees" && (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <Card title={`Employee database (${emp.length})`} bodyClass="p-0 overflow-x-auto" actions={<Link href="/hr?company=enrich" className="text-xs font-medium text-brand hover:underline">Attendance, leave & payroll →</Link>}>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Joined</th><th>Monthly</th><th>Source</th></tr></thead>
-              <tbody>
-                {emp.map((s) => (
-                  <tr key={s.id}>
-                    <td className="font-mono text-xs">{s.employee_code}</td>
-                    <td className="font-medium">{s.full_name}<div className="text-[11px] text-muted">{s.email}</div></td>
-                    <td>{s.designation}</td>
-                    <td>{fmtDate(s.joining_date)}</td>
-                    <td className="tabular-nums">{inr(Number(s.monthly_salary ?? 0))}</td>
-                    <td>{s.source_student_id ? <Link href={`/students/${s.source_student_id}`}><Badge tone="violet">MasterVLSI student</Badge></Link> : <Badge>External</Badge>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <form action={saveStaffAction} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
+            <div className="p-3">
+              <DataGrid
+                fileName="enrich-employees"
+                minWidth="min-w-[48rem]"
+                empty="No employees yet."
+                footer={<>Monthly payroll {inr(emp.reduce((a, s) => a + Number(s.monthly_salary ?? 0), 0))}</>}
+                columns={[{ key: "c", label: "Code" }, { key: "n", label: "Name" }, { key: "e", label: "Email" }, { key: "d", label: "Designation" }, { key: "j", label: "Joined" }, { key: "m", label: "Monthly", align: "right" }, { key: "s", label: "Source" }]}
+                rows={emp.map((s) => ({
+                  key: s.id,
+                  values: [s.employee_code, s.full_name, s.email, s.designation, s.joining_date, Number(s.monthly_salary ?? 0), s.source_student_id ? "MasterVLSI student" : "External"],
+                  cells: [
+                    <span key="c" className="font-mono text-xs">{s.employee_code}</span>,
+                    <Link key="n" href={`/enrich/employees/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
+                    <span key="e" className="text-xs">{s.email}</span>,
+                    s.designation,
+                    fmtDate(s.joining_date),
+                    inr(Number(s.monthly_salary ?? 0)),
+                    s.source_student_id ? <Link key="s" href={`/students/${s.source_student_id}`}><Badge tone="violet">MasterVLSI student</Badge></Link> : <Badge key="s">External</Badge>,
+                  ],
+                }))}
+              />
+            </div>
+            <form action={saveStaffAction} className="border-t border-line p-4">
               <input type="hidden" name="company" value="enrich" />
-              <I name="employee_code" required placeholder="Emp. code (ES…)" w="w-28" />
-              <I name="full_name" required placeholder="Full name" w="min-w-36 flex-1" />
-              <I name="designation" placeholder="Designation" w="w-36" />
-              <I name="joining_date" type="date" placeholder="Joining" w="w-36" />
-              <I name="monthly_salary" type="number" placeholder="Monthly ₹" w="w-28" />
-              <I name="email" type="email" placeholder="Email" w="w-44" />
-              <Save label="+ Add employee" />
+              <FormGroup title="Add an employee" first>
+                <FormGrid cols={3}>
+                  <TextField label="Full name" name="full_name" required />
+                  <TextField label="Email" name="email" type="email" />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Employment details">
+                <FormGrid cols={3}>
+                  <TextField label="Employee code" name="employee_code" required placeholder="e.g. ES001" />
+                  <TextField label="Designation" name="designation" />
+                  <TextField label="Joining date" name="joining_date" type="date" />
+                  <TextField label="Monthly salary (₹)" name="monthly_salary" type="number" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Add employee</button></FormActions>
             </form>
           </Card>
-          <Card title="Hire from MasterVLSI">
-            <p className="mb-2 text-xs text-muted">Turn a trained / placed MasterVLSI student into an Enrich Silicon employee. Their record links back to the student profile.</p>
-            <form action={hireStudentAction} className="space-y-2">
-              <select name="student_id" required aria-label="Student" className="input">
-                {students.filter((s) => !hired.has(s.id) && ["active", "completed"].includes(s.status)).map((s) => <option key={s.id} value={s.id}>{s.full_name} · {s.course_name} · {s.status}</option>)}
-              </select>
-              <input name="designation" required defaultValue="DV Engineer" aria-label="Designation" className="input" />
-              <input name="salary" type="number" min={0} required placeholder="Monthly salary ₹" aria-label="Monthly salary" className="input" />
-              <button className="btn-primary w-full">Hire into Enrich Silicon</button>
-            </form>
-          </Card>
+          <form action={hireStudentAction} className="self-start">
+            <FormSection title="Hire from MasterVLSI">
+              <p className="mb-3 text-xs text-muted">Turn a trained / placed MasterVLSI student into an Enrich Silicon employee. Their record links back to the student profile.</p>
+              <FormGrid cols={1}>
+                <SelectField label="Student" name="student_id" required>
+                  {students.filter((s) => !hired.has(s.id) && ["active", "completed"].includes(s.status)).map((s) => <option key={s.id} value={s.id}>{s.full_name} · {s.course_name} · {s.status}</option>)}
+                </SelectField>
+                <TextField label="Designation" name="designation" required value="DV Engineer" />
+                <TextField label="Monthly salary (₹)" name="salary" type="number" min={0} required />
+              </FormGrid>
+              <FormActions><button className="btn-primary">Hire into Enrich Silicon</button></FormActions>
+            </FormSection>
+          </form>
         </div>
       )}
 
       {tab === "clients" && (
         <Card title={`Corporate clients (${clients.length})`} bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Client</th><th>Type</th><th>Contact</th><th>GSTIN</th><th>Projects</th><th>Corporate students</th><th>Billed</th></tr></thead>
-            <tbody>
-              {clients.map((c) => (
-                <tr key={c.id}>
-                  <td className="font-medium">{c.name}</td>
-                  <td><Badge tone={c.kind === "services" ? "blue" : "green"}>{c.kind === "services" ? "VLSI services" : "Corporate training"}</Badge></td>
-                  <td className="text-xs">{c.contact_person}<div>{c.phone} · {c.email}</div></td>
-                  <td className="font-mono text-xs">{c.gstin ?? "—"}</td>
-                  <td>{projects.filter((p) => p.client_id === c.id).length}</td>
-                  <td>{students.filter((s) => s.client_id === c.id).length}</td>
-                  <td className="tabular-nums">{inr(invoices.filter((i) => i.client_id === c.id).reduce((a, i) => a + gross(i), 0))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <form action={saveRowAction.bind(null, "clients")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-            <I name="name" required placeholder="Client / company name" w="min-w-44 flex-1" />
-            <select name="kind" aria-label="Type" className="input w-auto py-1.5"><option value="services">VLSI services</option><option value="corporate_training">Corporate training</option></select>
-            <I name="contact_person" placeholder="Contact person" w="w-36" />
-            <I name="phone" placeholder="Phone" w="w-32" />
-            <I name="email" type="email" placeholder="Email" w="w-44" />
-            <I name="gstin" placeholder="GSTIN" w="w-40" />
-            <Save label="+ Add client" />
+          <div className="p-3">
+            <DataGrid
+              fileName="clients"
+              minWidth="min-w-[60rem]"
+              empty="No clients yet."
+              columns={[{ key: "n", label: "Client" }, { key: "t", label: "Type" }, { key: "c", label: "Contact" }, { key: "p", label: "Phone" }, { key: "e", label: "Email" }, { key: "g", label: "GSTIN" }, { key: "pr", label: "Projects", align: "right" }, { key: "st", label: "Corporate students", align: "right" }, { key: "b", label: "Billed", align: "right" }]}
+              rows={clients.map((c) => {
+                const billed = invoices.filter((i) => i.client_id === c.id).reduce((a, i) => a + gross(i), 0);
+                const type = c.kind === "services" ? "VLSI services" : "Corporate training";
+                const np = projects.filter((p) => p.client_id === c.id).length;
+                const ns = students.filter((s) => s.client_id === c.id).length;
+                return {
+                  key: c.id,
+                  values: [c.name, type, c.contact_person, c.phone, c.email, c.gstin, np, ns, billed],
+                  cells: [
+                    <Link key="n" href={`/enrich/clients/${c.id}`} className="font-medium text-navy hover:text-brand">{c.name}</Link>,
+                    <Badge key="t" tone={c.kind === "services" ? "blue" : "green"}>{type}</Badge>,
+                    c.contact_person ?? "—", c.phone ?? "—", <span key="e" className="text-xs">{c.email ?? "—"}</span>,
+                    <span key="g" className="font-mono text-xs">{c.gstin ?? "—"}</span>,
+                    np, ns, inr(billed),
+                  ],
+                };
+              })}
+            />
+          </div>
+          <form action={saveRowAction.bind(null, "clients")} className="border-t border-line p-4">
+            <FormGroup title="Add a client — company information" first>
+              <FormGrid cols={4}>
+                <TextField label="Client / company name" name="name" required wide />
+                <SelectField label="Type" name="kind" options={[["services", "VLSI services"], ["corporate_training", "Corporate training"]]} />
+                <TextField label="GSTIN" name="gstin" />
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Contact details">
+              <FormGrid cols={4}>
+                <TextField label="Contact person" name="contact_person" />
+                <TextField label="Phone" name="phone" />
+                <TextField label="Email" name="email" type="email" />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Add client</button></FormActions>
           </form>
         </Card>
       )}
@@ -154,69 +190,49 @@ export default async function EnrichPage({ searchParams }: PageProps<"/enrich">)
       {tab === "projects" && (
         <div className="grid gap-5 xl:grid-cols-2">
           <Card title="Projects" icon={<Briefcase size={15} />} bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Project</th><th>Client</th><th>Dates</th><th>Hours logged</th><th>Status</th></tr></thead>
-              <tbody>
-                {projects.map((p) => {
-                  const late = p.status === "active" && p.end_date && p.end_date < todayISO();
-                  return (
-                    <tr key={p.id}>
-                      <td className="font-medium">{p.name}</td>
-                      <td>{cname.get(p.client_id ?? "")}</td>
-                      <td className="text-xs">{fmtDate(p.start_date)} → {fmtDate(p.end_date)}</td>
-                      <td className="tabular-nums">{timesheets.filter((t) => t.project_id === p.id).reduce((a, t) => a + Number(t.hours), 0)}</td>
-                      <td><Badge tone={late ? "red" : p.status === "active" ? "green" : "slate"}>{late ? "delayed" : p.status}</Badge></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <form action={saveRowAction.bind(null, "projects")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-              <I name="name" required placeholder="Project name" w="min-w-40 flex-1" />
-              <select name="client_id" aria-label="Client" className="input w-auto py-1.5">{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-              <I name="start_date" type="date" placeholder="Start" w="w-36" />
-              <I name="end_date" type="date" placeholder="End" w="w-36" />
-              <I name="hourly_rate" type="number" placeholder="₹/hour" w="w-24" />
+            <div className="p-3">{projectGrid(projects, timesheets, cname)}</div>
+            <form action={saveRowAction.bind(null, "projects")} className="border-t border-line p-4">
               <input type="hidden" name="status" value="active" />
-              <Save label="+ Add project" />
+              <FormGroup title="Add a project" first>
+                <FormGrid cols={2}>
+                  <TextField label="Project name" name="name" required />
+                  <SelectField label="Client" name="client_id" options={clients.map((c) => [c.id, c.name] as const)} />
+                  <TextField label="Start date" name="start_date" type="date" />
+                  <TextField label="End date" name="end_date" type="date" />
+                  <TextField label="Hourly rate (₹)" name="hourly_rate" type="number" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Add project</button></FormActions>
             </form>
           </Card>
           <Card title="Project milestones" className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Project</th><th>Milestone</th><th>Due</th><th>Status</th></tr></thead>
-              <tbody>
-                {milestones.map((m) => {
-                  const late = !m.done && m.due_date < todayISO();
-                  return (
-                    <tr key={m.id} className={late ? "bg-red-50" : ""}>
-                      <td>{pname.get(m.project_id)}</td><td className="font-medium">{m.title}</td><td>{fmtDate(m.due_date)}</td>
-                      <td><form action={toggleMilestoneAction.bind(null, m.id, !m.done)}><button><Badge tone={m.done ? "green" : late ? "red" : "amber"}>{m.done ? `Done ${fmtDate(m.done_on)}` : late ? "Delayed – mark done" : "Open – mark done"}</Badge></button></form></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <form action={saveRowAction.bind(null, "project_milestones")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-              <select name="project_id" required aria-label="Project" className="input w-auto py-1.5">{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-              <I name="title" required placeholder="Milestone" w="min-w-48 flex-1" />
-              <I name="due_date" type="date" required placeholder="Due" w="w-36" />
-              <Save label="+ Add milestone" />
+            <div className="p-3">{milestoneGrid(milestones, pname)}</div>
+            <form action={saveRowAction.bind(null, "project_milestones")} className="border-t border-line p-4">
+              <FormGroup title="Add a milestone" first>
+                <FormGrid cols={4}>
+                  <SelectField label="Project" name="project_id" required options={projects.map((p) => [p.id, p.name] as const)} />
+                  <TextField label="Milestone" name="title" required wide />
+                  <TextField label="Due date" name="due_date" type="date" required />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Add milestone</button></FormActions>
             </form>
             <p className="border-t border-line px-3 py-2 text-[11px] text-muted">Overdue milestones raise a “Project milestone delay” alert automatically.</p>
           </Card>
           <Card title={`Timesheets (${weekHours} h in last 7 days)`} icon={<Clock size={15} />} bodyClass="p-0 overflow-x-auto">
-            <form action={saveRowAction.bind(null, "timesheets")} className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-              <select name="staff_id" required aria-label="Employee" className="input w-auto py-1.5">{emp.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>
-              <select name="project_id" required aria-label="Project" className="input w-auto py-1.5">{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-              <I name="work_date" type="date" value={todayISO()} placeholder="Date" w="w-36" />
-              <I name="hours" type="number" placeholder="Hours" w="w-20" required />
-              <I name="note" placeholder="Note" w="min-w-32 flex-1" />
-              <Save label="Log" />
+            <form action={saveRowAction.bind(null, "timesheets")} className="border-b border-line p-4">
+              <FormGroup title="Log hours" first>
+                <FormGrid cols={2}>
+                  <SelectField label="Employee" name="staff_id" required options={emp.map((s) => [s.id, s.full_name] as const)} />
+                  <SelectField label="Project" name="project_id" required options={projects.map((p) => [p.id, p.name] as const)} />
+                  <TextField label="Date" name="work_date" type="date" value={todayISO()} />
+                  <TextField label="Hours" name="hours" type="number" required />
+                  <TextField label="Note" name="note" wide="full" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">Log</button></FormActions>
             </form>
-            <table className="table">
-              <thead><tr><th>Date</th><th>Employee</th><th>Project</th><th>Hours</th></tr></thead>
-              <tbody>{timesheets.slice(0, 15).map((t) => <tr key={t.id}><td>{fmtDate(t.work_date)}</td><td>{sname.get(t.staff_id)}</td><td className="text-xs">{pname.get(t.project_id)}</td><td>{t.hours}</td></tr>)}</tbody>
-            </table>
+            <div className="p-3">{timesheetGrid(timesheets, sname, pname)}</div>
           </Card>
         </div>
       )}
@@ -230,33 +246,24 @@ export default async function EnrichPage({ searchParams }: PageProps<"/enrich">)
             <Stat label="GST collected" value={inr(invoices.filter((i) => i.status === "paid").reduce((a, i) => a + (Number(i.amount) * Number(i.gst_pct)) / 100, 0))} tone="blue" />
           </div>
           <Card title="Invoices (client-wise, per company)" bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Invoice no.</th><th>Company</th><th>Client</th><th>Date</th><th>Description</th><th>Amount</th><th>GST / TDS</th><th>Total</th><th>Status</th></tr></thead>
-              <tbody>
-                {invoices.map((i) => (
-                  <tr key={i.id}>
-                    <td className="font-mono text-xs"><Link href={`/enrich/invoice/${i.id}`} className="text-brand hover:underline">{i.invoice_no}</Link></td>
-                    <td><Badge tone={i.company === "enrich" ? "blue" : "amber"}>{i.company === "enrich" ? "Enrich Silicon" : "MasterVLSI"}</Badge></td>
-                    <td>{cname.get(i.client_id ?? "")}</td>
-                    <td>{fmtDate(i.issue_date)}</td>
-                    <td className="text-xs">{i.description}</td>
-                    <td className="tabular-nums">{inr(i.amount)}</td>
-                    <td>{i.gst_pct}%{Number(i.tds_pct) ? ` / −${i.tds_pct}%` : ""}</td>
-                    <td className="tabular-nums font-medium">{inr(gross(i))}</td>
-                    <td>{i.status === "unpaid" ? <form action={markInvoicePaidAction.bind(null, i.id)} className="flex items-center gap-1"><Badge tone="amber">unpaid</Badge><button className="text-xs text-emerald-700 hover:underline">Mark paid</button></form> : <Badge tone={i.status === "paid" ? "green" : "slate"}>{i.status}{i.paid_on ? ` ${fmtDate(i.paid_on)}` : ""}</Badge>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <form action={addInvoiceAction} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-              <select name="company" aria-label="Company" className="input w-auto py-1.5"><option value="enrich">Enrich Silicon</option><option value="mastervlsi">MasterVLSI</option></select>
-              <select name="client_id" required aria-label="Client" className="input w-auto py-1.5">{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-              <I name="issue_date" type="date" value={todayISO()} placeholder="Date" w="w-36" />
-              <I name="description" placeholder="Description" w="min-w-44 flex-1" />
-              <I name="amount" type="number" required placeholder="Amount ₹ (before GST)" w="w-44" />
-              <I name="gst_pct" type="number" value={18} placeholder="GST %" w="w-20" />
-              <I name="tds_pct" type="number" value={0} placeholder="TDS %" w="w-20" />
-              <Save label="+ Create invoice" />
+            <div className="p-3">{invoiceGrid(invoices, cname, markInvoicePaidAction)}</div>
+            <form action={addInvoiceAction} className="border-t border-line p-4">
+              <FormGroup title="Create an invoice" first>
+                <FormGrid cols={4}>
+                  <SelectField label="Company" name="company" options={[["enrich", "Enrich Silicon"], ["mastervlsi", "MasterVLSI"]]} />
+                  <SelectField label="Client" name="client_id" required options={clients.map((c) => [c.id, c.name] as const)} />
+                  <TextField label="Invoice date" name="issue_date" type="date" value={todayISO()} />
+                  <TextField label="Description" name="description" />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Amount & tax">
+                <FormGrid cols={4}>
+                  <TextField label="Amount ₹ (before GST)" name="amount" type="number" required />
+                  <TextField label="GST %" name="gst_pct" type="number" value={18} />
+                  <TextField label="TDS %" name="tds_pct" type="number" value={0} />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Create invoice</button></FormActions>
             </form>
           </Card>
         </>

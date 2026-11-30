@@ -1,5 +1,6 @@
 import { Bell, CalendarClock, RefreshCcw } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDate, titleCase } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -28,7 +29,7 @@ export default async function ValidityPage() {
   return (
     <>
       <PageHeader
-        title="Training validity & expiry"
+        title="Training Validity & Expiry"
         subtitle="A daily Cloudflare cron calls /api/cron/expiry, which sends reminders and disables access on the expiry date."
         actions={<RunExpiryButton />}
       />
@@ -42,31 +43,34 @@ export default async function ValidityPage() {
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title="Expiring soon & expired" icon={<CalendarClock size={15} />} className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Student</th><th>Course</th><th>Valid until</th><th>Days left</th><th>Status</th><th></th></tr></thead>
-            <tbody>
-              {tracked.map((s) => (
-                <tr key={s.id}>
-                  <td><Link href={`/students/${s.id}`} className="font-medium hover:text-brand">{s.full_name}</Link></td>
-                  <td className="max-w-48 truncate text-xs">{s.course_name}</td>
-                  <td>{fmtDate(s.validity_end)}</td>
-                  <td>
-                    <Badge tone={s.days_left! < 0 ? "red" : s.days_left! <= 7 ? "red" : s.days_left! <= 15 ? "amber" : "blue"}>
-                      {s.days_left! < 0 ? `${-s.days_left!}d ago` : `${s.days_left}d`}
-                    </Badge>
-                  </td>
-                  <td><StatusBadge status={s.status} /></td>
-                  <td>
-                    <div className="flex gap-1">
-                      <form action={renewAction.bind(null, s.id, 3)}><button className="btn-ghost py-1 text-xs"><RefreshCcw size={12} /> +3m</button></form>
-                      <form action={renewAction.bind(null, s.id, 6)}><button className="btn-ghost py-1 text-xs">+6m</button></form>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title="Expiring soon & expired" icon={<CalendarClock size={15} />} className="xl:col-span-2">
+          <DataGrid
+            fileName="validity-expiry"
+            minWidth="min-w-[48rem]"
+            empty="Nobody expires in the next 45 days."
+            footer={<>Expired {tracked.filter((s) => s.days_left! < 0).length} · Within 7 days {tracked.filter((s) => s.days_left! >= 0 && s.days_left! <= 7).length}</>}
+            columns={[
+              { key: "student", label: "Student" }, { key: "course", label: "Course" }, { key: "valid", label: "Valid until" },
+              { key: "days", label: "Days left", align: "right" }, { key: "status", label: "Status" }, { key: "renew", label: "" },
+            ]}
+            rows={tracked.map((s) => ({
+              key: s.id,
+              values: [s.full_name, s.course_name, s.validity_end, s.days_left, s.status, ""],
+              cells: [
+                <Link key="n" href={`/students/${s.id}`} className="font-medium hover:text-brand">{s.full_name}</Link>,
+                <span key="c" className="block max-w-48 truncate text-xs">{s.course_name}</span>,
+                fmtDate(s.validity_end),
+                <Badge key="d" tone={s.days_left! < 0 ? "red" : s.days_left! <= 7 ? "red" : s.days_left! <= 15 ? "amber" : "blue"}>
+                  {s.days_left! < 0 ? `${-s.days_left!}d ago` : `${s.days_left}d`}
+                </Badge>,
+                <StatusBadge key="s" status={s.status} />,
+                <div key="r" className="flex gap-1">
+                  <form action={renewAction.bind(null, s.id, 3)}><button className="btn-ghost py-1 text-xs"><RefreshCcw size={12} /> +3m</button></form>
+                  <form action={renewAction.bind(null, s.id, 6)}><button className="btn-ghost py-1 text-xs">+6m</button></form>
+                </div>,
+              ],
+            }))}
+          />
         </Card>
 
         <Card title="Notification log" icon={<Bell size={15} />}>

@@ -1,4 +1,6 @@
 import Image from "next/image";
+import { FormActions, FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { PageHeader } from "@/components/ui";
 import { getServiceRepo } from "@/lib/server";
 
 export const metadata = { title: "Apply for admission" };
@@ -8,36 +10,36 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
   const sp = await searchParams;
   const courses = await getServiceRepo().courses().catch(() => []);
   return (
-    <main className="grid min-h-screen place-items-center bg-canvas p-4">
-      <div className="w-full max-w-md rounded-[5px] border border-line bg-white p-6 shadow-sm">
-        <div className="mb-5 flex items-center gap-2">
+    <main className="min-h-screen bg-canvas p-4 sm:py-10">
+      <div className="mx-auto w-full max-w-2xl space-y-4">
+        <div className="flex items-center gap-2">
           <Image src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" width={220} height={52} unoptimized priority className="h-12 w-auto" />
         </div>
+        <PageHeader title="Apply for Admission" subtitle="Tell us about yourself and the course you are interested in. Our admissions team will call or email you." />
         {sp.sent ? (
-          <div className="rounded-[5px] bg-emerald-50 p-4 text-sm text-emerald-800">
+          <div className="rounded-[9px] border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
             Thank you! Your enquiry has reached our admissions team. We will call or email you shortly.
           </div>
         ) : (
-          <form action="/api/public/admission" method="post" className="space-y-3">
-            <h1 className="text-base font-medium text-navy">Apply for admission</h1>
-            <label className="block text-xs text-muted">Full name *<input name="full_name" required minLength={2} className="input mt-1" /></label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-xs text-muted">Mobile<input name="phone" type="tel" className="input mt-1" /></label>
-              <label className="block text-xs text-muted">Email<input name="email" type="email" className="input mt-1" /></label>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-xs text-muted">Course
-                <select name="course_code" className="input mt-1" defaultValue="">
-                  <option value="">Not sure yet</option>
+          <form action="/api/public/admission" method="post" className="space-y-4">
+            <FormSection title="Your Details">
+              <FormGrid cols={2}>
+                <TextField label="Full name" name="full_name" required minLength={2} wide />
+                <TextField label="Mobile" name="phone" type="tel" />
+                <TextField label="Email" name="email" type="email" />
+                <TextField label="City" name="city" />
+              </FormGrid>
+            </FormSection>
+            <FormSection title="Course of Interest">
+              <FormGrid cols={2}>
+                <SelectField label="Course" name="course_code" value="" blank="Not sure yet">
                   {courses.map((c) => <option key={c.id} value={c.code}>{c.name}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs text-muted">City<input name="city" className="input mt-1" /></label>
-            </div>
-            <label className="block text-xs text-muted">Message<textarea name="message" rows={3} className="input mt-1" /></label>
-            <input name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
-            <button className="btn-primary w-full">Submit enquiry</button>
-            <p className="text-[11px] text-muted">Give a mobile number or email so we can reach you.</p>
+                </SelectField>
+                <TextAreaField label="Message" name="message" rows={3} />
+              </FormGrid>
+              <input name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
+              <FormActions note="Give a mobile number or email so we can reach you."><button className="btn-primary">Submit enquiry</button></FormActions>
+            </FormSection>
           </form>
         )}
       </div>

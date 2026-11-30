@@ -3,6 +3,7 @@ import { Badge, Card, PageHeader } from "@/components/ui";
 import { fmtDate, inr } from "@/lib/format";
 import { createRewardsRepo } from "@/lib/rewards";
 import { getServiceStore, requireStudent } from "@/lib/session";
+import { EarnTabs } from "../tabs";
 import { KIND_LABEL } from "@/lib/types-rewards";
 import { ambTone } from "@/components/ambassador";
 
@@ -13,7 +14,7 @@ export default async function MyActivities() {
   const rows = await createRewardsRepo(getServiceStore()).activities(s.studentId);
   return (
     <>
-      <PageHeader title="My Activities" subtitle="Everything you've submitted for Earn & Rewards, and where it stands." actions={<Link href="/portal/earn" className="btn-ghost">Back to Earn &amp; Rewards</Link>} />
+      <PageHeader title="Earn & Rewards" subtitle="My Activities · Everything you've submitted for Earn & Rewards, and where it stands." tabs={<EarnTabs active="/portal/earn/activities" />} />
       <Card bodyClass="p-0 overflow-x-auto">
         <table className="table">
           <thead><tr><th>Date</th><th>Activity</th><th>Details</th><th>Reward</th><th>Status</th></tr></thead>

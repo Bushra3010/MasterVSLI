@@ -1,0 +1,633 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { UploadForm } from "@/components/documents-card";
+import { FormActions, FormGrid, FormGroup, RecordHeader, SelectField, TextField } from "@/components/form-sections";
+import { ProfileForm } from "@/components/profile-form";
+import { ProfilePhoto } from "@/components/profile-photo";
+import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
+import { Badge, PageHeader, StatusBadge } from "@/components/ui";
+import { nowMs } from "@/lib/calendar";
+import { daysBetween, fmtDate, inr, istDateTime, titleCase, todayISO } from "@/lib/format";
+import { createProfileRepo } from "@/lib/profile";
+import { createRewardsRepo } from "@/lib/rewards";
+import { getRepo } from "@/lib/server";
+import { getSession, getStore } from "@/lib/session";
+import { loadStudent360 } from "@/lib/student360";
+import {
+  APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS,
+  type Assessment, type Branch, type Channel, type Client, type College, type CourseModule, type ModuleProgress,
+} from "@/lib/types";
+import { KIND_LABEL } from "@/lib/types-rewards";
+import { careerGapRows, employmentRows, formatExperience, monthsBetween } from "@/lib/types-profile";
+import { requestKindLabel } from "@/lib/types-student360";
+import { addNoteAction, removeApplicationAction, saveApplicationAction, saveProfileAction, verifyProfileAction } from "../profile-actions";
+import { deleteDocumentAction, recordPaymentAction, renewAction, setStatusAction, toggleChannelAction, uploadDocumentAction, verifyDocumentAction } from "../../actions";
+import { PortalLoginButton } from "./portal-login";
+
+/** The student record, laid out like ERP 360's Student Management: one tab per part of the student. */
+export const STUDENT_TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "personal", label: "Personal Information" },
+  { id: "education", label: "Education" },
+  { id: "professional", label: "Professional" },
+  { id: "admission", label: "Admission" },
+  { id: "training", label: "Training" },
+  { id: "attendance", label: "Attendance" },
+  { id: "finance", label: "Finance" },
+  { id: "placement", label: "Placement" },
+  { id: "resumes", label: "Resumes & certificates" },
+  { id: "rewards", label: "Earnings & Rewards" },
+  { id: "access", label: "Access Management" },
+  { id: "requests", label: "Requests & Support" },
+  { id: "history", label: "History" },
+];
+
+const CHANNELS: Record<Channel, string> = {
+  zoom: "Zoom (live class)",
+  teamviewer: "TeamViewer (recorded)",
+  biometric: "Biometric (offline)",
+  placement: "Placement applications",
+  portal: "Training portal & materials",
+};
+
+const dash = <span className="text-slate-300">—</span>;
+const v = (x: ReactNode) => (x === null || x === undefined || x === "" ? dash : x);
+
+/** "Field | Details | Field | Details" table, as on the ERP 360 overview. */
+function FieldTable({ rows }: { rows: [string, ReactNode][] }) {
+  const pairs: [string, ReactNode][][] = [];
+  for (let i = 0; i < rows.length; i += 2) pairs.push(rows.slice(i, i + 2));
+  return (
+    <div className="overflow-x-auto">
+      <table className="grid-edit min-w-[40rem] text-[13px]">
+        <thead><tr><th className="w-[18%]">Field</th><th>Details</th><th className="w-[18%]">Field</th><th>Details</th></tr></thead>
+        <tbody>
+          {pairs.map((p, i) => (
+            <tr key={i}>
+              {p.map(([k, val]) => [<td key={`${k}-k`} className="px-2 py-1.5 text-[#475569]">{k}</td>, <td key={`${k}-v`} className="px-2 py-1.5 text-[#17243b]">{v(val)}</td>])}
+              {p.length === 1 && <><td className="px-2 py-1.5">{dash}</td><td className="px-2 py-1.5">{dash}</td></>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** One overview block with its "Open / edit" jump to the tab. */
+function Block({ title, to, children }: { title: string; to?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+      <header className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-[15px] font-bold text-[#23354b]">{title}</h3>
+        {to && <TabLink to={to}>Open / edit</TabLink>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** A plain register table (Excel-style), with an empty-state row. */
+function Register({ head, rows, empty }: { head: string[]; rows: ReactNode[][]; empty: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="grid-edit min-w-[40rem] text-[13px]">
+        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-2 py-1.5">{v(c)}</td>)}</tr>)}
+          {!rows.length && <tr><td colSpan={head.length} className="px-2 py-2 text-muted">{empty}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="rounded-[9px] border border-[#dce4ed] bg-white p-4 shadow-sm">
+    <h2 className="mb-3 text-[15px] font-bold text-[#23354b]">{title}</h2>
+    {children}
+  </section>
+);
+
+export async function StudentRecord({ id, sp, initial }: { id: string; sp: Record<string, string | string[] | undefined>; initial?: string }) {
+  const repo = await getRepo();
+  const p = await repo.profile(id);
+  if (!p) notFound();
+  const s = p.student;
+  const store = await getStore();
+  const prof = createProfileRepo(store);
+  const [applications, notes, contacts, branches, courses, batches, colleges, clients, options, me, notifications, rewards, goodies] = await Promise.all([
+    prof.applications(id),
+    prof.notes(id),
+    s.category === "college" && s.college_id ? prof.collegeContacts(s.college_id) : Promise.resolve([]),
+    repo.list<Branch>("branches", { order: { column: "name" } }),
+    repo.courses(),
+    repo.batches(),
+    repo.list<College>("colleges"),
+    repo.list<Client>("clients"),
+    prof.options(),
+    getSession(),
+    repo.studentNotifications(id).catch(() => []),
+    createRewardsRepo(store).activities(id).catch(() => []),
+    createRewardsRepo(store).goodies(id).catch(() => []),
+  ]);
+  const [mods, prog, tests] = await Promise.all([
+    repo.list<CourseModule>("course_modules", { eq: { course_id: s.course_id ?? "" }, order: { column: "seq" } }).catch(() => [] as CourseModule[]),
+    repo.list<ModuleProgress>("module_progress", { eq: { student_id: id } }).catch(() => [] as ModuleProgress[]),
+    repo.list<Assessment>("assessments", { eq: { student_id: id }, order: { column: "taken_on", ascending: false } }).catch(() => [] as Assessment[]),
+  ]);
+  const d360 = await loadStudent360(store, id, nowMs()).catch(() => null);
+  const x = s.extra ?? {};
+  const pr = s.professional ?? {};
+  const ref = (c: string) => p.access.find((a) => a.channel === c)?.external_ref ?? null;
+  const photo = p.documents.find((d) => d.kind === "photo");
+  const left = s.validity_end ? daysBetween(todayISO(), s.validity_end) : null;
+  const canRemove = me?.role === "super_admin" || me?.role === "admin";
+  const edu = (key: string) => p.education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
+  const emp = employmentRows(x, pr.company);
+  const gaps = careerGapRows(x);
+  const validity = x.validity_months ?? p.course?.validity_months ?? null;
+  const access = [...p.access].sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel));
+  const offers = applications.filter((a) => a.status === "selected" || a.status === "placed");
+  const wa = (on?: boolean) => (on ? <span className="ml-1 text-[11px] text-emerald-700">(WhatsApp)</span> : null);
+  const vendorOf = (allocationId: string) => p.allocations.find((a) => a.id === allocationId)?.vendor?.name;
+
+  // Attendance: one row per day, IN / OUT per source.
+  const days = [...new Set(p.attendance.recent.map((r) => r.session_date))].sort().reverse();
+  const at = (d: string, src: string) => p.attendance.recent.filter((r) => r.session_date === d && r.source === src);
+  const inOut = (d: string, src: string) => {
+    const rs = at(d, src);
+    if (!rs.length) return null;
+    const t = (iso?: string | null) => (iso ? istDateTime(iso).split(" ").pop() : "—");
+    return rs.map((r) => `${t(r.check_in)} / ${t(r.check_out)}`).join(", ");
+  };
+  const hours = (d: string) => Math.round(p.attendance.recent.filter((r) => r.session_date === d).reduce((a, r) => a + Number(r.duration_minutes || 0), 0) / 6) / 10;
+
+  const headerActions = (
+    <>
+      {left !== null && (
+        <Badge tone={left < 0 ? "red" : left <= 30 ? "amber" : "slate"}>
+          {left < 0 ? `Expired ${fmtDate(s.validity_end)}` : `Valid till ${fmtDate(s.validity_end)} (${left}d)`}
+        </Badge>
+      )}
+      {s.profile_verified_by ? <Badge tone="green">Profile verified by {s.profile_verified_by}</Badge> : <Badge tone="amber">Profile not verified</Badge>}
+      {s.status === "active" ? (
+        <form action={setStatusAction.bind(null, s.id, "on_hold", "Put on hold by admin")}>
+          <button className="btn border border-amber-300 bg-amber-50 py-1 text-xs text-amber-800 hover:bg-amber-100">Put on hold</button>
+        </form>
+      ) : (
+        <form action={setStatusAction.bind(null, s.id, "active", "Re-activated by admin")}>
+          <button className="btn border border-emerald-300 bg-emerald-50 py-1 text-xs text-emerald-800 hover:bg-emerald-100">Activate</button>
+        </form>
+      )}
+      <form action={renewAction.bind(null, s.id, 6)}><button className="btn-ghost py-1 text-xs">Renew +6 months</button></form>
+      {!s.profile_verified_by && (
+        <form action={verifyProfileAction.bind(null, s.id)}><button className="btn border border-emerald-300 bg-emerald-50 py-1 text-xs text-emerald-800 hover:bg-emerald-100">Mark profile verified</button></form>
+      )}
+      <a href={`/students/${s.id}/report`} className="btn-ghost py-1 text-xs">Download report</a>
+      <PortalLoginButton studentId={s.id} hasLogin={Boolean(s.user_id)} />
+      <a href={`/documents?subject=student:${s.id}`} className="btn-ghost py-1 text-xs">Issue letter</a>
+    </>
+  );
+
+  const installments = (
+    <Register
+      head={["Installment", "Due date", "Amount", "Paid", "Vendor", "Sub-vendor", "Status"]}
+      rows={p.installments.map((i) => [`#${i.seq}`, fmtDate(i.due_date), inr(i.amount), inr(i.paid_amount), vendorOf(i.allocation_id), i.sub_vendor?.name ?? "Direct", <StatusBadge key="st" status={i.status} />])}
+      empty="No installment plan yet. Set the course and payment plan in Admission."
+    />
+  );
+
+  return (
+    <RecordTabs tabs={STUDENT_TABS} initial={initial}>
+      <PageHeader
+        title="Student Management 360°"
+        subtitle={`${s.full_name} · ${s.enrollment_no}${p.course ? ` · ${p.course.name}` : ""}${p.batch ? ` · ${p.batch.name}` : ""}`}
+        actions={<><Link href="/students" className="btn-ghost">All Students</Link><Link href="/students/new" className="btn-save">+ New admission</Link></>}
+        tabs={<RecordTabStrip label="Student sections" />}
+      />
+      <RecordHeader
+        name={s.full_name}
+        code={s.enrollment_no}
+        photo={<ProfilePhoto src={photo ? `/api/documents/${photo.id}` : null} name={s.full_name} className="size-full" />}
+        completion={d360?.completion.pct}
+        status={<StatusBadge status={s.status} />}
+      >
+        {headerActions}
+      </RecordHeader>
+      {sp.saved && <div role="status" className="mb-3 rounded-[9px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{sp.saved === "master" ? "Master data saved." : "Profile saved."}</div>}
+
+      {/* The editable parts (Personal Information, Education, Professional, Admission, Training, Placement, Access) are one form. */}
+      <ProfileForm
+        mode="staff"
+        action={saveProfileAction.bind(null, id)}
+        student={s}
+        education={p.education}
+        refs={{ zoom: ref("zoom"), teamviewer: ref("teamviewer"), biometric: ref("biometric") }}
+        options={options}
+        canRemove={canRemove}
+        courses={courses}
+        batches={batches}
+        branches={branches}
+        colleges={colleges}
+        clients={clients}
+        contacts={contacts}
+        cancelHref={`/students/${id}`}
+        slots={{
+          admission: <Panel title="Automatic installment schedule">{installments}</Panel>,
+          training: (
+            <>
+              <Panel title="Recorded video learning progress">
+                <Register
+                  head={["Topic", "Total videos", "Completed", "Progress", "Test score", "Updated"]}
+                  rows={mods.map((m) => {
+                    const pg = prog.find((r) => r.module_id === m.id);
+                    const done = Number(pg?.videos_done ?? 0);
+                    return [m.name, m.total_videos, done, `${m.total_videos ? Math.round((100 * done) / m.total_videos) : 0}%`, pg?.test_max ? `${pg.test_score ?? 0} / ${pg.test_max}` : null, fmtDate(pg?.updated_at)];
+                  })}
+                  empty="No modules for this course yet (Learning & Assessments)."
+                />
+              </Panel>
+              <Panel title="Mock tests & assessments">
+                <Register head={["Test", "Date", "Marks obtained", "Total marks"]} rows={tests.map((t) => [t.title, fmtDate(t.taken_on), t.marks, t.max_marks])} empty="No mock tests recorded." />
+              </Panel>
+            </>
+          ),
+        }}
+      />
+
+      <TabPanel id="overview" className="space-y-3">
+        <h2 className="text-[16px] font-bold text-[#23354b]">Complete student overview</h2>
+        <div className="grid gap-3 lg:grid-cols-3">
+          <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+            <h3 className="text-[15px] font-bold text-[#23354b]">Student reminders ({d360?.actions.length ?? 0})</h3>
+            <ul className="mt-1 space-y-1 text-[13px]">
+              {d360?.actions.map((a) => <li key={a.key} className={a.tone === "red" ? "text-red-700" : a.tone === "amber" ? "text-amber-800" : "text-sky-800"} title={a.detail}>{a.title}</li>)}
+              {!d360?.actions.length && <li className="text-emerald-700">Nothing pending</li>}
+            </ul>
+          </section>
+          <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+            <h3 className="text-[15px] font-bold text-[#23354b]">Notifications ({notifications.length})</h3>
+            <ul className="mt-1 space-y-1 text-[13px]">
+              {notifications.slice(0, 5).map((n) => <li key={n.id}>{titleCase(n.kind)} · {n.channel} <span className="text-muted">{fmtDate(n.sent_at ?? n.created_at)}</span></li>)}
+              {!notifications.length && <li className="text-muted">No recorded notifications.</li>}
+            </ul>
+          </section>
+          <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+            <h3 className="text-[15px] font-bold text-[#23354b]">Profile completion · {d360?.completion.pct ?? 0}%</h3>
+            <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#c65d25]" style={{ width: `${d360?.completion.pct ?? 0}%` }} /></div>
+            {d360 && d360.completion.missing.length > 0 ? (
+              <p className="text-[13px]"><b>Missing information ({d360.completion.missing.length})</b><br />{d360.completion.missing.map((m) => m.label).join(", ")}</p>
+            ) : <p className="text-[13px] text-emerald-700">Nothing missing</p>}
+          </section>
+        </div>
+        <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+          <h3 className="mb-2 text-[15px] font-bold text-[#23354b]">Send to this student</h3>
+          <div className="flex flex-wrap gap-2 text-[13px]">
+            {s.phone && <a href={`tel:${s.phone}`} className="btn-ghost py-1 text-xs">Call {s.phone}</a>}
+            {s.phone && <a href={`https://wa.me/${s.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`} target="_blank" rel="noreferrer" className="btn-ghost py-1 text-xs">WhatsApp message</a>}
+            {s.email && <a href={`mailto:${s.email}`} className="btn-ghost py-1 text-xs">Email {s.email}</a>}
+            <Link href="/communication" className="btn-ghost py-1 text-xs">Reminder / broadcast (Communication)</Link>
+          </div>
+        </section>
+
+        <Block title="Personal information" to="personal">
+          <FieldTable rows={[
+            ["Full name", s.full_name], ["Mobile", s.phone ? <>{s.phone}{wa(x.phone_whatsapp ?? true)}</> : null],
+            ["Email", s.email], ["Gender", s.gender],
+            ["Marital status", s.marital_status], ["Date of birth", fmtDate(s.dob)],
+            ["Blood group", s.blood_group], ["Nationality", s.nationality],
+            ["Languages", s.languages?.join(", ")], ["Native place", s.native_place],
+            ["Alternate mobile", s.alt_phone ? <>{s.alt_phone}{wa(x.alt_whatsapp)}</> : null], ["LinkedIn", s.linkedin],
+          ]} />
+        </Block>
+        <Block title="Family & emergency contact" to="personal">
+          <Register
+            head={["Relationship", "Name", "Occupation", "Mobile", "Email"]}
+            rows={[
+              ["Father", s.family?.father_name, s.family?.father_occupation, s.family?.father_phone, x.family_email?.father],
+              ["Mother", s.family?.mother_name, s.family?.mother_occupation, s.family?.mother_phone, x.family_email?.mother],
+              ...(s.spouse?.name ? [["Husband", s.spouse.name, s.spouse.occupation, s.spouse.phone, x.family_email?.spouse]] : []),
+            ]}
+            empty=""
+          />
+          <p className="mt-2 text-[13px]">Emergency contact: <b>{s.emergency?.name ? `${s.emergency.name}${s.emergency.relation ? ` (${s.emergency.relation})` : ""} · ${s.emergency.phone ?? ""}` : "Not selected"}</b></p>
+        </Block>
+        <Block title="Address & identity" to="personal">
+          <Register
+            head={["Address type", "Address", "City", "District", "State", "PIN"]}
+            rows={[
+              ["Permanent", s.address?.line, s.address?.city, s.address?.district, s.address?.state, s.address?.pincode],
+              ...(x.current_same === false ? [["Current", x.current_address?.line, x.current_address?.city, x.current_address?.district, x.current_address?.state, x.current_address?.pincode]] : []),
+            ]}
+            empty=""
+          />
+        </Block>
+        <Block title="Education" to="education">
+          <Register
+            head={["Level", "Institute", "Board / University", "Degree / Stream", "Years", "Passing year", "% / CGPA", ...(s.category === "college" ? ["Roll No."] : [])]}
+            rows={EDU_ROWS.map((r) => {
+              const e = edu(r.key);
+              return [r.label, e?.institution, e?.board, e?.stream, e?.start_year || e?.end_year ? `${e?.start_year ?? "?"} – ${e?.end_year ?? "?"}` : null, e?.year_of_passing, e?.score, ...(s.category === "college" ? [r.key === "B.Tech / B.E" ? x.college_info?.roll_no : null] : [])];
+            })}
+            empty=""
+          />
+          {(x.academic_refs?.length ?? 0) > 0 && (
+            <div className="mt-2"><Register head={["Level", "Faculty name", "Designation", "College", "Mobile", "Email"]} rows={x.academic_refs!.map((r) => [r.level, r.faculty, r.designation, r.college, r.phone, r.email])} empty="" /></div>
+          )}
+          {s.category === "college" && contacts.length > 0 && (
+            <div className="mt-2"><Register head={["College contact", "Name", "Mobile", "Email"]} rows={contacts.map((c) => [c.designation, c.name, c.phone, c.email])} empty="" /></div>
+          )}
+        </Block>
+        <Block title="Admission & course" to="admission">
+          <FieldTable rows={[
+            ["Course", p.course?.name], ["Batch", p.batch?.name],
+            ["Joining date", fmtDate(s.admission_date)], ["Training expiry", fmtDate(s.validity_end)],
+            ["Validity", validity ? `${validity}${x.complementary_months ? ` + ${x.complementary_months}` : ""} months` : null], ["Training mode", titleCase(s.training_mode)],
+            ["Category", s.category === "college" ? "College student (via TPO)" : s.category === "corporate" ? "Corporate student" : "Normal student (retail)"], ["Branch", branches.find((b) => b.id === s.branch_id)?.name],
+            ["Lead source", s.lead_source], ["Referred by", s.referred_by],
+            ...(s.category === "corporate" ? [["Company designation", x.company_designation], ["Employee ID", x.corporate?.employee_id]] as [string, ReactNode][] : []),
+            ...(x.admission_remarks ? [["Remarks", x.admission_remarks]] as [string, ReactNode][] : []),
+          ]} />
+        </Block>
+        <Block title="Finance summary" to="finance">
+          <FieldTable rows={[["Agreed fee", inr(p.fee.total)], ["Verified payments", inr(p.fee.paid)], ["Outstanding", inr(p.fee.balance)], ["Next due", fmtDate(p.fee.next_due)]]} />
+        </Block>
+        <Block title="Payment history" to="finance">
+          <Register head={["Date", "Amount", "Mode", "Reference"]} rows={p.payments.map((pay) => [fmtDate(pay.paid_at), inr(pay.amount), pay.mode, pay.reference])} empty="No records available." />
+        </Block>
+        <Block title="Learning progress" to="training">
+          <Register head={["Topic", "Total", "Completed"]} rows={mods.map((m) => [m.name, m.total_videos, prog.find((r) => r.module_id === m.id)?.videos_done ?? 0])} empty="No records available." />
+        </Block>
+        <Block title="Placement & interviews" to="placement">
+          <FieldTable rows={[
+            ["Placement eligibility", s.placement_eligible ? "Eligible" : "Not yet eligible"], ["Placement consent", s.placement_consent ? "Given" : "Not given"],
+            ["Status after MasterVLSI", x.placement?.status], ["Company", x.placement?.company],
+            ["Designation", x.placement?.designation], ["Package", x.placement?.package],
+            ["Date of joining", fmtDate(x.placement?.doj)], ["HR POC", [x.placement?.hr_name, x.placement?.hr_email].filter(Boolean).join(" · ")],
+          ]} />
+          <div className="mt-2">
+            <Register head={["Company", "Role", "Applied", "Rounds", "Status", "Package"]} rows={applications.map((a) => [a.company, a.role, fmtDate(a.applied_on), a.rounds, APPLICATION_STATUSES.find(([k]) => k === a.status)?.[1] ?? a.status, a.package])} empty="No applications or interviews yet." />
+          </div>
+        </Block>
+        <Block title="Professional" to="professional">
+          <FieldTable rows={[
+            ["Employment status", pr.working_status], ["Total experience", pr.total_exp],
+            ["Current CTC", pr.current_ctc], ["Expected CTC", pr.expected_ctc],
+            ["Notice period", pr.notice_period], ["Preferred location", pr.preferred_location],
+          ]} />
+          {emp.length > 0 && (
+            <div className="mt-2"><Register head={["Company", "Designation", "From – To", "Experience", "Location"]} rows={emp.map((r) => [r.company, r.designation, r.from || r.to ? `${r.from ?? "?"} – ${r.to ?? "?"}` : null, r.from ? formatExperience(monthsBetween(r.from, r.to)) : null, r.location])} empty="" /></div>
+          )}
+          {gaps.length > 0 && <p className="mt-2 text-[13px]">Career gaps: {gaps.map((g) => `${g.from ?? "?"} – ${g.to ?? "?"}${g.reason ? ` (${g.reason})` : ""}`).join("; ")}</p>}
+          {x.career_objective && <p className="mt-1 text-[13px]">Career objective: {x.career_objective}</p>}
+        </Block>
+        <Block title="Attendance" to="attendance">
+          <p className="text-[13px]">Attendance (30 days): <b>{p.attendance.pct}%</b> · Zoom {p.attendance.bySource.zoom} · TeamViewer {p.attendance.bySource.teamviewer} · Biometric {p.attendance.bySource.biometric}</p>
+        </Block>
+        <Block title="Certificates" to="resumes">
+          <Register head={["Letter / certificate", "Serial no.", "Issued"]} rows={p.letters.map((l) => [titleCase(l.template), l.serial_no, fmtDate(l.issued_at)])} empty="No saved records." />
+        </Block>
+        <Block title="Earnings & Rewards" to="rewards">
+          <Register head={["Date", "Activity", "Amount", "Status"]} rows={rewards.slice(0, 5).map((r) => [fmtDate(r.created_at), KIND_LABEL[r.kind] ?? r.kind, r.reward_amount ? inr(r.reward_amount) : r.gift, titleCase(r.status)])} empty="No saved records." />
+        </Block>
+        <Block title="Access Management" to="access">
+          <Register head={["Access type", "Account / System ID", "Status"]} rows={access.map((a) => [CHANNELS[a.channel], a.external_ref, a.enabled ? "Active" : "Blocked"])} empty="No records available." />
+          <p className="mt-1 text-[12px] text-muted">Zoom email: {ref("zoom") ?? "—"} · Biometric ID: {ref("biometric") ?? "—"} · TeamViewer ID: {ref("teamviewer") ?? "—"}</p>
+        </Block>
+        <Block title="Requests & Support" to="requests">
+          <Register head={["Date", "Type", "Request", "Status"]} rows={(d360?.requests ?? []).slice(0, 5).map((r) => [fmtDate(r.created_at), requestKindLabel(r.kind), r.subject, titleCase(r.status)])} empty="No saved records." />
+        </Block>
+      </TabPanel>
+
+      <TabPanel id="attendance" className="space-y-3">
+        <Panel title={`Attendance · ${p.attendance.pct}% in the last 30 days`}>
+          <p className="mb-2 text-[13px] text-[#475569]">Biometric {p.attendance.bySource.biometric} · Zoom {p.attendance.bySource.zoom} · TeamViewer {p.attendance.bySource.teamviewer} sessions recorded</p>
+          <Register
+            head={["Date", "Biometric IN / OUT", "Zoom IN / OUT", "TeamViewer IN / OUT", "Known hours"]}
+            rows={days.map((d) => [fmtDate(d), inOut(d, "biometric"), inOut(d, "zoom"), inOut(d, "teamviewer"), hours(d)])}
+            empty="No attendance recorded yet."
+          />
+          <p className="mt-2 text-[12px] text-muted">A missing logout is an unknown duration, not zero attendance. <a href={`/students/${s.id}/report#attendance`} className="text-brand underline">Full attendance report (90 days)</a></p>
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="finance" className="space-y-3">
+        <Panel title="Fee agreement">
+          <FieldTable rows={[["Agreed fee", inr(p.fee.total)], ["Verified payments", inr(p.fee.paid)], ["Outstanding", inr(p.fee.balance)], ["Next due", fmtDate(p.fee.next_due)], ["Payment plan", s.payment_plan]]} />
+        </Panel>
+        <Panel title="Installments & payment history">
+          <p className="mb-2 text-[13px]">Agreed {inr(p.fee.total)} · Verified {inr(p.fee.paid)} · Outstanding {inr(p.fee.balance)}</p>
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[48rem] text-[13px]">
+              <thead><tr>{["Installment", "Due date", "Amount", "Paid", "Vendor", "Sub-vendor", "Status", "Office verification"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <tbody>
+                {p.installments.map((i) => (
+                  <tr key={i.id}>
+                    <td className="px-2 py-1.5">#{i.seq}</td>
+                    <td className="px-2 py-1.5">{fmtDate(i.due_date)}</td>
+                    <td className="px-2 py-1.5 tabular-nums">{inr(i.amount)}</td>
+                    <td className="px-2 py-1.5 tabular-nums">{inr(i.paid_amount)}</td>
+                    <td className="px-2 py-1.5">{v(vendorOf(i.allocation_id))}</td>
+                    <td className="px-2 py-1.5">{i.sub_vendor?.name ?? "Direct"}</td>
+                    <td className="px-2 py-1.5"><StatusBadge status={i.status} /></td>
+                    <td className="px-2 py-1.5">
+                      {i.status !== "paid" && (
+                        <form action={recordPaymentAction} className="inline">
+                          <input type="hidden" name="installment_id" value={i.id} />
+                          <input type="hidden" name="amount" value={Number(i.amount) - Number(i.paid_amount)} />
+                          <input type="hidden" name="mode" value="UPI" />
+                          <button className="text-[12px] font-medium text-navy underline hover:text-brand" title={`Record full payment of ₹${Number(i.amount) - Number(i.paid_amount)}`}>Mark paid</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!p.installments.length && <tr><td colSpan={8} className="px-2 py-2 text-muted">No fee plan.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[12px] text-muted">Part payments, references and receipts: <Link href="/fees" className="text-brand underline">Fees Management</Link>.</p>
+        </Panel>
+        <Panel title="Payments & receipts">
+          <Register head={["Date", "Amount", "Mode", "Reference", "Receipt"]} rows={p.payments.map((pay) => [fmtDate(pay.paid_at), inr(pay.amount), pay.mode, pay.reference, <Link key="r" href={`/fees/receipt/${pay.id}`} className="text-brand underline">Receipt</Link>])} empty="No payments yet." />
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="placement" className="space-y-3">
+        <Panel title="Placement drives & interviews">
+          <p className="mb-2 text-[13px]">Placement eligibility: <Badge tone={s.placement_eligible ? "green" : "slate"}>{s.placement_eligible ? "Placement Eligible" : "Not yet eligible"}</Badge></p>
+          <Register
+            head={["Company", "Role", "Drive date", "Interest", "Stage"]}
+            rows={p.responses.map((r) => [r.drive.company, r.drive.job_role, fmtDate(r.drive.drive_date), titleCase(r.response), r.stage])}
+            empty="No drive responses yet."
+          />
+          {(d360?.interviews.length ?? 0) > 0 && (
+            <div className="mt-2">
+              <Register head={["Company", "Round", "Date & time", "Mode", "Status"]} rows={d360!.interviews.map((i) => [i.company, i.round, istDateTime(i.scheduled_at), i.mode, titleCase(String((i as { status?: string }).status ?? ""))])} empty="" />
+            </div>
+          )}
+        </Panel>
+        <Panel title="Applications, interviews & offers">
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[52rem] text-[13px]">
+              <thead><tr>{["Company", "Role", "Applied", "Package", "HR", "Status / rounds", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+              <tbody>
+                {applications.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-2 py-1.5 font-medium">{a.company}</td>
+                    <td className="px-2 py-1.5">{v(a.role)}</td>
+                    <td className="px-2 py-1.5">{fmtDate(a.applied_on)}</td>
+                    <td className="px-2 py-1.5">{v(a.package)}</td>
+                    <td className="px-2 py-1.5">{v([a.hr_name, a.hr_email].filter(Boolean).join(" · "))}</td>
+                    <td className="px-2 py-1.5">
+                      <span className="mr-2">{APPLICATION_STATUSES.find(([k]) => k === a.status)?.[1] ?? a.status}</span>
+                      <form action={saveApplicationAction.bind(null, s.id)} className="inline-flex items-center gap-1">
+                        <input type="hidden" name="id" value={a.id} />
+                        <input type="hidden" name="company" value={a.company} />
+                        <input type="hidden" name="applied_on" value={a.applied_on} />
+                        <select name="status" defaultValue={a.status} aria-label="Status" className="input w-auto py-1 text-xs">{APPLICATION_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                        <input name="rounds" type="number" min={0} defaultValue={a.rounds} aria-label="Rounds" className="input w-14 py-1 text-xs" />
+                        <input type="hidden" name="role" value={a.role ?? ""} />
+                        <input type="hidden" name="package" value={a.package ?? ""} />
+                        <input type="hidden" name="doj" value={a.doj ?? ""} />
+                        <input type="hidden" name="hr_name" value={a.hr_name ?? ""} />
+                        <input type="hidden" name="hr_email" value={a.hr_email ?? ""} />
+                        <input type="hidden" name="job_location" value={a.job_location ?? ""} />
+                        <button className="text-[11px] font-medium text-navy underline">Update</button>
+                      </form>
+                    </td>
+                    <td className="px-2 py-1.5"><form action={removeApplicationAction.bind(null, s.id, a.id)}><button className="text-[11px] text-muted underline hover:text-red-600">Remove</button></form></td>
+                  </tr>
+                ))}
+                {!applications.length && <tr><td colSpan={7} className="px-2 py-2 text-muted">No applications yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <form action={saveApplicationAction.bind(null, s.id)} className="mt-3 border-t border-[#dce4ed] pt-3">
+            <FormGroup title="Add application / interview" first>
+              <FormGrid cols={4}>
+                <TextField label="Company" name="company" required />
+                <TextField label="Role" name="role" />
+                <TextField label="Applied on" name="applied_on" type="date" />
+                <TextField label="Rounds" name="rounds" type="number" min={0} />
+                <SelectField label="Status" name="status" options={APPLICATION_STATUSES.map(([k, l]) => [k, l] as const)} />
+                <TextField label="Package (CTC)" name="package" placeholder="e.g. 12 LPA" />
+                <TextField label="Date of joining" name="doj" type="date" />
+                <TextField label="HR POC name" name="hr_name" />
+                <TextField label="HR POC email" name="hr_email" type="email" />
+                <TextField label="Job location" name="job_location" />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Add application / interview</button></FormActions>
+          </form>
+        </Panel>
+        <Panel title="Offers & joining">
+          <Register head={["Company", "Designation", "Package", "Joining date", "Status"]} rows={offers.map((a) => [a.company, a.role, a.package, fmtDate(a.doj), APPLICATION_STATUSES.find(([k]) => k === a.status)?.[1]])} empty="No offers yet." />
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="resumes" className="space-y-3">
+        <Panel title="Multiple resumes">
+          <Register head={["Resume title", "Domain", "Version", "Default"]} rows={(d360?.resumes ?? []).map((r) => [r.title, r.domain, r.version, r.is_default ? "Yes" : ""])} empty="No resumes yet. Students add them from their portal." />
+        </Panel>
+        <Panel title="Documents (Photo, Resume, ID Proof)">
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[40rem] text-[13px]">
+              <thead><tr>{["Document", "File", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+              <tbody>
+                {p.documents.map((d) => (
+                  <tr key={d.id}>
+                    <td className="px-2 py-1.5"><a href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{DOC_KINDS[d.kind] ?? d.kind}</a></td>
+                    <td className="px-2 py-1.5 text-xs text-muted">{docFileName(d.storage_path)}</td>
+                    <td className="px-2 py-1.5"><Badge tone={d.verified ? "green" : "amber"}>{d.verified ? "Verified" : "Pending"}</Badge></td>
+                    <td className="px-2 py-1.5">
+                      <span className="flex gap-2">
+                        <form action={verifyDocumentAction.bind(null, d.id, !d.verified)}><button className="text-[11px] text-muted underline hover:text-brand">{d.verified ? "Unverify" : "Verify"}</button></form>
+                        <form action={deleteDocumentAction.bind(null, d.id)}><button className="text-[11px] text-muted underline hover:text-brand" title="Delete this file">Delete</button></form>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {!p.documents.length && <tr><td colSpan={4} className="px-2 py-2 text-muted">No documents uploaded.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3"><UploadForm action={uploadDocumentAction.bind(null, s.id)} kinds={["photo", "resume", "id_proof"]} /></div>
+        </Panel>
+        <Panel title="Certificates & letters">
+          <Register head={["Document type", "Serial no.", "Issued", "Final PDF"]} rows={p.letters.map((l) => [titleCase(l.template), l.serial_no, fmtDate(l.issued_at), <Link key="o" href={`/documents/${l.serial_no}`} className="text-brand underline">Open</Link>])} empty="No letters issued yet." />
+          <p className="mt-2 text-[12px]"><a href={`/documents?subject=student:${s.id}`} className="text-brand underline">Apply / issue a letter or certificate</a></p>
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="rewards" className="space-y-3">
+        <Panel title="Earnings register">
+          <Register
+            head={["Date", "Activity", "Reference", "Amount", "Status", "Remarks"]}
+            rows={rewards.map((r) => [fmtDate(r.created_at), KIND_LABEL[r.kind] ?? r.kind, r.details, r.reward_amount ? inr(r.reward_amount) : null, titleCase(r.status), r.gift])}
+            empty="No earnings recorded."
+          />
+          <p className="mt-2 text-[12px]"><Link href="/ambassadors" className="text-brand underline">Approve activities in Brand Ambassadors</Link></p>
+        </Panel>
+        <Panel title="Goodies">
+          <Register head={["Earned", "Reason", "Status", "Collected"]} rows={goodies.map((g) => [fmtDate(g.earned_at), g.reason, titleCase(g.status), fmtDate(g.collected_at)])} empty="No goodies earned yet." />
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="access" className="space-y-3">
+        <Panel title="Access register">
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[40rem] text-[13px]">
+              <thead><tr>{["Access type", "Account / System ID", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+              <tbody>
+                {access.map((a) => (
+                  <tr key={a.channel}>
+                    <td className="px-2 py-1.5">{CHANNELS[a.channel]}</td>
+                    <td className="px-2 py-1.5">{v(a.external_ref)}</td>
+                    <td className="px-2 py-1.5"><Badge tone={a.enabled ? "green" : "red"}>{a.enabled ? "Active" : "Blocked"}</Badge></td>
+                    <td className="px-2 py-1.5"><form action={toggleChannelAction.bind(null, s.id, a.channel, !a.enabled)}><button className="text-xs text-muted underline hover:text-brand">{a.enabled ? "Block" : "Allow"}</button></form></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="requests" className="space-y-3">
+        <Panel title="Requests register">
+          <Register
+            head={["Date", "Type", "Request", "Status", "Office response"]}
+            rows={(d360?.requests ?? []).map((r) => [fmtDate(r.created_at), requestKindLabel(r.kind), r.subject, titleCase(r.status), r.response])}
+            empty="No requests."
+          />
+          <p className="mt-2 text-[12px]"><Link href="/student-desk?tab=requests" className="text-brand underline">Answer requests in Student Desk & Approvals</Link></p>
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="history" className="space-y-3">
+        <Panel title="Activity timeline">
+          <Register
+            head={["Date", "Activity"]}
+            rows={[
+              ...p.events.map((e) => [fmtDate(e.created_at), `${titleCase(e.action)}${e.reason ? ` — ${e.reason}` : ""}`]),
+              [fmtDate(s.admission_date), `Admitted${p.course ? ` to ${p.course.name}` : ""}`],
+            ]}
+            empty="No activity yet."
+          />
+        </Panel>
+        <Panel title="Office interactions">
+          <form action={addNoteAction.bind(null, s.id)} className="mb-3">
+            <FormGrid cols={1}>
+              <TextField label="Discussion / note" name="note" required minLength={2} placeholder="Counselling, follow-up, behaviour, placement remarks…" />
+            </FormGrid>
+            <FormActions><button className="btn-primary">Add note</button></FormActions>
+          </form>
+          <Register head={["Handled by", "Date", "Discussion"]} rows={notes.map((n) => [n.by_name ?? "Staff", fmtDate(n.created_at), n.note])} empty="No notes yet." />
+        </Panel>
+      </TabPanel>
+    </RecordTabs>
+  );
+}

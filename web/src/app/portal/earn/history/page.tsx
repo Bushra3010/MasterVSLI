@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { fmtDate, inr } from "@/lib/format";
 import { createRewardsRepo } from "@/lib/rewards";
 import { getServiceStore, requireStudent } from "@/lib/session";
+import { EarnTabs } from "../tabs";
 import { KIND_LABEL } from "@/lib/types-rewards";
 
 export const metadata = { title: "Rewards history" };
@@ -14,7 +14,7 @@ export default async function RewardsHistory() {
   const money = rows.filter((r) => r.status === "credited" && Number(r.reward_amount) > 0);
   return (
     <>
-      <PageHeader title="Rewards History" subtitle="Money credited to you and goodies you've earned." actions={<Link href="/portal/earn" className="btn-ghost">Back to Earn &amp; Rewards</Link>} />
+      <PageHeader title="Earn & Rewards" subtitle="Rewards History · Money credited to you and goodies you've earned." tabs={<EarnTabs active="/portal/earn/history" />} />
       <div className="grid gap-5 xl:grid-cols-2">
         <Card title={`Cash rewards · ${inr(money.reduce((a, r) => a + Number(r.reward_amount), 0))}`} bodyClass="p-0 overflow-x-auto">
           <table className="table">

@@ -1,11 +1,12 @@
 import { AlertTriangle, ArrowUpRight, BellRing, CheckCircle2, Clock } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { ALERT_RULES } from "@/lib/repo-crm";
 import { getRepo } from "@/lib/server";
 import type { AlertContact, AlertRow } from "@/lib/types";
-import { I, Save } from "@/components/form-bits";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { deleteRowAction, resolveAlertAction, saveRowAction } from "../crm-actions";
 import { RunAlerts } from "./run-alerts";
 
@@ -20,6 +21,8 @@ const LINK: Record<string, (ref: string) => string> = {
   lead_follow_up: (r) => `/leads?id=${r}`,
   project_delay: () => `/enrich?tab=projects`,
 };
+const levelLabel = (l: number) => (l === 1 ? "Initial" : l === 2 ? "1st escalation" : "Final escalation");
+const ist = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 const levelTone = (l: number) => (l >= 3 ? "red" : l === 2 ? "amber" : "blue") as "red" | "amber" | "blue";
 
 export default async function AlertsPage({ searchParams }: PageProps<"/alerts">) {
@@ -36,7 +39,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
   return (
     <>
       <PageHeader
-        title="Automated Alerts and Escalation"
+        title="Alerts & Escalation Management"
         subtitle="Key events automatically generate alerts to the responsible person, and escalate if unresolved within the SLA."
         actions={<RunAlerts />}
       />
@@ -51,39 +54,43 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
         <Card
           title="Alerts"
           bodyClass="p-0 overflow-x-auto"
-          actions={<div className="flex gap-1 text-xs">{["open", "resolved", "all"].map((f) => <Link key={f} href={`/alerts?show=${f}${kind ? `&kind=${kind}` : ""}`} className={`rounded px-2 py-0.5 capitalize ${show === f ? "bg-brand text-white" : "text-muted hover:text-brand"}`}>{f}</Link>)}</div>}
+          actions={<div className="flex gap-1 text-xs">{["open", "resolved", "all"].map((f) => <Link key={f} href={`/alerts?show=${f}${kind ? `&kind=${kind}` : ""}`} className={`rounded-[6px] px-2 py-0.5 capitalize ${show === f ? "bg-[#e1ebf5] font-medium text-[#20354b]" : "text-muted hover:bg-slate-100 hover:text-navy"}`}>{f}</Link>)}</div>}
         >
-          <table className="table">
-            <thead><tr><th>Raised</th><th>Alert</th><th>Responsible</th><th>Level</th><th>SLA due</th><th>Action</th></tr></thead>
-            <tbody>
-              {shown.map((a) => {
+          <div className="p-3">
+            <DataGrid
+              fileName={`alerts-${show}`}
+              minWidth="min-w-[52rem]"
+              empty="No alerts. Press “Run alert engine” to scan now (it also runs daily)."
+              columns={[{ key: "r", label: "Raised" }, { key: "a", label: "Alert" }, { key: "o", label: "Responsible" }, { key: "l", label: "Level" }, { key: "s", label: "SLA due" }, { key: "x", label: "Action" }]}
+              rows={shown.map((a) => {
                 const late = a.status === "open" && Date.parse(a.due_at) < now;
-                return (
-                  <tr key={a.id} className={late ? "bg-red-50" : ""}>
-                    <td className="whitespace-nowrap">{fmtDate(a.created_at)}</td>
-                    <td>
+                const done = `Resolved ${a.resolved_at ? fmtDate(a.resolved_at) : ""}${a.resolved_note ? ` · ${a.resolved_note}` : ""}`;
+                return {
+                  key: a.id,
+                  className: late ? "!bg-red-50" : undefined,
+                  values: [a.created_at?.slice(0, 10), `${a.title} ${ALERT_RULES[a.kind]?.label ?? ""} ${a.details ?? ""}`, a.owner_role, levelLabel(a.level), a.due_at?.slice(0, 16), a.status === "open" ? (late ? "Past SLA" : "Open") : done],
+                  cells: [
+                    <span key="r" className="whitespace-nowrap">{fmtDate(a.created_at)}</span>,
+                    <span key="a">
                       <Link href={LINK[a.kind]?.(a.ref_id) ?? "#"} className="font-medium text-navy hover:text-brand">{a.title}</Link>
                       <div className="text-[11px] text-muted">{ALERT_RULES[a.kind]?.label} · {a.details}</div>
-                    </td>
-                    <td>{a.owner_role}</td>
-                    <td><Badge tone={levelTone(a.level)}>{a.level === 1 ? "Initial" : a.level === 2 ? "1st escalation" : "Final escalation"}</Badge></td>
-                    <td className={`whitespace-nowrap text-xs ${late ? "font-medium text-red-700" : ""}`}>{new Date(a.due_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}</td>
-                    <td>
-                      {a.status === "open" ? (
-                        <form action={resolveAlertAction.bind(null, a.id)} className="flex items-center gap-1">
-                          <input name="note" placeholder="What was done?" aria-label="Resolution note" className="input w-36 py-1" />
-                          <button className="btn-primary py-1 text-xs">Resolve</button>
-                        </form>
-                      ) : (
-                        <span className="text-xs text-emerald-700">Resolved {a.resolved_at ? fmtDate(a.resolved_at) : ""}{a.resolved_note ? ` · ${a.resolved_note}` : ""}</span>
-                      )}
-                    </td>
-                  </tr>
-                );
+                    </span>,
+                    a.owner_role,
+                    <Badge key="l" tone={levelTone(a.level)}>{levelLabel(a.level)}</Badge>,
+                    <span key="s" className={`whitespace-nowrap text-xs ${late ? "font-medium text-red-700" : ""}`}>{ist(a.due_at)}</span>,
+                    a.status === "open" ? (
+                      <form key="x" action={resolveAlertAction.bind(null, a.id)} className="flex items-center gap-1">
+                        <input name="note" placeholder="What was done?" aria-label="Resolution note" className="input w-36 py-1" />
+                        <button className="btn-primary py-1 text-xs">Resolve</button>
+                      </form>
+                    ) : (
+                      <span key="x" className="text-xs text-emerald-700">{done}</span>
+                    ),
+                  ],
+                };
               })}
-              {!shown.length && <tr><td colSpan={6} className="text-center text-muted">No alerts. Press “Run alert engine” to scan now (it also runs daily).</td></tr>}
-            </tbody>
-          </table>
+            />
+          </div>
         </Card>
 
         <Card title="Alert rules & escalation chain" icon={<AlertTriangle size={15} />}>
@@ -103,25 +110,29 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
 
       <Card title="Who gets notified (email / WhatsApp)" className="mt-5" bodyClass="p-0 overflow-x-auto">
         <p className="border-b border-line px-4 py-2 text-xs text-muted">When an alert is raised or escalated, everyone listed for the responsible role is emailed and WhatsApped (once email / WhatsApp are set up in Settings).</p>
-        <table className="table">
-          <thead><tr><th>Role</th><th>Name</th><th>Email</th><th>Mobile</th><th /></tr></thead>
-          <tbody>
-            {contacts.map((c) => (
-              <tr key={c.id}><td>{c.role_name}</td><td className="font-medium">{c.name}</td><td>{c.email}</td><td>{c.phone}</td><td><form action={deleteRowAction.bind(null, "alert_contacts", c.id)}><button className="text-xs text-muted hover:text-brand">Remove</button></form></td></tr>
-            ))}
-            <tr>
-              <td colSpan={5}>
-                <form action={saveRowAction.bind(null, "alert_contacts")} className="flex flex-wrap items-center gap-2">
-                  <select name="role_name" aria-label="Role" className="input w-auto py-1.5">{roles.map((r) => <option key={r}>{r}</option>)}</select>
-                  <I name="name" required placeholder="Person name" w="w-44" />
-                  <I name="email" type="email" placeholder="Email" w="w-52" />
-                  <I name="phone" placeholder="Mobile" w="w-36" />
-                  <Save label="+ Add contact" />
-                </form>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="alert-contacts"
+            empty="No contacts yet."
+            columns={[{ key: "r", label: "Role" }, { key: "n", label: "Name" }, { key: "e", label: "Email" }, { key: "m", label: "Mobile" }, { key: "x", label: "" }]}
+            rows={contacts.map((c) => ({
+              key: c.id,
+              values: [c.role_name, c.name, c.email, c.phone, ""],
+              cells: [c.role_name, <span key="n" className="font-medium">{c.name}</span>, c.email, c.phone, <form key="x" action={deleteRowAction.bind(null, "alert_contacts", c.id)}><button className="text-xs text-muted hover:text-brand">Remove</button></form>],
+            }))}
+          />
+        </div>
+        <form action={saveRowAction.bind(null, "alert_contacts")} className="border-t border-line p-4">
+          <FormGroup title="Add a contact" first>
+            <FormGrid cols={4}>
+              <SelectField label="Role" name="role_name" options={roles} />
+              <TextField label="Person name" name="name" required />
+              <TextField label="Email" name="email" type="email" />
+              <TextField label="Mobile" name="phone" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">+ Add contact</button></FormActions>
+        </form>
       </Card>
     </>
   );

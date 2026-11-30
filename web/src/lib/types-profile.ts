@@ -27,9 +27,20 @@ export interface StudentExtra {
   college_info?: { roll_no?: string; department?: string; hod?: string; tpo?: string; faculty?: string };
   /** Corporate students: employee, HR and reporting manager; billing is office-only. */
   corporate?: { employee_id?: string; department?: string; hr_name?: string; hr_contact?: string; manager_name?: string; manager_contact?: string; billing?: string };
+  /** Family members' email IDs (ERP 360 family grid). */
+  family_email?: { father?: string; mother?: string; spouse?: string };
+  /** Academic references for background verification (BGV). */
+  academic_refs?: AcademicRefRow[];
+  /** Training taken elsewhere before MasterVLSI. */
+  prev_training?: PrevTrainingRow[];
+  /** Office remarks recorded at admission. */
+  admission_remarks?: string;
   /** Filled after training validity expires. */
   alumni?: import("./types-student360").AlumniProfile;
 }
+
+export type AcademicRefRow = { level?: string; faculty?: string; designation?: string; college?: string; department?: string; phone?: string; email?: string };
+export type PrevTrainingRow = { institute?: string; course?: string; faculty?: string; location?: string; from?: string; to?: string; fee?: string; mode?: string; reason?: string };
 
 export type MasterCategory = "board" | "university" | "stream" | "contact_position" | "validity_months" | "designation";
 export interface MasterOption { id: string; category: MasterCategory; value: string; sort: number }

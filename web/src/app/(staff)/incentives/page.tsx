@@ -1,5 +1,6 @@
 import { Award, BarChart3, CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, Filter, Gift, GraduationCap, Handshake, IndianRupee, Layers, ListChecks, Star, Target, Trophy, Users, Video } from "lucide-react";
 import Link from "next/link";
+import { FormSection, RecordHeader } from "@/components/form-sections";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { createIncentiveRepo, currentMonth, monthName, shiftMonthKey } from "@/lib/incentives";
 import { fmtDate } from "@/lib/format";
@@ -26,7 +27,7 @@ export default async function HrDashboard({ searchParams }: { searchParams: Prom
   if (!viewing)
     return (
       <>
-        <PageHeader title="HR Dashboard" />
+        <PageHeader title="HR Incentive Management 360°" subtitle="HR Dashboard" tabs={<IncentiveTabs active="dashboard" admin={admin} />} />
         <Empty>Your login ({me?.email ?? "unknown"}) isn&apos;t linked to a staff record yet. An admin can add this email to your record in <Link href="/hr" className="text-brand underline">Staff &amp; HR</Link>.</Empty>
       </>
     );
@@ -51,8 +52,9 @@ export default async function HrDashboard({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader
-        title="HR Dashboard"
-        subtitle="Lead to admission, tie-ups, reviews and incentives"
+        title="HR Incentive Management 360°"
+        subtitle="HR Dashboard — lead to admission, tie-ups, reviews and incentives"
+        tabs={<IncentiveTabs active="dashboard" admin={admin} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {admin && (
@@ -72,17 +74,14 @@ export default async function HrDashboard({ searchParams }: { searchParams: Prom
           </div>
         }
       />
-      <IncentiveTabs active="dashboard" admin={admin} />
       {sp.saved && SAVED[sp.saved] && <div role="status" className="mb-4 rounded-[5px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{SAVED[sp.saved]}.</div>}
 
-      <div className="mb-4 flex items-center gap-3 rounded-[5px] border border-line bg-white p-3 shadow-sm">
-        <span className="grid size-11 place-items-center rounded-full bg-brand text-sm font-semibold text-white">{viewing.full_name.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold text-navy">{viewing.full_name}{viewing.id === mine?.id && <span className="ml-1 text-xs font-normal text-muted">(you)</span>}</div>
-          <div className="text-xs text-muted">{viewing.designation ?? "Staff"}{viewing.department ? ` · ${viewing.department}` : ""}</div>
-        </div>
-        {rank > 0 && <Badge tone="amber"><Trophy size={12} /> Rank #{rank} this month</Badge>}
-      </div>
+      <RecordHeader
+        name={<>{viewing.full_name}{viewing.id === mine?.id && <span className="ml-1 text-xs font-normal text-muted">(you)</span>}</>}
+        code={`${viewing.designation ?? "Staff"}${viewing.department ? ` · ${viewing.department}` : ""}`}
+        photo={viewing.full_name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+        status={rank > 0 ? <Badge tone="amber"><Trophy size={12} /> Rank #{rank} this month</Badge> : undefined}
+      />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">
@@ -254,11 +253,9 @@ export default async function HrDashboard({ searchParams }: { searchParams: Prom
         </div>
       </div>
 
-      <section className={`${box} mt-5 p-4`}>
-        <h2 className="mb-1 text-sm font-semibold text-navy">Log an activity</h2>
-        <p className="mb-3 text-xs text-muted">Reviews, feedback videos, video views, interviews, bulk admissions and tie-ups. An admin approves each one before it counts. Lead stages and admissions are credited automatically.</p>
-        <div className="max-w-2xl"><LogActivityForm rules={sum.rules} back={`/incentives${q({})}`} staff={admin ? staff : undefined} /></div>
-      </section>
+      <FormSection title="Log an activity" note="Reviews, feedback videos, video views, interviews, bulk admissions and tie-ups. An admin approves each one before it counts. Lead stages and admissions are credited automatically." className="mt-5">
+        <LogActivityForm rules={sum.rules} back={`/incentives${q({})}`} staff={admin ? staff : undefined} cols={4} />
+      </FormSection>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
+import type { AcademicRefRow, PrevTrainingRow } from "./types-profile";
 import { EDU_ROWS, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
 
 export type ProfileMode = "staff" | "student";
@@ -45,6 +46,28 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     reason: g(`gap.${i}.reason`) || undefined,
   }), (r) => Boolean(r.from || r.reason));
 
+  const academic_refs: AcademicRefRow[] = rowsOf<AcademicRefRow>("bgv", 6, (i) => ({
+    level: g(`bgv.${i}.level`) || undefined,
+    faculty: g(`bgv.${i}.faculty`) || undefined,
+    designation: g(`bgv.${i}.designation`) || undefined,
+    college: g(`bgv.${i}.college`) || undefined,
+    department: g(`bgv.${i}.department`) || undefined,
+    phone: g(`bgv.${i}.phone`) || undefined,
+    email: g(`bgv.${i}.email`) || undefined,
+  }), (r) => Boolean(r.faculty || r.college || r.phone));
+
+  const prev_training: PrevTrainingRow[] = rowsOf<PrevTrainingRow>("ptr", 6, (i) => ({
+    institute: g(`ptr.${i}.institute`) || undefined,
+    course: g(`ptr.${i}.course`) || undefined,
+    faculty: g(`ptr.${i}.faculty`) || undefined,
+    location: g(`ptr.${i}.location`) || undefined,
+    from: g(`ptr.${i}.from`) || undefined,
+    to: g(`ptr.${i}.to`) || undefined,
+    fee: g(`ptr.${i}.fee`) || undefined,
+    mode: g(`ptr.${i}.mode`) || undefined,
+    reason: g(`ptr.${i}.reason`) || undefined,
+  }), (r) => Boolean(r.institute || r.course));
+
   const extra: StudentExtra = {
     ...prev,
     phone_whatsapp: on("extra.phone_whatsapp"),
@@ -58,6 +81,10 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ...(form.has("career_objective") ? { career_objective: g("career_objective")?.slice(0, 500) || undefined } : {}),
     ...(form.has("emp.present") ? { career_gaps } : {}),
     ...(form.has("gap.from") ? { career_gap: group("gap", ["from", "to", "reason"]) } : {}),
+    ...(form.has("famemail.present") ? { family_email: group("famemail", ["father", "mother", "spouse"]) } : {}),
+    ...(form.has("bgv.present") ? { academic_refs } : {}),
+    ...(form.has("ptr.present") ? { prev_training } : {}),
+    ...(form.has("extra.admission_remarks") ? { admission_remarks: g("extra.admission_remarks")?.slice(0, 500) || undefined } : {}),
     ...(form.has("ci.roll_no") ? { college_info: group("ci", ["roll_no", "department", "hod", "tpo", "faculty"]) } : {}),
     ...(form.has("co.employee_id") ? { corporate: { ...group("co", ["employee_id", "department", "hr_name", "hr_contact", "manager_name", "manager_contact"]), ...(mode === "staff" ? group("co", ["billing"]) : prev.corporate?.billing ? { billing: prev.corporate.billing } : {}) } } : {}),
   };

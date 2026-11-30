@@ -1,12 +1,15 @@
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
-import { Bar, FIELD, Kpi, RefSelect } from "@/components/finance-bits";
+import { Bar, FIELD, Kpi, RefSelect, SubTabs } from "@/components/finance-bits";
+import { FormGrid, FormGroup, SelectField } from "@/components/form-sections";
 import { Card, PageHeader } from "@/components/ui";
 import { balanceSheet, financialYear, incomeLines, monthOf, sumLines } from "@/lib/finance";
 import { fmtDate, inr } from "@/lib/format";
 import { getFinance } from "@/lib/server";
 import { ENTITIES, ENTITY_LABEL, type Entity } from "@/lib/types-finance";
 import { addIncomeAction } from "../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
 
 export const metadata = { title: "Income" };
 
@@ -30,10 +33,8 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <PageHeader title={`Income — ${ENTITY_LABEL[entity]}`} subtitle={SOURCES[entity]} />
-      <div className="mb-4 flex flex-wrap gap-1 text-xs">
-        {ENTITIES.map((e) => <Link key={e} href={e === "property" ? "/finance/income?entity=property" : `/finance/income?entity=${e}`} className={`rounded-[5px] border px-2.5 py-1 ${entity === e ? "border-brand bg-brand text-white" : "border-line bg-white"}`}>{ENTITY_LABEL[e]}</Link>)}
-      </div>
+      <PageHeader title={FINANCE_TITLE} subtitle={`Income — ${ENTITY_LABEL[entity]}. ${SOURCES[entity]}`} tabs={<FinanceTabs active="/finance/income" />} />
+      <SubTabs label="Entity" className="mb-4" items={ENTITIES.map((e) => ({ href: e === "property" ? "/finance/income?entity=property" : `/finance/income?entity=${e}`, label: ENTITY_LABEL[e], active: entity === e }))} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="This month" value={sumLines(lines, (l) => monthOf(l.date) === month)} tone="green" />
         <Kpi label="Last month" value={sumLines(lines, (l) => monthOf(l.date) === monthOf(new Date(Date.parse(month + "-01") - 86400000).toISOString()))} tone="blue" />
@@ -41,14 +42,18 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
         <Kpi label="All time" value={sumLines(lines)} tone="navy" />
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title="Income received" className="xl:col-span-2" bodyClass="p-0 max-h-[600px] overflow-auto">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Source</th><th>Details</th><th className="text-right">Amount</th></tr></thead>
-            <tbody>
-              {lines.slice(0, 200).map((l, i) => <tr key={i}><td className="whitespace-nowrap">{fmtDate(l.date)}</td><td className="text-xs">{l.category}</td><td>{l.label}</td><td className="text-right tabular-nums">{inr(l.amount)}</td></tr>)}
-              {!lines.length && <tr><td colSpan={4} className="text-center text-muted">No income recorded yet</td></tr>}
-            </tbody>
-          </table>
+        <Card title="Income received" className="xl:col-span-2" bodyClass="p-3">
+          <DataGrid
+            fileName={`income-${entity}`}
+            empty="No income recorded yet"
+            footer={<>Received {inr(sumLines(lines.slice(0, 500)))}</>}
+            columns={[{ key: "date", label: "Date" }, { key: "source", label: "Source" }, { key: "details", label: "Details" }, { key: "amount", label: "Amount", align: "right" }]}
+            rows={lines.slice(0, 500).map((l, i) => ({
+              key: String(i),
+              values: [l.date, l.category, l.label, l.amount],
+              cells: [<span key="d" className="whitespace-nowrap">{fmtDate(l.date)}</span>, <span key="c" className="text-xs">{l.category}</span>, l.label, inr(l.amount)],
+            }))}
+          />
         </Card>
         <div className="space-y-5">
           <Card title={`By source — FY ${fy.label}`}>
@@ -64,19 +69,22 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
             </Card>
           ) : (
             <Card title="Record other income">
-              <ActionForm action={addIncomeAction} submit="Save income">
+              <ActionForm action={addIncomeAction} submit="Save income" className="">
                 <input type="hidden" name="entity" value={entity} />
-                <div className="grid gap-3">
-                  <div>
-                    <label className="label" htmlFor="category">Type</label>
-                    <select id="category" name="category" className="input">{(entity === "enrich" ? ["Projects & services", "Consulting", "Corporate training", "Interest", "Other"] : ["Corporate training", "Workshop", "Consulting", "Placement fee", "Interest", "Other"]).map((c) => <option key={c}>{c}</option>)}</select>
-                  </div>
-                  <FIELD label="Amount (₹) *" name="amount" type="number" required min={1} />
-                  <FIELD label="Date" name="entry_date" type="date" defaultValue={d.today} />
-                  <RefSelect name="account" label="Received into" options={refs} />
-                  <FIELD label="Reference" name="reference" />
-                  <FIELD label="Note" name="note" />
-                </div>
+                <FormGroup title="Income details" first>
+                  <FormGrid cols={2}>
+                    <SelectField id="category" label="Type" name="category">{(entity === "enrich" ? ["Projects & services", "Consulting", "Corporate training", "Interest", "Other"] : ["Corporate training", "Workshop", "Consulting", "Placement fee", "Interest", "Other"]).map((c) => <option key={c}>{c}</option>)}</SelectField>
+                    <FIELD label="Amount (₹) *" name="amount" type="number" required min={1} />
+                    <FIELD label="Date" name="entry_date" type="date" defaultValue={d.today} />
+                  </FormGrid>
+                </FormGroup>
+                <FormGroup title="Payment">
+                  <FormGrid cols={2}>
+                    <RefSelect name="account" label="Received into" options={refs} />
+                    <FIELD label="Reference" name="reference" />
+                    <FIELD label="Note" name="note" wide />
+                  </FormGrid>
+                </FormGroup>
               </ActionForm>
             </Card>
           )}

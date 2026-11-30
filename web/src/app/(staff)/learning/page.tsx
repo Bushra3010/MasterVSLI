@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { I, Row, Save } from "@/components/form-bits";
+import { DataGrid } from "@/components/data-grid";
+import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { LearningView, learningSummary } from "@/components/learning-view";
-import { Card, PageHeader, Progress } from "@/components/ui";
+import { Card, ModuleTabs, PageHeader, Progress } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import type { Assessment, AssignmentRow, CourseModule, ModuleProgress, Submission } from "@/lib/types";
@@ -30,12 +31,20 @@ export default async function LearningPage({ searchParams }: PageProps<"/learnin
 
   return (
     <>
-      <PageHeader title="Student Learning & Assessment" subtitle="Track learning progress, video completion, module tests and scores for every student." />
-      <nav className="mb-4 flex gap-4 border-b border-line text-[13px]">
-        {[["student", "Activity Learning"], ["batch", "Progress Tracker (batch)"], ["assignments", "Assignments"], ["modules", "Modules setup"]].map(([k, l]) => (
-          <Link key={k} href={`/learning?tab=${k}${batch ? `&batch=${batch}` : ""}`} className={`-mb-px border-b-2 pb-2 ${tab === k ? "border-brand font-medium text-brand" : "border-transparent text-muted hover:text-brand"}`}>{l}</Link>
-        ))}
-      </nav>
+      <PageHeader
+        title="Learning & Assessments 360°"
+        subtitle="Track learning progress, video completion, module tests and scores for every student."
+        tabs={
+          <ModuleTabs
+            label="Learning sections"
+            items={[["student", "Activity Learning"], ["batch", "Progress Tracker (batch)"], ["assignments", "Assignments"], ["modules", "Modules setup"]].map(([k, l]) => ({
+              href: `/learning?tab=${k}${batch ? `&batch=${batch}` : ""}`,
+              label: l,
+              active: tab === k,
+            }))}
+          />
+        }
+      />
 
       {tab !== "modules" && tab !== "assignments" && (
         <form className="mb-4 flex flex-wrap gap-2">
@@ -70,25 +79,31 @@ export default async function LearningPage({ searchParams }: PageProps<"/learnin
       )}
 
       {tab === "batch" && (
-        <Card title="Progress tracker" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Student</th><th>Batch</th><th className="w-44">Course progress</th><th>Videos</th><th>Modules done</th><th>Overall score</th></tr></thead>
-            <tbody>
-              {pool.map((s) => {
-                const sum = learningSummary(mods.filter((m) => m.course_id === s.course_id), prog.filter((p) => p.student_id === s.id));
-                return (
-                  <tr key={s.id}>
-                    <td><Link href={`/learning?tab=student&student=${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link></td>
-                    <td>{s.batch_name}</td>
-                    <td><div className="flex items-center gap-2"><Progress value={sum.coursePct} /><span className="text-xs">{sum.coursePct}%</span></div></td>
-                    <td className="tabular-nums">{sum.done} / {sum.total}</td>
-                    <td>{sum.completed} / {sum.rows.length}</td>
-                    <td className="tabular-nums">{sum.overall}%</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <Card title="Progress tracker">
+          <DataGrid
+            fileName="learning-progress"
+            minWidth="min-w-[52rem]"
+            empty="No students in this batch."
+            columns={[
+              { key: "student", label: "Student" }, { key: "batch", label: "Batch" }, { key: "progress", label: "Course progress", className: "w-44" },
+              { key: "videos", label: "Videos", align: "right" }, { key: "modules", label: "Modules done", align: "right" }, { key: "score", label: "Overall score", align: "right" },
+            ]}
+            rows={pool.map((s) => {
+              const sum = learningSummary(mods.filter((m) => m.course_id === s.course_id), prog.filter((p) => p.student_id === s.id));
+              return {
+                key: s.id,
+                values: [s.full_name, s.batch_name, sum.coursePct, `${sum.done} / ${sum.total}`, `${sum.completed} / ${sum.rows.length}`, sum.overall],
+                cells: [
+                  <Link key="n" href={`/learning?tab=student&student=${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
+                  s.batch_name,
+                  <div key="p" className="flex items-center gap-2"><Progress value={sum.coursePct} /><span className="text-xs">{sum.coursePct}%</span></div>,
+                  `${sum.done} / ${sum.total}`,
+                  `${sum.completed} / ${sum.rows.length}`,
+                  `${sum.overall}%`,
+                ],
+              };
+            })}
+          />
         </Card>
       )}
 
@@ -99,25 +114,37 @@ export default async function LearningPage({ searchParams }: PageProps<"/learnin
       {tab === "modules" && (
         <div className="grid gap-5 xl:grid-cols-2">
           {courses.map((c) => (
-            <Card key={c.id} title={`${c.code} · ${c.name}`}>
+            <Card key={c.id} title={`${c.code} · ${c.name}`} actions={<Link href={`/courses/${c.id}?tab=modules`} className="text-xs text-brand">Course record →</Link>}>
               {mods.filter((m) => m.course_id === c.id).map((m) => (
-                <Row key={m.id} action={saveRowAction.bind(null, "course_modules")}>
-                  <input type="hidden" name="id" value={m.id} />
-                  <input type="hidden" name="course_id" value={c.id} />
-                  <I name="seq" type="number" value={m.seq} w="w-14" placeholder="#" />
-                  <I name="name" value={m.name} required w="min-w-40 flex-1" placeholder="Module" />
-                  <I name="total_videos" type="number" value={m.total_videos} w="w-20" placeholder="Videos" />
-                  <Save />
-                  <button formAction={deleteRowAction.bind(null, "course_modules", m.id)} className="text-xs text-muted hover:text-brand">Delete</button>
-                </Row>
+                <RecordEditor key={m.id} title={`${m.seq}. ${m.name}`} meta={`${m.total_videos} videos`}>
+                  <form action={saveRowAction.bind(null, "course_modules")}>
+                    <input type="hidden" name="id" value={m.id} />
+                    <input type="hidden" name="course_id" value={c.id} />
+                    <FormGroup title="Module details" first>
+                      <FormGrid cols={3}>
+                        <TextField label="Order #" name="seq" type="number" value={m.seq} />
+                        <TextField label="Module name" name="name" value={m.name} required />
+                        <TextField label="Total videos" name="total_videos" type="number" value={m.total_videos} />
+                      </FormGrid>
+                    </FormGroup>
+                    <FormActions>
+                      <button className="btn-primary">Save</button>
+                      <button formAction={deleteRowAction.bind(null, "course_modules", m.id)} className="btn-ghost order-first mr-auto">Delete</button>
+                    </FormActions>
+                  </form>
+                </RecordEditor>
               ))}
-              <Row action={saveRowAction.bind(null, "course_modules")}>
+              <form action={saveRowAction.bind(null, "course_modules")} className={mods.some((m) => m.course_id === c.id) ? "mt-4 border-t border-line pt-4" : undefined}>
                 <input type="hidden" name="course_id" value={c.id} />
-                <I name="seq" type="number" value={mods.filter((m) => m.course_id === c.id).length + 1} w="w-14" placeholder="#" />
-                <I name="name" required w="min-w-40 flex-1" placeholder="New module, e.g. AXI Protocol" />
-                <I name="total_videos" type="number" value={10} w="w-20" placeholder="Videos" />
-                <Save label="+ Add" />
-              </Row>
+                <FormGroup title="Add a module" first>
+                  <FormGrid cols={3}>
+                    <TextField label="Order #" name="seq" type="number" value={mods.filter((m) => m.course_id === c.id).length + 1} />
+                    <TextField label="Module name" name="name" required placeholder="e.g. AXI Protocol" />
+                    <TextField label="Total videos" name="total_videos" type="number" value={10} />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">+ Add</button></FormActions>
+              </form>
             </Card>
           ))}
         </div>
@@ -133,17 +160,55 @@ function AssignmentsTab({ courses, batches, mods, students, assignments, subs }:
   const sname = new Map(students.map((s) => [s.id, s.full_name]));
   return (
     <div className="space-y-5">
-      <Card title="Create assignment">
-        <form action={saveRowAction.bind(null, "assignments")} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <select name="course_id" required aria-label="Course" className="input py-1.5">{courses.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}</select>
-          <select name="batch_id" aria-label="Batch" className="input py-1.5"><option value="">All batches</option>{batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-          <select name="module_id" aria-label="Module" className="input py-1.5"><option value="">No module</option>{mods.map((m) => <option key={m.id} value={m.id}>{courses.find((c) => c.id === m.course_id)?.code} · {m.name}</option>)}</select>
-          <input name="due_date" type="date" aria-label="Due date" className="input py-1.5" />
-          <input name="title" required placeholder="Title" aria-label="Title" className="input py-1.5 sm:col-span-2" />
-          <input name="max_marks" type="number" defaultValue={10} aria-label="Max marks" className="input py-1.5" />
-          <button className="btn-primary">+ Create</button>
-          <textarea name="instructions" rows={2} placeholder="Instructions" aria-label="Instructions" className="input sm:col-span-2 lg:col-span-4" />
-        </form>
+      <form action={saveRowAction.bind(null, "assignments")}>
+        <FormSection title="Create assignment">
+          <FormGroup title="Assign to" first>
+            <FormGrid cols={4}>
+              <SelectField label="Course" name="course_id" required options={courses.map((c) => [c.id, c.code] as const)} />
+              <SelectField label="Batch" name="batch_id" blank="All batches" options={batches.map((b) => [b.id, b.name] as const)} />
+              <SelectField label="Module" name="module_id" blank="No module" options={mods.map((m) => [m.id, `${courses.find((c) => c.id === m.course_id)?.code} · ${m.name}`] as const)} />
+              <TextField label="Due date" name="due_date" type="date" />
+            </FormGrid>
+          </FormGroup>
+          <FormGroup title="Assignment">
+            <FormGrid cols={4}>
+              <TextField label="Title" name="title" required wide />
+              <TextField label="Max marks" name="max_marks" type="number" value={10} />
+              <TextAreaField label="Instructions" name="instructions" rows={2} />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">+ Create</button></FormActions>
+        </FormSection>
+      </form>
+      <Card title={`Assignments overview (${assignments.length})`}>
+        <DataGrid
+          fileName="assignments"
+          minWidth="min-w-[52rem]"
+          empty="No assignments yet."
+          columns={[
+            { key: "title", label: "Assignment" }, { key: "course", label: "Course" }, { key: "batch", label: "Batch" }, { key: "due", label: "Due" },
+            { key: "submitted", label: "Submitted", align: "right" }, { key: "graded", label: "Graded", align: "right" }, { key: "resubmit", label: "Resubmit", align: "right" },
+          ]}
+          rows={assignments.map((a) => {
+            const list = subs.filter((x) => x.assignment_id === a.id);
+            const expected = students.filter((x) => !a.course_id || x.course_id === a.course_id).length;
+            const course = courses.find((c) => c.id === a.course_id);
+            const batch = batches.find((b) => b.id === a.batch_id)?.name ?? "All batches";
+            return {
+              key: a.id,
+              values: [a.title, course?.code, batch, a.due_date, `${list.length}/${expected}`, list.filter((x) => x.status === "graded").length, list.filter((x) => x.status === "resubmit").length],
+              cells: [
+                <span key="t" className="font-medium">{a.title}</span>,
+                course ? <Link key="c" href={`/courses/${course.id}`} className="hover:text-brand">{course.code}</Link> : "—",
+                batch,
+                fmtDate(a.due_date),
+                `${list.length} / ${expected}`,
+                list.filter((x) => x.status === "graded").length,
+                list.filter((x) => x.status === "resubmit").length,
+              ],
+            };
+          })}
+        />
       </Card>
       {assignments.map((a) => {
         const list = subs.filter((s) => s.assignment_id === a.id);

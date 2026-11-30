@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/finance-ui";
 import { FIELD, RefSelect } from "@/components/finance-bits";
-import { Badge, Card, Field, StatusBadge } from "@/components/ui";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordHeader, SelectField } from "@/components/form-sections";
+import { Badge, Card, Field, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { balanceSheet, dueBalance, dueTotal, monthOf, tenancyView } from "@/lib/finance";
 import { fmtDate, inr, titleCase } from "@/lib/format";
 import { getFinance } from "@/lib/server";
@@ -18,6 +19,8 @@ import {
   uploadTenantDocAction,
   utilityBillAction,
 } from "../../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../../finance-tabs";
+import { OpenEdit, RecordLinkStrip } from "./record-strip";
 
 export const metadata = { title: "Tenant record" };
 
@@ -49,40 +52,49 @@ export default async function TenantRecord({ params, searchParams }: { params: P
   const month = monthOf(d.today);
   const nextDue = v.dues.find((r) => dueBalance(r) > 0);
   const ended = t.status === "ended";
+  const profile = [tn.full_name, tn.phone, tn.email, tn.id_proof_type, tn.id_proof_no, tn.occupation, tn.permanent_address, tn.emergency_name, tn.emergency_phone, tn.kyc_verified || null, tn.police_verified || null, docs.length || null];
+  const completion = (100 * profile.filter((x) => x !== null && x !== undefined && x !== "").length) / profile.length;
 
   return (
     <>
-      <Link href="/finance/tenants" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-brand"><ArrowLeft size={14} /> All tenants</Link>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4 rounded-[5px] border border-line bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="grid size-14 place-items-center rounded-full bg-navy text-lg font-semibold text-white">{tn.full_name.split(" ").map((w) => w[0]).slice(0, 2).join("")}</div>
-          <div>
-            <h1 className="text-xl font-semibold text-navy">{tn.full_name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-              <span className="font-medium text-ink">{v.unit?.code}</span>{v.unit?.unit_type && <span>· {v.unit.unit_type}</span>}
-              <span className="flex items-center gap-1"><Phone size={12} /> {tn.phone ?? "—"}</span>
-              <Badge tone={t.status === "active" ? "green" : t.status === "notice" ? "amber" : "slate"}>{titleCase(t.status)}</Badge>
-              {tn.kyc_verified ? <Badge tone="green">KYC verified</Badge> : <Badge tone="amber">KYC pending</Badge>}
-            </div>
-            <div className="mt-1 text-xs text-muted">Agreement {t.agreement_no ?? "—"} · {fmtDate(t.start_date)} → {fmtDate(t.end_date)}</div>
+      <PageHeader
+        title={FINANCE_TITLE}
+        subtitle={`Tenant record — ${tn.full_name}${v.unit?.code ? `, ${v.unit.code}` : ""}: agreement, rent, utilities, maintenance, deposit and documents.`}
+        actions={<Link href="/finance/tenants" className="btn-ghost"><ArrowLeft size={14} /> All tenants</Link>}
+        tabs={<FinanceTabs active="/finance/tenants" />}
+      />
+      <RecordHeader
+        name={tn.full_name}
+        code={v.unit?.code}
+        completion={completion}
+        status={
+          <span className="flex flex-wrap items-center gap-1">
+            <Badge tone={t.status === "active" ? "green" : t.status === "notice" ? "amber" : "slate"}>{titleCase(t.status)}</Badge>
+            {tn.kyc_verified ? <Badge tone="green">KYC verified</Badge> : <Badge tone="amber">KYC pending</Badge>}
+          </span>
+        }
+      >
+        <div className="text-right text-[12px] text-muted">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {v.unit?.unit_type && <span>{v.unit.unit_type}</span>}
+            <span className="flex items-center gap-1"><Phone size={12} /> {tn.phone ?? "—"}</span>
           </div>
+          <div>Agreement {t.agreement_no ?? "—"} · {fmtDate(t.start_date)} → {fmtDate(t.end_date)}</div>
         </div>
-        <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-          {[["Monthly rent", inr(Number(t.monthly_rent))], ["Due day", `${t.due_day}th`], ["Security deposit", inr(v.depositHeld)], ["Outstanding", inr(v.outstanding)]].map(([l, val]) => (
-            <div key={l} className="rounded-[5px] bg-slate-50 px-3 py-2"><div className="text-[11px] text-muted">{l}</div><div className={`font-semibold tabular-nums ${l === "Outstanding" && v.outstanding ? "text-red-600" : "text-navy"}`}>{val}</div></div>
-          ))}
-        </div>
+      </RecordHeader>
+      {/* The tenant's own sections, as the dark record tab strip (links, so ?tab= works without JS). */}
+      <RecordLinkStrip label="Tenant record sections" items={TABS.map(([k, l]) => ({ href: `/finance/tenants/${t.id}?tab=${k}`, label: l, active: tab === k }))} />
+      <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Monthly rent" value={inr(Number(t.monthly_rent))} />
+        <Stat label="Due day" value={`${t.due_day}th`} />
+        <Stat label="Security deposit" value={inr(v.depositHeld)} />
+        <Stat label="Outstanding" value={inr(v.outstanding)} tone={v.outstanding ? "red" : "navy"} />
       </div>
 
-      <nav className="mb-5 flex flex-wrap gap-1 border-b border-line">
-        {TABS.map(([k, l]) => (
-          <Link key={k} href={`/finance/tenants/${t.id}?tab=${k}`} className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === k ? "border-brand font-medium text-brand" : "border-transparent text-muted hover:text-ink"}`}>{l}</Link>
-        ))}
-      </nav>
 
       {tab === "overview" && (
         <div className="grid gap-5 xl:grid-cols-3">
-          <Card title="Tenant & property details" icon={<User size={15} />}>
+          <Card title="Tenant & property details" icon={<User size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=agreement`} />}>
             <dl>
               <Field label="Tenant name" value={tn.full_name} />
               <Field label="Mobile" value={tn.phone} />
@@ -96,7 +108,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               <Field label="Home" value={`${v.unit?.code ?? ""} · ${v.unit?.unit_type ?? ""} · ${v.unit?.floor ?? ""} floor`} />
             </dl>
           </Card>
-          <Card title="Agreement details" icon={<FileText size={15} />}>
+          <Card title="Agreement details" icon={<FileText size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=agreement`} />}>
             <dl>
               <Field label="Agreement no." value={t.agreement_no} />
               <Field label="Start date" value={fmtDate(t.start_date)} />
@@ -108,7 +120,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               <Field label="Security deposit (agreed)" value={inr(Number(t.security_deposit))} />
             </dl>
           </Card>
-          <Card title="Financial summary" icon={<IndianRupee size={15} />}>
+          <Card title="Financial summary" icon={<IndianRupee size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=rent`} />}>
             <dl>
               <Field label="This month" value={v.current ? `${inr(dueTotal(v.current))} · ${dueBalance(v.current) ? "due" : "paid"}` : "—"} />
               <Field label="Total paid (till date)" value={inr(v.totalPaid)} />
@@ -118,7 +130,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
             </dl>
             {v.overdue.length > 0 && <p className="mt-3 flex items-center gap-1.5 text-xs text-red-600"><AlertTriangle size={13} /> {v.overdue.length} overdue month(s)</p>}
           </Card>
-          <Card title="Recurring bills (this home)" icon={<Plug size={15} />} className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
+          <Card title="Recurring bills (this home)" icon={<Plug size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=utilities`} />} className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
             <table className="table">
               <thead><tr><th>Bill</th><th>Month</th><th>Meter</th><th>Units</th><th>Amount</th><th>Paid by</th><th>Status</th></tr></thead>
               <tbody>
@@ -129,7 +141,7 @@ export default async function TenantRecord({ params, searchParams }: { params: P
               </tbody>
             </table>
           </Card>
-          <Card title="Maintenance & service requests" icon={<Wrench size={15} />} bodyClass="p-0">
+          <Card title="Maintenance & service requests" icon={<Wrench size={15} />} actions={<OpenEdit href={`/finance/tenants/${t.id}?tab=maintenance`} />} bodyClass="p-0">
             <table className="table">
               <tbody>
                 {maint.slice(0, 5).map((m) => <tr key={m.id}><td>{m.title}<div className="text-[11px] text-muted">{fmtDate(m.raised_on)}</div></td><td><Badge tone={m.status === "completed" ? "green" : m.status === "open" ? "amber" : "blue"}>{titleCase(m.status)}</Badge></td></tr>)}
@@ -143,39 +155,58 @@ export default async function TenantRecord({ params, searchParams }: { params: P
       {tab === "agreement" && (
         <div className="grid gap-5 xl:grid-cols-2">
           <Card title="Edit tenant & KYC">
-            <form action={saveFinanceRow.bind(null, "tenants")} className="grid gap-3 sm:grid-cols-2">
+            <form action={saveFinanceRow.bind(null, "tenants")}>
               <input type="hidden" name="id" value={tn.id} />
-              <FIELD label="Full name" name="full_name" defaultValue={tn.full_name} required />
-              <FIELD label="Mobile" name="phone" defaultValue={tn.phone} />
-              <FIELD label="Alternate mobile" name="alt_phone" defaultValue={tn.alt_phone} />
-              <FIELD label="Email" name="email" type="email" defaultValue={tn.email} />
-              <FIELD label="ID proof type" name="id_proof_type" defaultValue={tn.id_proof_type} />
-              <FIELD label="ID proof number" name="id_proof_no" defaultValue={tn.id_proof_no} />
-              <FIELD label="Occupation" name="occupation" defaultValue={tn.occupation} />
-              <FIELD label="Family members" name="family_members" type="number" defaultValue={tn.family_members} />
-              <FIELD label="Permanent address" name="permanent_address" defaultValue={tn.permanent_address} />
-              <FIELD label="Emergency contact name" name="emergency_name" defaultValue={tn.emergency_name} />
-              <FIELD label="Emergency mobile" name="emergency_phone" defaultValue={tn.emergency_phone} />
-              <FIELD label="Notes" name="notes" defaultValue={tn.notes} />
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="kyc_verified" defaultChecked={tn.kyc_verified} /> KYC verified</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="police_verified" defaultChecked={tn.police_verified} /> Police verification done</label>
-              <div className="sm:col-span-2"><button className="btn-primary">Save tenant</button></div>
+              <FormGroup title="Personal information" first>
+                <FormGrid cols={2}>
+                  <FIELD label="Full name" name="full_name" defaultValue={tn.full_name} required />
+                  <FIELD label="Email" name="email" type="email" defaultValue={tn.email} />
+                  <FIELD label="Mobile" name="phone" defaultValue={tn.phone} />
+                  <FIELD label="Alternate mobile" name="alt_phone" defaultValue={tn.alt_phone} />
+                  <FIELD label="Occupation" name="occupation" defaultValue={tn.occupation} />
+                  <FIELD label="Family members" name="family_members" type="number" defaultValue={tn.family_members} />
+                  <FIELD label="Permanent address" name="permanent_address" defaultValue={tn.permanent_address} wide />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="KYC">
+                <FormGrid cols={2}>
+                  <FIELD label="ID proof type" name="id_proof_type" defaultValue={tn.id_proof_type} />
+                  <FIELD label="ID proof number" name="id_proof_no" defaultValue={tn.id_proof_no} />
+                  <CheckField label="KYC verified" name="kyc_verified" checked={tn.kyc_verified} inline />
+                  <CheckField label="Police verification done" name="police_verified" checked={tn.police_verified} inline />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Emergency contact & notes">
+                <FormGrid cols={2}>
+                  <FIELD label="Emergency contact name" name="emergency_name" defaultValue={tn.emergency_name} />
+                  <FIELD label="Emergency mobile" name="emergency_phone" defaultValue={tn.emergency_phone} />
+                  <FIELD label="Notes" name="notes" defaultValue={tn.notes} wide />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">Save tenant</button></FormActions>
             </form>
           </Card>
           <Card title="Edit agreement">
-            <form action={saveFinanceRow.bind(null, "tenancies")} className="grid gap-3 sm:grid-cols-2">
+            <form action={saveFinanceRow.bind(null, "tenancies")}>
               <input type="hidden" name="id" value={t.id} />
-              <FIELD label="Agreement no." name="agreement_no" defaultValue={t.agreement_no} />
-              <FIELD label="Start date" name="start_date" type="date" defaultValue={t.start_date} required />
-              <FIELD label="End date" name="end_date" type="date" defaultValue={t.end_date} />
-              <FIELD label="Monthly rent (₹)" name="monthly_rent" type="number" defaultValue={t.monthly_rent} required />
-              <FIELD label="Due day (1–28)" name="due_day" type="number" defaultValue={t.due_day} />
-              <FIELD label="Maintenance / month (₹)" name="maintenance_charge" type="number" defaultValue={t.maintenance_charge} />
-              <FIELD label="Security deposit agreed (₹)" name="security_deposit" type="number" defaultValue={t.security_deposit} />
-              <FIELD label="Yearly escalation %" name="escalation_pct" type="number" step="0.5" defaultValue={t.escalation_pct} />
-              <FIELD label="Notice period (days)" name="notice_days" type="number" defaultValue={t.notice_days} />
-              <div className="sm:col-span-2 text-xs text-muted">Rent changes apply to dues raised from now on; existing months keep their amounts.</div>
-              <div className="sm:col-span-2"><button className="btn-primary">Save agreement</button></div>
+              <FormGroup title="Agreement" first>
+                <FormGrid cols={2}>
+                  <FIELD label="Agreement no." name="agreement_no" defaultValue={t.agreement_no} />
+                  <FIELD label="Notice period (days)" name="notice_days" type="number" defaultValue={t.notice_days} />
+                  <FIELD label="Start date" name="start_date" type="date" defaultValue={t.start_date} required />
+                  <FIELD label="End date" name="end_date" type="date" defaultValue={t.end_date} />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Rent & deposit">
+                <FormGrid cols={2}>
+                  <FIELD label="Monthly rent (₹)" name="monthly_rent" type="number" defaultValue={t.monthly_rent} required />
+                  <FIELD label="Due day (1–28)" name="due_day" type="number" defaultValue={t.due_day} />
+                  <FIELD label="Maintenance / month (₹)" name="maintenance_charge" type="number" defaultValue={t.maintenance_charge} />
+                  <FIELD label="Security deposit agreed (₹)" name="security_deposit" type="number" defaultValue={t.security_deposit} />
+                  <FIELD label="Yearly escalation %" name="escalation_pct" type="number" step="0.5" defaultValue={t.escalation_pct} />
+                </FormGrid>
+              </FormGroup>
+              <FormActions note="Rent changes apply to dues raised from now on; existing months keep their amounts."><button className="btn-primary">Save agreement</button></FormActions>
             </form>
           </Card>
         </div>
@@ -201,27 +232,24 @@ export default async function TenantRecord({ params, searchParams }: { params: P
           </Card>
           <Card title="Record payment">
             {ended ? <p className="text-sm text-muted">This tenancy has ended.</p> : (
-              <ActionForm action={tenantPaymentAction.bind(null, t.id)} submit="Record payment">
-                <div className="grid gap-3">
-                  <div>
-                    <label className="label" htmlFor="kind">For</label>
-                    <select id="kind" name="kind" className="input"><option value="rent">Rent / monthly dues</option><option value="deposit">Security deposit</option><option value="other">Other</option></select>
-                  </div>
-                  <FIELD label="Amount (₹)" name="amount" type="number" required min={1} defaultValue={nextDue ? dueBalance(nextDue) : ""} />
-                  <FIELD label="Paid on" name="paid_on" type="date" defaultValue={d.today} required />
-                  <div>
-                    <label className="label" htmlFor="mode">Mode</label>
-                    <select id="mode" name="mode" className="input"><option>UPI</option><option>Cash</option><option>Bank transfer</option><option>Cheque</option></select>
-                  </div>
-                  <FIELD label="Reference" name="reference" placeholder="UTR / receipt no." />
-                  <div>
-                    <label className="label" htmlFor="account">Received into</label>
-                    <select id="account" name="account" className="input">
+              <ActionForm action={tenantPaymentAction.bind(null, t.id)} submit="Record payment" className="">
+                <FormGroup title="Payment" first>
+                  <FormGrid cols={2}>
+                    <SelectField id="kind" label="For" name="kind" wide options={[["rent", "Rent / monthly dues"], ["deposit", "Security deposit"], ["other", "Other"]]} />
+                    <FIELD label="Amount (₹)" name="amount" type="number" required min={1} defaultValue={nextDue ? dueBalance(nextDue) : ""} />
+                    <FIELD label="Paid on" name="paid_on" type="date" defaultValue={d.today} required />
+                  </FormGrid>
+                </FormGroup>
+                <FormGroup title="Mode & account">
+                  <FormGrid cols={2}>
+                    <SelectField id="mode" label="Mode" name="mode"><option>UPI</option><option>Cash</option><option>Bank transfer</option><option>Cheque</option></SelectField>
+                    <FIELD label="Reference" name="reference" placeholder="UTR / receipt no." />
+                    <SelectField id="account" label="Received into" name="account" wide>
                       <option value="">Cash in hand (rent collections, not yet banked)</option>
                       {propertyRefs.filter((r) => r.ref.startsWith("account:")).map((r) => <option key={r.ref} value={r.ref}>{r.label}</option>)}
-                    </select>
-                  </div>
-                </div>
+                    </SelectField>
+                  </FormGrid>
+                </FormGroup>
               </ActionForm>
             )}
           </Card>
@@ -253,22 +281,22 @@ export default async function TenantRecord({ params, searchParams }: { params: P
             </table>
           </Card>
           <Card title="Add utility bill">
-            <ActionForm action={utilityBillAction.bind(null, ended ? "" : t.id, t.unit_id)} submit="Add bill">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="utility">Utility</label>
-                  <select id="utility" name="utility" className="input"><option value="electricity">Electricity</option><option value="water">Water</option><option value="gas">Gas</option><option value="internet">Internet</option><option value="other">Other</option></select>
-                </div>
-                <FIELD label="Bill month" name="bill_month" type="month" defaultValue={month} required />
-                <FIELD label="Meter no." name="meter_no" defaultValue={bills[0]?.meter_no} />
-                <FIELD label="Amount (₹)" name="amount" type="number" required min={0} />
-                <FIELD label="Previous reading" name="prev_reading" type="number" step="0.01" defaultValue={bills[0]?.curr_reading ?? ""} />
-                <FIELD label="Current reading" name="curr_reading" type="number" step="0.01" />
-                <div className="sm:col-span-2">
-                  <label className="label" htmlFor="payer">Who pays</label>
-                  <select id="payer" name="payer" className="input"><option value="tenant">Tenant — added to this month&apos;s rent due</option><option value="owner">Owner — booked as a property expense</option></select>
-                </div>
-              </div>
+            <ActionForm action={utilityBillAction.bind(null, ended ? "" : t.id, t.unit_id)} submit="Add bill" className="">
+              <FormGroup title="Bill details" first>
+                <FormGrid cols={2}>
+                  <SelectField id="utility" label="Utility" name="utility" options={[["electricity", "Electricity"], ["water", "Water"], ["gas", "Gas"], ["internet", "Internet"], ["other", "Other"]]} />
+                  <FIELD label="Bill month" name="bill_month" type="month" defaultValue={month} required />
+                  <FIELD label="Amount (₹)" name="amount" type="number" required min={0} />
+                  <SelectField id="payer" label="Who pays" name="payer" wide options={[["tenant", "Tenant — added to this month's rent due"], ["owner", "Owner — booked as a property expense"]]} />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Meter readings">
+                <FormGrid cols={2}>
+                  <FIELD label="Meter no." name="meter_no" defaultValue={bills[0]?.meter_no} wide />
+                  <FIELD label="Previous reading" name="prev_reading" type="number" step="0.01" defaultValue={bills[0]?.curr_reading ?? ""} />
+                  <FIELD label="Current reading" name="curr_reading" type="number" step="0.01" />
+                </FormGrid>
+              </FormGroup>
             </ActionForm>
           </Card>
         </div>
@@ -304,22 +332,18 @@ export default async function TenantRecord({ params, searchParams }: { params: P
             </table>
           </Card>
           <Card title="Raise a request">
-            <form action={maintenanceAction.bind(null, t.unit_id, ended ? "" : t.id)} className="grid gap-3">
-              <FIELD label="Issue *" name="title" required placeholder="e.g. Water leakage in kitchen" />
-              <div>
-                <label className="label" htmlFor="category">Category</label>
-                <select id="category" name="category" className="input"><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Carpentry</option><option>Appliance</option><option>Pest control</option><option>Other</option></select>
-              </div>
-              <div>
-                <label className="label" htmlFor="priority">Priority</label>
-                <select id="priority" name="priority" className="input" defaultValue="normal"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
-              </div>
-              <div>
-                <label className="label" htmlFor="vendor_id">Vendor (optional)</label>
-                <select id="vendor_id" name="vendor_id" className="input"><option value="">—</option>{d.vendors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-              </div>
-              <button className="btn-primary">Raise request</button>
-              <p className="text-[11px] text-muted">When completed, the cost is booked as a property expense (owner) or added to the tenant&apos;s current due (tenant).</p>
+            <form action={maintenanceAction.bind(null, t.unit_id, ended ? "" : t.id)}>
+              <FormGroup title="Request details" first>
+                <FormGrid cols={2}>
+                  <FIELD label="Issue *" name="title" required placeholder="e.g. Water leakage in kitchen" wide />
+                  <SelectField id="category" label="Category" name="category"><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Carpentry</option><option>Appliance</option><option>Pest control</option><option>Other</option></SelectField>
+                  <SelectField id="priority" label="Priority" name="priority" value="normal" options={[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]} />
+                  <SelectField id="vendor_id" label="Vendor (optional)" name="vendor_id" blank options={d.vendors.map((x) => [x.id, x.name] as const)} wide />
+                </FormGrid>
+              </FormGroup>
+              <FormActions note={<>When completed, the cost is booked as a property expense (owner) or added to the tenant&apos;s current due (tenant).</>}>
+                <button className="btn-primary">Raise request</button>
+              </FormActions>
             </form>
           </Card>
         </div>
@@ -352,14 +376,16 @@ export default async function TenantRecord({ params, searchParams }: { params: P
                 <Field label="Note" value={t.settlement_note} />
               </dl>
             ) : (
-              <ActionForm action={exitTenancyAction.bind(null, t.id)} submit="Close tenancy & settle" reset={false}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FIELD label="Exit date" name="exit_date" type="date" defaultValue={t.exit_date ?? d.today} required />
-                  <FIELD label="Deductions (damages, cleaning) ₹" name="deductions" type="number" defaultValue={0} min={0} />
-                  <div className="sm:col-span-2"><RefSelect name="refund_ref" label="Refund paid from" options={propertyRefs} defaultValue={propertyRefs[0]?.ref} /></div>
-                  <div className="sm:col-span-2"><FIELD label="Settlement note" name="note" placeholder="Keys returned, meter reading noted…" /></div>
-                </div>
-                <p className="text-xs text-muted">Refund = deposit held ({inr(v.depositHeld)}) − deductions − unpaid dues ({inr(v.outstanding)}). The home becomes vacant.</p>
+              <ActionForm action={exitTenancyAction.bind(null, t.id)} submit="Close tenancy & settle" reset={false} className="">
+                <FormGroup title="Exit & refund" first>
+                  <FormGrid cols={2}>
+                    <FIELD label="Exit date" name="exit_date" type="date" defaultValue={t.exit_date ?? d.today} required />
+                    <FIELD label="Deductions (damages, cleaning) ₹" name="deductions" type="number" defaultValue={0} min={0} />
+                    <RefSelect name="refund_ref" label="Refund paid from" options={propertyRefs} defaultValue={propertyRefs[0]?.ref} wide />
+                    <FIELD label="Settlement note" name="note" placeholder="Keys returned, meter reading noted…" wide />
+                  </FormGrid>
+                  <p className="mt-2 text-xs text-muted">Refund = deposit held ({inr(v.depositHeld)}) − deductions − unpaid dues ({inr(v.outstanding)}). The home becomes vacant.</p>
+                </FormGroup>
               </ActionForm>
             )}
           </Card>

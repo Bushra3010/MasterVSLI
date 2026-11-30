@@ -2,6 +2,7 @@
 
 import { Building2, GraduationCap, Info, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useState, useTransition } from "react";
+import { FormGrid, FormGroup, FormSection } from "@/components/form-sections";
 import { MasterSelect } from "@/components/master-select";
 import type { Client, College } from "@/lib/types";
 import { INDIAN_STATES } from "@/lib/types-profile";
@@ -33,7 +34,7 @@ function OrgPicker({ kind, orgs, canRemove }: { kind: "college" | "client"; orgs
   const p = kind === "college" ? "college" : "company";
 
   return (
-    <div className="space-y-3">
+    <FormGroup title={kind === "college" ? "College" : "Company"} first>
       <input type="hidden" name={`${p}_id`} value={match?.id ?? ""} />
       <input type="hidden" name={`${p}_edit`} value={match && editing ? "1" : ""} />
       <div>
@@ -69,7 +70,7 @@ function OrgPicker({ kind, orgs, canRemove }: { kind: "college" | "client"; orgs
         </p>
         {msg && <p className="mt-1 text-[11px] text-red-600">{msg}</p>}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <FormGrid cols={2} className="mt-3">
         <div>
           <label className="label" htmlFor={`${p}_city`}>City / location *</label>
           <input id={`${p}_city`} name={`${p}_city`} required value={city} readOnly={lockedCity} onChange={(e) => setCity(e.target.value)} placeholder="Enter city / location" className={`input ${lockedCity ? "bg-slate-50" : ""}`} />
@@ -83,47 +84,62 @@ function OrgPicker({ kind, orgs, canRemove }: { kind: "college" | "client"; orgs
           </select>
           {lockedCity && Boolean(state) && <input type="hidden" name={`${p}_state`} value={state} />}
         </div>
-      </div>
-    </div>
+      </FormGrid>
+    </FormGroup>
   );
 }
 
 export function CollegeDetails({ colleges, canRemove }: { colleges: College[]; canRemove: boolean }) {
   return (
-    <section className="overflow-hidden rounded-[5px] border border-orange-200 bg-white shadow-sm">
-      <header className="flex items-center gap-2 border-b border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-navy"><GraduationCap size={16} className="text-orange-600" /> College details</header>
-      <div className="p-4"><OrgPicker kind="college" orgs={colleges} canRemove={canRemove} /></div>
-    </section>
+    <FormSection title={<span className="flex items-center gap-2"><GraduationCap size={16} className="text-orange-600" /> College details</span>}>
+      <OrgPicker kind="college" orgs={colleges} canRemove={canRemove} />
+    </FormSection>
   );
 }
 
 export function CompanyDetails({ clients, designations, canRemove }: { clients: Client[]; designations: string[]; canRemove: boolean }) {
   const [rows, setRows] = useState([0]);
   return (
-    <section className="overflow-hidden rounded-[5px] border border-violet-200 bg-white shadow-sm">
-      <header className="flex items-center gap-2 border-b border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-semibold text-navy"><Building2 size={16} className="text-violet-600" /> Company details</header>
-      <div className="space-y-3 p-4">
-        <OrgPicker kind="client" orgs={clients} canRemove={canRemove} />
-        <MasterSelect name="company_designation" category="designation" label="Employee designation *" options={designations} placeholder="e.g. Design Engineer, DV Engineer…" canRemove={canRemove} />
-        <div className="rounded-[5px] border border-line">
-          <div className="flex items-center gap-2 border-b border-line bg-slate-50 px-3 py-2 text-xs font-semibold text-navy"><Users size={14} /> HR / company contact details</div>
-          <div className="space-y-2 p-3">
-            {rows.map((k, i) => (
-              <div key={k} className="grid items-end gap-2 sm:grid-cols-[auto_1fr_1fr_1fr_1fr_auto]">
-                <span className="grid size-7 place-items-center rounded bg-blue-50 text-xs font-semibold text-blue-700">{i + 1}</span>
-                <div><label className="label" htmlFor={`hr.${k}.name`}>HR name{i === 0 ? " *" : ""}</label><input id={`hr.${k}.name`} name={`hr.${k}.name`} required={i === 0} placeholder="Enter full name" className="input" /></div>
-                <div><label className="label" htmlFor={`hr.${k}.designation`}>Designation</label><input id={`hr.${k}.designation`} name={`hr.${k}.designation`} placeholder="Enter designation" className="input" /></div>
-                <div><label className="label" htmlFor={`hr.${k}.email`}>Email ID</label><input id={`hr.${k}.email`} name={`hr.${k}.email`} type="email" placeholder="Enter email address" className="input" /></div>
-                <div><label className="label" htmlFor={`hr.${k}.phone`}>Phone no.</label><input id={`hr.${k}.phone`} name={`hr.${k}.phone`} type="tel" placeholder="+91 mobile number" className="input" /></div>
-                <button type="button" disabled={rows.length === 1} onClick={() => setRows((r) => r.filter((x) => x !== k))} aria-label={`Remove contact ${i + 1}`} className="grid size-9 place-items-center rounded-[5px] border border-red-200 bg-red-50 text-red-700 disabled:opacity-30"><Trash2 size={14} /></button>
-              </div>
-            ))}
-            <input type="hidden" name="hr_rows" value={rows.join(",")} />
-            {rows.length < 6 && <button type="button" onClick={() => setRows((r) => [...r, Math.max(...r) + 1])} className="w-full rounded-[5px] border border-dashed border-blue-300 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">+ Add another HR / contact person</button>}
-          </div>
+    <FormSection title={<span className="flex items-center gap-2"><Building2 size={16} className="text-violet-600" /> Company details</span>}>
+      <OrgPicker kind="client" orgs={clients} canRemove={canRemove} />
+      <FormGroup title="Employee">
+        <FormGrid cols={2}>
+          <MasterSelect name="company_designation" category="designation" label="Employee designation *" options={designations} placeholder="e.g. Design Engineer, DV Engineer…" canRemove={canRemove} />
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title={<span className="flex items-center gap-1.5"><Users size={14} /> HR / company contact details</span>}>
+        <div className="overflow-x-auto">
+          <table className="grid-edit min-w-[44rem]">
+            <thead>
+              <tr>
+                <th className="w-12">#</th>
+                <th>HR name</th>
+                <th>Designation</th>
+                <th>Email ID</th>
+                <th>Phone no.</th>
+                <th className="w-10" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((k, i) => (
+                <tr key={k}>
+                  <td className="px-2 text-center font-medium text-[#23354b]">{i + 1}</td>
+                  <td><input id={`hr.${k}.name`} name={`hr.${k}.name`} required={i === 0} placeholder="Enter full name" aria-label={`HR name ${i + 1}${i === 0 ? " (required)" : ""}`} className="input" /></td>
+                  <td><input id={`hr.${k}.designation`} name={`hr.${k}.designation`} placeholder="Enter designation" aria-label={`Designation ${i + 1}`} className="input" /></td>
+                  <td><input id={`hr.${k}.email`} name={`hr.${k}.email`} type="email" placeholder="Enter email address" aria-label={`Email ID ${i + 1}`} className="input" /></td>
+                  <td><input id={`hr.${k}.phone`} name={`hr.${k}.phone`} type="tel" placeholder="+91 mobile number" aria-label={`Phone no. ${i + 1}`} className="input" /></td>
+                  <td className="text-center">
+                    <button type="button" disabled={rows.length === 1} onClick={() => setRows((r) => r.filter((x) => x !== k))} aria-label={`Remove contact ${i + 1}`} title="Remove row" className="px-1.5 text-sm font-bold text-red-700 disabled:opacity-30">−</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <p className="flex items-center gap-1.5 text-[11px] text-muted"><Info size={13} /> Company and HR information will be saved in the Company Master for future use.</p>
-      </div>
-    </section>
+        <input type="hidden" name="hr_rows" value={rows.join(",")} />
+        {rows.length < 6 && <button type="button" onClick={() => setRows((r) => [...r, Math.max(...r) + 1])} className="mt-2 text-xs font-medium text-navy underline">+ Add another HR / contact person</button>}
+      </FormGroup>
+      <p className="mt-3 flex items-center gap-1.5 text-[11px] text-muted"><Info size={13} /> Company and HR information will be saved in the Company Master for future use.</p>
+    </FormSection>
   );
 }

@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { Card, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -25,7 +26,7 @@ export default async function AccessPage({ searchParams }: PageProps<"/access">)
 
   return (
     <>
-      <PageHeader title="Centralized access control" subtitle="Hold a student once — Zoom, TeamViewer, biometric, placement applications and the portal are all blocked together." />
+      <PageHeader title="Access Control Management" subtitle="Hold a student once — Zoom, TeamViewer, biometric, placement applications and the portal are all blocked together." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Full access" value={students.filter((s) => s.status === "active").length} tone="green" />
         <Stat label="On hold" value={students.filter((s) => s.status === "on_hold").length} tone="amber" />
@@ -41,7 +42,7 @@ export default async function AccessPage({ searchParams }: PageProps<"/access">)
           actions={
             <div className="flex gap-1 text-xs">
               {["all", "blocked"].map((f) => (
-                <Link key={f} href={`/access?show=${f}`} className={`rounded px-2 py-0.5 capitalize ${show === f ? "bg-brand text-white" : "text-muted hover:text-brand"}`}>{f}</Link>
+                <Link key={f} href={`/access?show=${f}`} className={`rounded-[6px] px-2 py-0.5 capitalize ${show === f ? "bg-[#e1ebf5] font-medium text-[#20354b]" : "text-muted hover:bg-slate-100 hover:text-navy"}`}>{f}</Link>
               ))}
             </div>
           }
@@ -111,30 +112,32 @@ export default async function AccessPage({ searchParams }: PageProps<"/access">)
           <b>Admin</b>: everything, including changing roles. <b>Staff</b>: all ERP modules. <b>Student</b>: only their own portal. New logins start as Student.
           {me?.role !== "admin" && me?.role !== "super_admin" && " Only admins can change roles."} <b>Super admin</b>: also sees Kacha (other-account) fees.
         </p>
-        <table className="table">
-          <thead><tr><th>User</th><th>Since</th><th>Role</th></tr></thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="font-medium">{u.full_name || u.id.slice(0, 8)}{u.id === me?.userId && <span className="ml-1 text-xs text-muted">(you)</span>}</td>
-                <td>{fmtDate(u.created_at)}</td>
-                <td>
-                  {(me?.role === "admin" || me?.role === "super_admin") && u.id !== me.userId ? (
-                    <form action={setRoleAction} className="flex items-center gap-1">
-                      <input type="hidden" name="id" value={u.id} />
-                      <select name="role" defaultValue={u.role} aria-label={`Role for ${u.full_name}`} className="input w-auto py-1">
-                        {me?.role === "super_admin" && <option value="super_admin">Super admin</option>}<option value="admin">Admin</option><option value="staff">Staff</option><option value="student">Student</option>
-                      </select>
-                      <button className="btn-navy py-1 text-xs">Save</button>
-                    </form>
-                  ) : (
-                    <span className="capitalize">{u.role}</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="users-roles"
+            empty="No users yet."
+            columns={[{ key: "u", label: "User" }, { key: "s", label: "Since" }, { key: "r", label: "Role" }]}
+            rows={users.map((u) => ({
+              key: u.id,
+              values: [u.full_name || u.id.slice(0, 8), u.created_at?.slice(0, 10), u.role],
+              cells: [
+                <span key="u" className="font-medium">{u.full_name || u.id.slice(0, 8)}{u.id === me?.userId && <span className="ml-1 text-xs text-muted">(you)</span>}</span>,
+                fmtDate(u.created_at),
+                (me?.role === "admin" || me?.role === "super_admin") && u.id !== me.userId ? (
+                  <form key="r" action={setRoleAction} className="flex items-center gap-1">
+                    <input type="hidden" name="id" value={u.id} />
+                    <select name="role" defaultValue={u.role} aria-label={`Role for ${u.full_name}`} className="input w-auto py-1">
+                      {me?.role === "super_admin" && <option value="super_admin">Super admin</option>}<option value="admin">Admin</option><option value="staff">Staff</option><option value="student">Student</option>
+                    </select>
+                    <button className="btn-navy py-1 text-xs">Save</button>
+                  </form>
+                ) : (
+                  <span key="r" className="capitalize">{u.role}</span>
+                ),
+              ],
+            }))}
+          />
+        </div>
       </Card>
     </>
   );

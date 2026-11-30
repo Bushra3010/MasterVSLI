@@ -10,10 +10,16 @@ import { HR_STAGES, istToUtc, type Drive, type DriveResponse, type HrContact, ty
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => Math.max(0, Math.trunc(Number(str(f, k)) || 0));
-const go: (qs: string, msg: string, ok?: boolean) => never = (qs, msg, ok = true) =>
-  redirect(`/hr-contacts?${qs}${qs ? "&" : ""}${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`);
+/** `qs` is a query for /hr-contacts, or a full path (an HR record page, "/hr-contacts/<id>?tab=…"). */
+const go: (qs: string, msg: string, ok?: boolean) => never = (qs, msg, ok = true) => {
+  const flash = `${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`;
+  if (qs.startsWith("/")) redirect(`${qs}${qs.includes("?") ? "&" : "?"}${flash}`);
+  redirect(`/hr-contacts?${qs}${qs ? "&" : ""}${flash}`);
+};
 const back = (f: FormData, fallback: string) => {
   const b = str(f, "back");
+  // Back to one HR's record page.
+  if (/^\/hr-contacts\/[\w-]+(\?|$)/.test(b)) return b.replace(/([?&])(saved|error)=[^&]*/g, "$1").replace(/[?&]+$/, "").replace(/&&+/g, "&").replace(/\?&/, "?");
   return b.startsWith("/hr-contacts")
     ? b.replace(/^\/hr-contacts\??/, "").replace(/(^|&)(saved|error)=[^&]*/g, "").replace(/^&/, "")
     : fallback;
@@ -153,7 +159,7 @@ export async function addRequirementAction(form: FormData) {
   }]);
   await (await repo()).log(hr_id, "note", `Hiring requirement added: ${role} (${num(form, "vacancies")} vacancies)`, name);
   refresh();
-  go("tab=requirements", "Hiring requirement added.");
+  go(back(form, "tab=requirements"), "Hiring requirement added.");
 }
 
 export async function setRequirementStatusAction(id: string, status: HrRequirement["status"], form: FormData) {
@@ -272,7 +278,7 @@ export async function addFeedbackAction(form: FormData) {
     due_on: str(form, "due_on") || null, status: "open", created_by: name, created_at: new Date().toISOString(),
   }]);
   refresh();
-  go("tab=feedback", "Feedback recorded.");
+  go(back(form, "tab=feedback"), "Feedback recorded.");
 }
 
 export async function closeFeedbackAction(id: string, form: FormData) {

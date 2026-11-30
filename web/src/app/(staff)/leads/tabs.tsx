@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { DataGrid } from "@/components/data-grid";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";
-import { Badge, Card, Empty } from "@/components/ui";
+import { Badge, Card, Empty, Stat } from "@/components/ui";
 import { addDays, fmtDate, istDate, istDateTime } from "@/lib/format";
 import type { LeadRepo } from "@/lib/leads";
 import {
@@ -20,7 +22,7 @@ import {
   type StudentListItem,
 } from "@/lib/types";
 import { allocateAction, bulkUploadAction, completeTaskAction, generateReportAction, mergeDuplicateAction, restoreLeadAction, saveCounsellorAction, saveLeadSettingsAction } from "./actions";
-import { AllocationFields, LeadCard, pct, SOURCES, srcTone } from "./parts";
+import { AllocationFields, LeadCard, leadHref, pct, SOURCES, srcTone } from "./parts";
 
 export interface Ctx {
   sp: Record<string, string | string[] | undefined>;
@@ -49,7 +51,7 @@ const name = (c: Ctx, id: string) => c.allLeads.find((l) => l.id === id);
 
 function LeadLink({ c, id }: { c: Ctx; id: string }) {
   const l = name(c, id);
-  return l ? <Link href={c.linkTo(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}<div className="text-[11px] font-normal text-muted">{l.phone}</div></Link> : <span className="text-muted">—</span>;
+  return l ? <Link href={leadHref(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}<div className="text-[11px] font-normal text-muted">{l.phone}</div></Link> : <span className="text-muted">—</span>;
 }
 
 function Pipeline({ c, leads }: { c: Ctx; leads: Lead[] }) {
@@ -139,27 +141,42 @@ function all(c: Ctx) {
       (!f("counsellor") || (f("counsellor") === "__none" ? !l.assigned_to : l.assigned_to === f("counsellor"))) &&
       (!q || [l.full_name, l.phone, l.email, l.lead_no].some((v) => v?.toLowerCase().includes(q))),
   );
+  // Bulk allocation: the `ids` checkboxes sit in the grid, which sits inside the allocation form.
   const rows = (
-    <table className="table">
-      <thead><tr>{c.admin && <th className="w-8" />}<th>Lead ID</th><th>Name</th><th>Source</th><th>Course</th><th>Stage</th><th>Counsellor</th><th>Priority</th><th>Next follow-up</th><th>Added</th></tr></thead>
-      <tbody>
-        {shown.map((l) => (
-          <tr key={l.id}>
-            {c.admin && <td><input type="checkbox" name="ids" value={l.id} aria-label={`Select ${l.full_name}`} /></td>}
-            <td className="font-mono text-xs">{l.lead_no}</td>
-            <td><Link href={c.linkTo(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link><div className="text-[11px] text-muted">{l.phone}</div></td>
-            <td><Badge tone={srcTone(l.source)}>{l.source}</Badge></td>
-            <td>{l.course_code ?? "—"}</td>
-            <td>{stageLabel(l.stage)}</td>
-            <td>{l.assigned_to ?? <span className="text-amber-700">Unassigned</span>}</td>
-            <td>{l.priority && l.priority !== "normal" ? <Badge tone={PRIORITY_TONE[l.priority]}>{l.priority}</Badge> : "—"}</td>
-            <td className="whitespace-nowrap text-xs">{l.next_follow_up ? istDateTime(l.next_follow_up) : "—"}</td>
-            <td className="whitespace-nowrap">{fmtDate(l.created_at)}</td>
-          </tr>
-        ))}
-        {!shown.length && <tr><td colSpan={10} className="text-center text-muted">No leads match.</td></tr>}
-      </tbody>
-    </table>
+    <div className="p-3">
+      <DataGrid
+        fileName="leads"
+        minWidth="min-w-[72rem]"
+        empty="No leads match."
+        columns={[
+          ...(c.admin ? [{ key: "sel", label: "" }] : []),
+          { key: "no", label: "Lead ID" }, { key: "name", label: "Name" }, { key: "source", label: "Source" }, { key: "course", label: "Course" },
+          { key: "stage", label: "Stage" }, { key: "counsellor", label: "Counsellor" }, { key: "priority", label: "Priority" },
+          { key: "next", label: "Next follow-up" }, { key: "added", label: "Added" }, { key: "quick", label: "" },
+        ]}
+        rows={shown.map((l) => ({
+          key: l.id,
+          values: [
+            ...(c.admin ? [""] : []),
+            l.lead_no, `${l.full_name} ${l.phone ?? ""}`, l.source, l.course_code, stageLabel(l.stage), l.assigned_to ?? "Unassigned",
+            l.priority ?? "normal", l.next_follow_up ?? "", l.created_at, "",
+          ],
+          cells: [
+            ...(c.admin ? [<input key="sel" type="checkbox" name="ids" value={l.id} aria-label={`Select ${l.full_name}`} />] : []),
+            <span key="no" className="font-mono text-xs">{l.lead_no}</span>,
+            <span key="name"><Link href={leadHref(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link><div className="text-[11px] text-muted">{l.phone}</div></span>,
+            <Badge key="src" tone={srcTone(l.source)}>{l.source}</Badge>,
+            l.course_code ?? "—",
+            stageLabel(l.stage),
+            l.assigned_to ?? <span key="u" className="text-amber-700">Unassigned</span>,
+            l.priority && l.priority !== "normal" ? <Badge key="p" tone={PRIORITY_TONE[l.priority]}>{l.priority}</Badge> : "—",
+            <span key="nf" className="whitespace-nowrap text-xs">{l.next_follow_up ? istDateTime(l.next_follow_up) : "—"}</span>,
+            <span key="ad" className="whitespace-nowrap">{fmtDate(l.created_at)}</span>,
+            <Link key="q" href={c.linkTo(l.id)} className="whitespace-nowrap text-[11px] text-muted hover:text-brand">Quick view</Link>,
+          ],
+        }))}
+      />
+    </div>
   );
   return (
     <>
@@ -175,7 +192,12 @@ function all(c: Ctx) {
       {c.admin ? (
         <form action={allocateAction}>
           <input type="hidden" name="mode" value="bulk" />
-          <Card className="mb-3" bodyClass="p-3"><div className="mb-2 text-xs font-semibold text-navy">Bulk allocation — tick leads below</div><AllocationFields counsellors={c.counsellors} /><button className="btn-primary mt-2">Allocate selected</button></Card>
+          <Card className="mb-3" bodyClass="p-4">
+            <FormGroup title="Bulk allocation — tick leads below" first>
+              <AllocationFields counsellors={c.counsellors} />
+            </FormGroup>
+            <FormActions><button className="btn-primary">Allocate selected</button></FormActions>
+          </Card>
           <Card bodyClass="p-0 overflow-x-auto">{rows}</Card>
         </form>
       ) : <Card bodyClass="p-0 overflow-x-auto">{rows}</Card>}
@@ -204,44 +226,65 @@ function allocation(c: Ctx) {
         </div>
       </Card>
       <div className="grid gap-5 xl:grid-cols-2">
-        <Card title="Individual allocation / reallocation" bodyClass="p-3">
-          <form action={allocateAction} className="space-y-2">
+        <Card title="Individual allocation / reallocation" bodyClass="p-4">
+          <form action={allocateAction}>
             <input type="hidden" name="mode" value="individual" />
-            <label className="block text-[11px] text-muted">Lead
-              <select name="ids" required className="input mt-0.5 py-1.5">
-                <option value="">Choose a lead…</option>
-                {open.map((l) => <option key={l.id} value={l.id}>{l.full_name} · {l.phone} · {stageLabel(l.stage)} · {l.assigned_to ?? "Unassigned"}</option>)}
-              </select>
-            </label>
-            <AllocationFields counsellors={c.counsellors} roundRobin={false} compact />
-            <button className="btn-primary w-full">Allocate lead</button>
+            <FormGroup title="Lead" first>
+              <FormGrid cols={1}>
+                <SelectField label="Lead" name="ids" required blank="Choose a lead…">
+                  {open.map((l) => <option key={l.id} value={l.id}>{l.full_name} · {l.phone} · {stageLabel(l.stage)} · {l.assigned_to ?? "Unassigned"}</option>)}
+                </SelectField>
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Allocation">
+              <AllocationFields counsellors={c.counsellors} roundRobin={false} compact />
+            </FormGroup>
+            <FormActions><button className="btn-primary">Allocate lead</button></FormActions>
           </form>
         </Card>
-        <Card title="Allocate entire pipeline stage" bodyClass="p-3">
-          <form id="stage" action={allocateAction} className="space-y-2">
+        <Card title="Allocate entire pipeline stage" bodyClass="p-4">
+          <form id="stage" action={allocateAction}>
             <input type="hidden" name="mode" value="stage" />
-            <label className="block text-[11px] text-muted">Stage
-              <select name="stage" defaultValue={stage} className="input mt-0.5 py-1.5">{LEAD_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label} ({c.leads.filter((l) => l.stage === s.key).length})</option>)}</select>
-            </label>
-            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" name="only_unassigned" defaultChecked /> Only leads not yet allocated</label>
-            <AllocationFields counsellors={c.counsellors} compact />
-            <button className="btn-primary w-full">Allocate stage</button>
+            <FormGroup title="Stage" first>
+              <FormGrid cols={2}>
+                <SelectField label="Stage" name="stage" value={stage} options={LEAD_STAGES.map((s) => [s.key, `${s.label} (${c.leads.filter((l) => l.stage === s.key).length})`] as const)} />
+                <CheckField label="Only leads not yet allocated" name="only_unassigned" checked />
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Allocation">
+              <AllocationFields counsellors={c.counsellors} compact />
+            </FormGroup>
+            <FormActions><button className="btn-primary">Allocate stage</button></FormActions>
           </form>
         </Card>
       </div>
       <form id="unassigned" action={allocateAction}>
         <input type="hidden" name="mode" value="bulk" />
         <Card title={`Unassigned leads (${unassigned.length})`} bodyClass="p-0 overflow-x-auto">
-          <div className="border-b border-line p-3"><AllocationFields counsellors={c.counsellors} /><button className="btn-primary mt-2">Allocate selected</button></div>
-          <table className="table">
-            <thead><tr><th className="w-8" /><th>Lead</th><th>Source</th><th>Stage</th><th>Added</th></tr></thead>
-            <tbody>
-              {unassigned.map((l) => (
-                <tr key={l.id}><td><input type="checkbox" name="ids" value={l.id} defaultChecked aria-label={`Select ${l.full_name}`} /></td><td><LeadLink c={c} id={l.id} /></td><td>{l.source}</td><td>{stageLabel(l.stage)}</td><td>{fmtDate(l.created_at)}</td></tr>
-              ))}
-              {!unassigned.length && <tr><td colSpan={5} className="text-center text-muted">Every open lead is allocated.</td></tr>}
-            </tbody>
-          </table>
+          <div className="border-b border-line p-4">
+            <FormGroup title="Allocate the ticked leads" first>
+              <AllocationFields counsellors={c.counsellors} />
+            </FormGroup>
+            <FormActions><button className="btn-primary">Allocate selected</button></FormActions>
+          </div>
+          <div className="p-3">
+            <DataGrid
+              fileName="unassigned-leads"
+              empty="Every open lead is allocated."
+              columns={[{ key: "sel", label: "" }, { key: "lead", label: "Lead" }, { key: "source", label: "Source" }, { key: "stage", label: "Stage" }, { key: "added", label: "Added" }]}
+              rows={unassigned.map((l) => ({
+                key: l.id,
+                values: ["", `${l.full_name} ${l.phone ?? ""}`, l.source, stageLabel(l.stage), l.created_at],
+                cells: [
+                  <input key="sel" type="checkbox" name="ids" value={l.id} defaultChecked aria-label={`Select ${l.full_name}`} />,
+                  <LeadLink key="l" c={c} id={l.id} />,
+                  l.source,
+                  stageLabel(l.stage),
+                  fmtDate(l.created_at),
+                ],
+              }))}
+            />
+          </div>
         </Card>
       </form>
       <p className="text-xs text-muted">Allocation instructions, deadline and priority are shown to the counsellor on the lead and as a task in their workspace. See <Link href="/leads?tab=history" className="underline">Allocation History</Link>.</p>
@@ -279,7 +322,7 @@ async function workspace(c: Ctx) {
             <td className="text-xs">
               {done ? t.remarks : (
                 <div className="flex flex-wrap items-center gap-1">
-                  <Link href={`${c.linkTo(t.lead_id)}#follow-up`} className="btn-navy px-2 py-1 text-[11px]">Follow up</Link>
+                  <Link href={leadHref(t.lead_id, "followup")} className="btn-navy px-2 py-1 text-[11px]">Follow up</Link>
                   <form action={completeTaskAction.bind(null, t.id)} className="flex items-center gap-1">
                     <input type="hidden" name="back" value="/leads?tab=workspace" />
                     <input name="remarks" placeholder="Task remark" aria-label="Task remark" className="input w-28 py-1 text-[11px]" />
@@ -313,7 +356,7 @@ async function workspace(c: Ctx) {
         <Kpi label="Completed today" value={completed.length} tone="green" />
       </div>
       <Card title={`Notifications (${notes.length})`} bodyClass="p-3">
-        {notes.length ? <ul className="space-y-1.5">{notes.map((n) => <li key={n.k} className={`rounded-r-[5px] border-l-4 px-2 py-1 text-[13px] ${n.tone === "red" ? "border-red-600 bg-red-50" : n.tone === "amber" ? "border-amber-500 bg-amber-50" : "border-sky-600 bg-sky-50"}`}><Link href={c.linkTo(n.id)} className="hover:underline">{n.text}</Link></li>)}</ul> : <Empty>No notifications.</Empty>}
+        {notes.length ? <ul className="space-y-1.5">{notes.map((n) => <li key={n.k} className={`rounded-r-[5px] border-l-4 px-2 py-1 text-[13px] ${n.tone === "red" ? "border-red-600 bg-red-50" : n.tone === "amber" ? "border-amber-500 bg-amber-50" : "border-sky-600 bg-sky-50"}`}><Link href={leadHref(n.id)} className="hover:underline">{n.text}</Link></li>)}</ul> : <Empty>No notifications.</Empty>}
       </Card>
       <Card title={`Today's follow-ups & pending tasks (${pending.length})`} bodyClass="p-0 overflow-x-auto">{taskTable([...overdue, ...pending.filter((t) => !overdue.includes(t))])}</Card>
       <Card title="My pipeline" bodyClass="p-2"><Pipeline c={c} leads={mine} /></Card>
@@ -336,27 +379,38 @@ async function workspace(c: Ctx) {
 function followups(c: Ctx) {
   const list = c.tasks.filter((t) => t.status === "pending" && (c.admin || t.assigned_to === c.me)).sort((a, b) => (a.due_at ?? "9").localeCompare(b.due_at ?? "9"));
   return (
-    <Card title={`Follow-up management (${list.length} open)`} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Due</th><th>Lead</th><th>Stage</th><th>Next action</th><th>Counsellor</th><th /></tr></thead>
-        <tbody>
-          {list.map((t) => {
+    <>
+      <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Open follow-ups" value={list.length} />
+        <Stat label="Overdue" value={list.filter((t) => due(t, c.now)).length} tone={list.some((t) => due(t, c.now)) ? "red" : "navy"} />
+        <Stat label="Due today" value={list.filter((t) => t.due_at && istDate(t.due_at) === c.today).length} tone="amber" />
+        <Stat label="No date" value={list.filter((t) => !t.due_at).length} />
+      </div>
+      <Card title={`Follow-up management (${list.length} open)`} bodyClass="p-3">
+        <DataGrid
+          fileName="follow-ups"
+          minWidth="min-w-[56rem]"
+          empty="No open follow-ups."
+          columns={[{ key: "due", label: "Due" }, { key: "lead", label: "Lead" }, { key: "stage", label: "Stage" }, { key: "action", label: "Next action" }, { key: "counsellor", label: "Counsellor" }, { key: "go", label: "" }]}
+          rows={list.map((t) => {
             const l = name(c, t.lead_id);
-            return (
-              <tr key={t.id} className={due(t, c.now) ? "bg-red-50" : ""}>
-                <td className="whitespace-nowrap text-xs">{t.due_at ? istDateTime(t.due_at) : "No date"}{due(t, c.now) && <div className="font-medium text-red-600">Overdue</div>}</td>
-                <td><LeadLink c={c} id={t.lead_id} /></td>
-                <td className="text-xs">{l ? stageLabel(l.stage) : "—"}</td>
-                <td className="text-xs">{t.title}</td>
-                <td className="text-xs">{t.assigned_to}</td>
-                <td><Link href={`${c.linkTo(t.lead_id)}#follow-up`} className="text-xs font-medium text-brand underline">Complete</Link></td>
-              </tr>
-            );
+            return {
+              key: t.id,
+              className: due(t, c.now) ? "bg-red-50" : "",
+              values: [t.due_at ?? "", l ? `${l.full_name} ${l.phone ?? ""}` : "", l ? stageLabel(l.stage) : "", t.title, t.assigned_to, ""],
+              cells: [
+                <span key="d" className="whitespace-nowrap text-xs">{t.due_at ? istDateTime(t.due_at) : "No date"}{due(t, c.now) && <div className="font-medium text-red-600">Overdue</div>}</span>,
+                <LeadLink key="l" c={c} id={t.lead_id} />,
+                <span key="s" className="text-xs">{l ? stageLabel(l.stage) : "—"}</span>,
+                <span key="a" className="text-xs">{t.title}</span>,
+                <span key="c" className="text-xs">{t.assigned_to}</span>,
+                <Link key="g" href={leadHref(t.lead_id, "followup")} className="text-xs font-medium text-brand underline">Complete</Link>,
+              ],
+            };
           })}
-          {!list.length && <tr><td colSpan={6} className="text-center text-muted">No open follow-ups.</td></tr>}
-        </tbody>
-      </table>
-    </Card>
+        />
+      </Card>
+    </>
   );
 }
 
@@ -387,33 +441,53 @@ async function report(c: Ctx) {
         <ReportTable r={view} />
         <div className="border-t border-line px-3 py-2 text-sm">Daily allocated lead completion: <b>{c.admin ? r.completion : pct(view.rows[0]?.attended ?? 0, view.rows[0]?.allocated ?? 0)}%</b> <span className="text-xs text-muted">(allocated vs attended)</span></div>
       </Card>
-      <Card title={`Detailed activity register (${register.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Time</th><th>Staff</th><th>Lead</th><th>Activity</th><th>Outcome</th></tr></thead>
-          <tbody>
-            {register.map((a) => <tr key={a.id}><td className="whitespace-nowrap text-xs">{istDateTime(a.created_at).slice(11)}</td><td className="text-xs">{a.by_name ?? "System"}</td><td><LeadLink c={c} id={a.lead_id} /></td><td className="text-xs"><b className="capitalize">{a.kind.replace("_", "-")}</b> — {a.summary}</td><td className="text-xs">{a.outcome ? stageLabel(a.outcome) : "—"}</td></tr>)}
-            {!register.length && <tr><td colSpan={5} className="text-center text-muted">No activity on this date.</td></tr>}
-          </tbody>
-        </table>
+      <Card title={`Detailed activity register (${register.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName={`lead-activity-${date}`}
+          minWidth="min-w-[52rem]"
+          empty="No activity on this date."
+          columns={[{ key: "time", label: "Time" }, { key: "staff", label: "Staff" }, { key: "lead", label: "Lead" }, { key: "activity", label: "Activity" }, { key: "outcome", label: "Outcome" }]}
+          rows={register.map((a) => ({
+            key: a.id,
+            values: [istDateTime(a.created_at).slice(11), a.by_name ?? "System", name(c, a.lead_id)?.full_name, `${a.kind.replace("_", "-")} — ${a.summary}`, a.outcome ? stageLabel(a.outcome) : ""],
+            cells: [
+              <span key="t" className="whitespace-nowrap text-xs">{istDateTime(a.created_at).slice(11)}</span>,
+              <span key="s" className="text-xs">{a.by_name ?? "System"}</span>,
+              <LeadLink key="l" c={c} id={a.lead_id} />,
+              <span key="a" className="text-xs"><b className="capitalize">{a.kind.replace("_", "-")}</b> — {a.summary}</span>,
+              <span key="o" className="text-xs">{a.outcome ? stageLabel(a.outcome) : "—"}</span>,
+            ],
+          }))}
+        />
       </Card>
       {c.admin && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card title="Automatic report to Super Admin" bodyClass="p-3">
-            <form action={saveLeadSettingsAction} className="grid gap-2 sm:grid-cols-[8rem_1fr_auto] sm:items-end">
-              <label className="text-[11px] text-muted">Send at (IST)<input name="report_time" type="time" defaultValue={c.settings.report_time} className="input mt-0.5 py-1.5" /></label>
-              <label className="text-[11px] text-muted">Email to<input name="report_email" type="email" defaultValue={c.settings.report_email ?? ""} placeholder="superadmin@…" className="input mt-0.5 py-1.5" /></label>
-              <button className="btn-primary py-1.5">Save</button>
+            <form action={saveLeadSettingsAction}>
+              <FormGroup title="Schedule" first>
+                <FormGrid cols={2}>
+                  <TextField label="Send at (IST)" name="report_time" type="time" value={c.settings.report_time} />
+                  <TextField label="Email to" name="report_email" type="email" value={c.settings.report_email ?? ""} placeholder="e.g. superadmin@…" />
+                </FormGrid>
+              </FormGroup>
+              <p className="mt-2 text-[11px] text-muted">The report is generated automatically every day after this time and saved below; it is emailed when email sending is configured.</p>
+              <FormActions><button className="btn-primary">Save</button></FormActions>
             </form>
-            <p className="mt-2 text-[11px] text-muted">The report is generated automatically every day after this time and saved below; it is emailed when email sending is configured.</p>
           </Card>
-          <Card title="Saved daily reports" bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Date</th><th className="text-right">Allocated</th><th className="text-right">Attended</th><th className="text-right">Converted</th><th className="text-right">Completion</th></tr></thead>
-              <tbody>
-                {saved.map((s) => <tr key={s.report_date}><td><Link href={`/leads?tab=report&date=${s.report_date}`} className="text-navy underline">{fmtDate(s.report_date)}</Link></td><td className="text-right">{s.data.total.allocated}</td><td className="text-right">{s.data.total.attended}</td><td className="text-right">{s.data.total.converted}</td><td className="text-right">{s.data.completion}%</td></tr>)}
-                {!saved.length && <tr><td colSpan={5} className="text-center text-muted">No saved reports yet.</td></tr>}
-              </tbody>
-            </table>
+          <Card title="Saved daily reports" bodyClass="p-3">
+            <DataGrid
+              fileName="saved-lead-reports"
+              empty="No saved reports yet."
+              columns={[{ key: "date", label: "Date" }, { key: "alloc", label: "Allocated", align: "right" }, { key: "att", label: "Attended", align: "right" }, { key: "conv", label: "Converted", align: "right" }, { key: "comp", label: "Completion", align: "right" }]}
+              rows={saved.map((s) => ({
+                key: s.report_date,
+                values: [s.report_date, s.data.total.allocated, s.data.total.attended, s.data.total.converted, `${s.data.completion}%`],
+                cells: [
+                  <Link key="d" href={`/leads?tab=report&date=${s.report_date}`} className="text-navy underline">{fmtDate(s.report_date)}</Link>,
+                  s.data.total.allocated, s.data.total.attended, s.data.total.converted, `${s.data.completion}%`,
+                ],
+              }))}
+            />
           </Card>
         </div>
       )}
@@ -437,7 +511,7 @@ function calendar(c: Ctx) {
               <ul className="mt-1 space-y-1">
                 {list.map((t) => {
                   const l = name(c, t.lead_id);
-                  return <li key={t.id} className={`rounded px-1.5 py-1 text-[11px] ${l?.stage === "visit_scheduled" ? "bg-orange-50 text-orange-900" : "bg-sky-50 text-sky-900"}`}><Link href={c.linkTo(t.lead_id)} className="hover:underline"><b>{istDateTime(t.due_at).slice(11)}</b> {l?.full_name}{l?.stage === "visit_scheduled" ? " · Visit" : ""}</Link><div className="text-muted">{t.assigned_to}</div></li>;
+                  return <li key={t.id} className={`rounded px-1.5 py-1 text-[11px] ${l?.stage === "visit_scheduled" ? "bg-orange-50 text-orange-900" : "bg-sky-50 text-sky-900"}`}><Link href={leadHref(t.lead_id)} className="hover:underline"><b>{istDateTime(t.due_at).slice(11)}</b> {l?.full_name}{l?.stage === "visit_scheduled" ? " · Visit" : ""}</Link><div className="text-muted">{t.assigned_to}</div></li>;
                 })}
               </ul>
             </div>
@@ -452,16 +526,22 @@ function upload(c: Ctx) {
   return (
     <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
       <Card title="Bulk lead upload" bodyClass="p-4">
-        <form action={bulkUploadAction} className="space-y-3">
-          <label className="block text-[11px] text-muted">Excel sheet saved as CSV (max 2 MB, 2,000 rows)<input name="file" type="file" accept=".csv,text/csv" className="input mt-0.5" /></label>
-          <label className="block text-[11px] text-muted">…or paste rows (first line = header)<textarea name="csv" rows={6} className="input mt-0.5 font-mono text-xs" placeholder={"name,phone,email,city,source,course,remarks\nRohit Gupta,9876543210,rohit@example.com,Bengaluru,Website,DV,Weekend batch"} /></label>
-          <label className="block text-[11px] text-muted">Default source<select name="source" defaultValue="Bulk upload" className="input mt-0.5 py-1.5">{SOURCES.map((s) => <option key={s}>{s}</option>)}</select></label>
-          <div className="rounded-[5px] border border-line p-2.5">
-            <div className="mb-2 text-xs font-semibold text-navy">Allocate the new leads (optional)</div>
+        <form action={bulkUploadAction}>
+          <FormGroup title="Lead rows" first>
+            <FormGrid cols={2}>
+              <div>
+                <label className="label" htmlFor="lead-upload-file">Excel sheet saved as CSV (max 2 MB, 2,000 rows)</label>
+                <input id="lead-upload-file" name="file" type="file" accept=".csv,text/csv" className="input" />
+              </div>
+              <SelectField label="Default source" name="source" value="Bulk upload" options={SOURCES} />
+              <TextAreaField label="…or paste rows (first line = header)" name="csv" rows={6} className="font-mono text-xs" placeholder={"name,phone,email,city,source,course,remarks\nRohit Gupta,9876543210,rohit@example.com,Bengaluru,Website,DV,Weekend batch"} />
+            </FormGrid>
+          </FormGroup>
+          <FormGroup title="Allocate the new leads (optional)">
             <AllocationFields counsellors={c.counsellors} />
             <p className="mt-1 text-[11px] text-muted">Leave Counsellor empty to keep them unassigned.</p>
-          </div>
-          <button className="btn-primary">Upload leads</button>
+          </FormGroup>
+          <FormActions><button className="btn-primary">Upload leads</button></FormActions>
         </form>
       </Card>
       <Card title="How duplicates are removed" bodyClass="p-4 text-sm">
@@ -481,26 +561,26 @@ function upload(c: Ctx) {
 async function duplicates(c: Ctx) {
   const groups = await c.lr.duplicateGroups();
   return (
-    <Card title={`Duplicate management (${groups.length})`} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Mobile</th><th>Leads with this number</th><th>Registered student</th><th>Action</th></tr></thead>
-        <tbody>
-          {groups.map((g) => (
-            <tr key={g.phone}>
-              <td className="font-mono text-xs">{g.phone}</td>
-              <td><ul className="space-y-1">{g.leads.map((l, i) => <li key={l.id} className="text-xs"><Link href={c.linkTo(l.id)} className="font-medium text-navy underline">{l.full_name}</Link> · {l.lead_no} · {stageLabel(l.stage)} · {l.assigned_to ?? "Unassigned"} {i === 0 && <Badge tone="green">Original</Badge>}</li>)}</ul></td>
-              <td className="text-xs">{g.student ? <Link href={`/students/${g.student.id}`} className="text-brand underline">{g.student.full_name} ({g.student.enrollment_no})</Link> : "—"}</td>
-              <td>
-                <div className="flex flex-col gap-1">
-                  {g.leads.slice(1).map((d) => <form key={d.id} action={mergeDuplicateAction.bind(null, d.id, g.leads[0].id)}><button className="rounded-[5px] border border-line px-2 py-1 text-[11px] hover:bg-slate-50">Merge {d.lead_no} into original</button></form>)}
-                  {g.student && g.leads.length === 1 && <span className="text-[11px] text-muted">Already a student — archive the lead from its details.</span>}
-                </div>
-              </td>
-            </tr>
-          ))}
-          {!groups.length && <tr><td colSpan={4} className="text-center text-muted">No duplicates found.</td></tr>}
-        </tbody>
-      </table>
+    <Card title={`Duplicate management (${groups.length})`} bodyClass="p-3">
+      <DataGrid
+        fileName="duplicate-leads"
+        minWidth="min-w-[52rem]"
+        empty="No duplicates found."
+        columns={[{ key: "phone", label: "Mobile" }, { key: "leads", label: "Leads with this number" }, { key: "student", label: "Registered student" }, { key: "act", label: "Action" }]}
+        rows={groups.map((g) => ({
+          key: g.phone,
+          values: [g.phone, g.leads.map((l) => `${l.full_name} ${l.lead_no ?? ""}`).join(" · "), g.student ? `${g.student.full_name} ${g.student.enrollment_no}` : "", ""],
+          cells: [
+            <span key="p" className="font-mono text-xs">{g.phone}</span>,
+            <ul key="l" className="space-y-1">{g.leads.map((l, i) => <li key={l.id} className="text-xs"><Link href={leadHref(l.id)} className="font-medium text-navy underline">{l.full_name}</Link> · {l.lead_no} · {stageLabel(l.stage)} · {l.assigned_to ?? "Unassigned"} {i === 0 && <Badge tone="green">Original</Badge>}</li>)}</ul>,
+            <span key="s" className="text-xs">{g.student ? <Link href={`/students/${g.student.id}`} className="text-brand underline">{g.student.full_name} ({g.student.enrollment_no})</Link> : "—"}</span>,
+            <div key="a" className="flex flex-col gap-1">
+              {g.leads.slice(1).map((d) => <form key={d.id} action={mergeDuplicateAction.bind(null, d.id, g.leads[0].id)}><button className="rounded-[5px] border border-line px-2 py-1 text-[11px] hover:bg-slate-50">Merge {d.lead_no} into original</button></form>)}
+              {g.student && g.leads.length === 1 && <span className="text-[11px] text-muted">Already a student — archive the lead from its details.</span>}
+            </div>,
+          ],
+        }))}
+      />
     </Card>
   );
 }
@@ -509,31 +589,47 @@ function counsellors(c: Ctx) {
   const active = c.staff.filter((s) => s.active !== false);
   return (
     <Card title="Counsellor management" bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Staff</th><th className="text-right">Open leads</th><th className="text-right">Pending tasks</th><th className="text-right">Converted</th><th>Settings</th></tr></thead>
-        <tbody>
-          {c.staff.map((s) => {
+      <div className="p-3">
+        <DataGrid
+          fileName="counsellors"
+          columns={[{ key: "staff", label: "Staff" }, { key: "role", label: "Role" }, { key: "open", label: "Open leads", align: "right" }, { key: "tasks", label: "Pending tasks", align: "right" }, { key: "conv", label: "Converted", align: "right" }]}
+          rows={c.staff.map((s) => {
             const mine = c.allLeads.filter((l) => l.assigned_to === s.full_name);
-            return (
-              <tr key={s.id} className={s.active === false ? "bg-slate-50 text-muted" : ""}>
-                <td><div className="font-medium text-navy">{s.full_name}</div><div className="text-[11px] text-muted">{s.designation ?? "—"} {s.active === false && <Badge tone="slate">Deactivated</Badge>}</div></td>
-                <td className="text-right tabular-nums">{mine.filter(isOpen).length}</td>
-                <td className="text-right tabular-nums">{c.tasks.filter((t) => t.assigned_to === s.full_name && t.status === "pending").length}</td>
-                <td className="text-right tabular-nums">{mine.filter((l) => l.stage === "enrolled").length}</td>
-                <td>
-                  <form action={saveCounsellorAction.bind(null, s.id)} className="flex flex-wrap items-center gap-2 text-xs">
-                    <label className="flex items-center gap-1"><input type="checkbox" name="counsellor" defaultChecked={Boolean(s.counsellor)} /> Counsellor</label>
-                    <label className="flex items-center gap-1"><input type="checkbox" name="active" defaultChecked={s.active !== false} /> Active</label>
-                    <label className="flex items-center gap-1">Capacity<input name="lead_capacity" type="number" min={1} max={500} defaultValue={s.lead_capacity ?? 30} className="input w-16 py-1" /></label>
-                    <select name="move_to" aria-label="On deactivation move open leads to" className="input w-auto py-1"><option value="">On deactivation keep leads</option>{active.filter((x) => x.id !== s.id).map((x) => <option key={x.id} value={x.full_name}>Move open leads to {x.full_name}</option>)}</select>
-                    <button className="btn-navy px-2 py-1">Save</button>
-                  </form>
-                </td>
-              </tr>
-            );
+            const open = mine.filter(isOpen).length;
+            const pending = c.tasks.filter((t) => t.assigned_to === s.full_name && t.status === "pending").length;
+            const conv = mine.filter((l) => l.stage === "enrolled").length;
+            return {
+              key: s.id,
+              className: s.active === false ? "text-muted" : "",
+              values: [s.full_name, [s.designation, s.counsellor ? "Counsellor" : null, s.active === false ? "Deactivated" : null].filter(Boolean).join(" · "), open, pending, conv],
+              cells: [
+                <div key="n" className="font-medium text-navy">{s.full_name}</div>,
+                <span key="r" className="text-[11px] text-muted">{s.designation ?? "—"} {s.active === false && <Badge tone="slate">Deactivated</Badge>}</span>,
+                open, pending, conv,
+              ],
+            };
           })}
-        </tbody>
-      </table>
+        />
+      </div>
+      <div className="border-t border-line p-4">
+        <FormGroup title="Counsellor settings" first>
+          {c.staff.map((s) => (
+            <RecordEditor key={s.id} title={s.full_name} meta={[s.designation, s.counsellor ? "Counsellor" : null, `Capacity ${s.lead_capacity ?? 30}`].filter(Boolean).join(" · ")} badge={s.active === false ? <Badge tone="slate">Deactivated</Badge> : undefined}>
+              <form action={saveCounsellorAction.bind(null, s.id)}>
+                <FormGroup title="Allocation settings" first>
+                  <FormGrid cols={4}>
+                    <CheckField label="Counsellor" name="counsellor" checked={Boolean(s.counsellor)} />
+                    <CheckField label="Active" name="active" checked={s.active !== false} />
+                    <TextField label="Capacity" name="lead_capacity" type="number" min={1} max={500} value={s.lead_capacity ?? 30} />
+                    <SelectField label="On deactivation move open leads to" name="move_to" blank="On deactivation keep leads" options={active.filter((x) => x.id !== s.id).map((x) => [x.full_name, `Move open leads to ${x.full_name}`] as const)} />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">Save</button></FormActions>
+              </form>
+            </RecordEditor>
+          ))}
+        </FormGroup>
+      </div>
       <p className="border-t border-line px-3 py-2 text-[11px] text-muted">Deactivated staff keep all their history; they just stop receiving allocations. Staff log in with their own account, and every action is recorded under their name.</p>
     </Card>
   );
@@ -544,23 +640,43 @@ function admissions(c: Ctx) {
   const done = c.leads.filter((l) => l.stage === "enrolled");
   return (
     <div className="grid gap-5 xl:grid-cols-2">
-      <Card title={`Ready for admission (${pending.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Lead</th><th>Stage</th><th>Course</th><th>Counsellor</th><th /></tr></thead>
-          <tbody>
-            {pending.map((l) => <tr key={l.id}><td><LeadLink c={c} id={l.id} /></td><td className="text-xs">{stageLabel(l.stage)}</td><td>{l.course_code ?? "—"}</td><td className="text-xs">{l.assigned_to ?? "—"}</td><td><Link href={`/students/new?lead=${l.id}`} className="btn bg-orange-500 px-2 py-1 text-xs text-white">Convert to admission</Link></td></tr>)}
-            {!pending.length && <tr><td colSpan={5} className="text-center text-muted">No leads waiting for admission.</td></tr>}
-          </tbody>
-        </table>
+      <Card title={`Ready for admission (${pending.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName="ready-for-admission"
+          empty="No leads waiting for admission."
+          columns={[{ key: "lead", label: "Lead" }, { key: "stage", label: "Stage" }, { key: "course", label: "Course" }, { key: "counsellor", label: "Counsellor" }, { key: "go", label: "" }]}
+          rows={pending.map((l) => ({
+            key: l.id,
+            values: [`${l.full_name} ${l.phone ?? ""}`, stageLabel(l.stage), l.course_code, l.assigned_to, ""],
+            cells: [
+              <LeadLink key="l" c={c} id={l.id} />,
+              <span key="s" className="text-xs">{stageLabel(l.stage)}</span>,
+              l.course_code ?? "—",
+              <span key="c" className="text-xs">{l.assigned_to ?? "—"}</span>,
+              <Link key="g" href={`/students/new?lead=${l.id}`} className="btn bg-orange-500 px-2 py-1 text-xs text-white">Convert to admission</Link>,
+            ],
+          }))}
+        />
       </Card>
-      <Card title={`Converted (${done.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Lead</th><th>Source</th><th>Lead → Converted</th><th>Student</th></tr></thead>
-          <tbody>
-            {done.map((l) => <tr key={l.id}><td className="font-medium">{l.full_name}</td><td>{l.source}</td><td className="text-xs">{fmtDate(l.stage_dates.lead)} → {fmtDate(l.stage_dates.enrolled)}</td><td>{l.student_id ? <Link href={`/students/${l.student_id}`} className="text-brand hover:underline">{c.students.find((s) => s.id === l.student_id)?.enrollment_no ?? "Open"}</Link> : "—"}</td></tr>)}
-            {!done.length && <tr><td colSpan={4} className="text-center text-muted">No conversions yet.</td></tr>}
-          </tbody>
-        </table>
+      <Card title={`Converted (${done.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName="converted-leads"
+          empty="No conversions yet."
+          columns={[{ key: "lead", label: "Lead" }, { key: "source", label: "Source" }, { key: "dates", label: "Lead → Converted" }, { key: "student", label: "Student" }]}
+          rows={done.map((l) => {
+            const no = l.student_id ? c.students.find((s) => s.id === l.student_id)?.enrollment_no : undefined;
+            return {
+              key: l.id,
+              values: [l.full_name, l.source, `${l.stage_dates.lead ?? ""} → ${l.stage_dates.enrolled ?? ""}`, no ?? ""],
+              cells: [
+                <Link key="l" href={leadHref(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link>,
+                l.source,
+                <span key="d" className="text-xs">{fmtDate(l.stage_dates.lead)} → {fmtDate(l.stage_dates.enrolled)}</span>,
+                l.student_id ? <Link key="s" href={`/students/${l.student_id}`} className="text-brand hover:underline">{no ?? "Open"}</Link> : "—",
+              ],
+            };
+          })}
+        />
       </Card>
       <p className="text-xs text-muted xl:col-span-2">Converting opens the admission form with the lead&apos;s name, mobile, email, city and course already filled in — nothing is typed twice.</p>
     </div>
@@ -582,30 +698,30 @@ function analytics(c: Ctx) {
         </div>
       </Card>
       <div className="grid gap-5 xl:grid-cols-2">
-        <Card title="Source analysis" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Source</th><th className="text-right">Leads</th><th className="text-right">Interested</th><th className="text-right">Visited</th><th className="text-right">Converted</th><th className="text-right">Conversion</th></tr></thead>
-            <tbody>
-              {[...new Set(L.map((l) => l.source))].map((src) => {
-                const ls = L.filter((l) => l.source === src);
-                const enr = ls.filter((l) => l.stage === "enrolled").length;
-                return <tr key={src}><td><Badge tone={srcTone(src)}>{src}</Badge></td><td className="text-right">{ls.length}</td><td className="text-right">{ls.filter((l) => l.stage_dates?.interested).length}</td><td className="text-right">{ls.filter((l) => l.stage_dates?.visited).length}</td><td className="text-right">{enr}</td><td className="text-right">{pct(enr, ls.length)}%</td></tr>;
-              })}
-            </tbody>
-          </table>
+        <Card title="Source analysis" bodyClass="p-3">
+          <DataGrid
+            fileName="lead-sources"
+            columns={[{ key: "src", label: "Source" }, { key: "n", label: "Leads", align: "right" }, { key: "int", label: "Interested", align: "right" }, { key: "vis", label: "Visited", align: "right" }, { key: "conv", label: "Converted", align: "right" }, { key: "pct", label: "Conversion", align: "right" }]}
+            rows={[...new Set(L.map((l) => l.source))].map((src) => {
+              const ls = L.filter((l) => l.source === src);
+              const enr = ls.filter((l) => l.stage === "enrolled").length;
+              const vals = [src, ls.length, ls.filter((l) => l.stage_dates?.interested).length, ls.filter((l) => l.stage_dates?.visited).length, enr, `${pct(enr, ls.length)}%`];
+              return { key: src, values: vals, cells: [<Badge key="s" tone={srcTone(src)}>{src}</Badge>, ...vals.slice(1)] };
+            })}
+          />
         </Card>
-        <Card title="Counsellor conversion" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Counsellor</th><th className="text-right">Leads</th><th className="text-right">Follow-ups done</th><th className="text-right">Visited</th><th className="text-right">Converted</th><th className="text-right">Conversion</th></tr></thead>
-            <tbody>
-              {c.staff.map((s) => {
-                const ls = L.filter((l) => l.assigned_to === s.full_name);
-                if (!ls.length) return null;
-                const enr = ls.filter((l) => l.stage === "enrolled").length;
-                return <tr key={s.id}><td>{s.full_name}</td><td className="text-right">{ls.length}</td><td className="text-right">{c.acts.filter((a) => a.by_name === s.full_name && a.kind === "follow_up").length}</td><td className="text-right">{ls.filter((l) => l.stage_dates?.visited).length}</td><td className="text-right">{enr}</td><td className="text-right">{pct(enr, ls.length)}%</td></tr>;
-              })}
-            </tbody>
-          </table>
+        <Card title="Counsellor conversion" bodyClass="p-3">
+          <DataGrid
+            fileName="counsellor-conversion"
+            columns={[{ key: "c", label: "Counsellor" }, { key: "n", label: "Leads", align: "right" }, { key: "fu", label: "Follow-ups done", align: "right" }, { key: "vis", label: "Visited", align: "right" }, { key: "conv", label: "Converted", align: "right" }, { key: "pct", label: "Conversion", align: "right" }]}
+            rows={c.staff.flatMap((s) => {
+              const ls = L.filter((l) => l.assigned_to === s.full_name);
+              if (!ls.length) return [];
+              const enr = ls.filter((l) => l.stage === "enrolled").length;
+              const vals = [s.full_name, ls.length, c.acts.filter((a) => a.by_name === s.full_name && a.kind === "follow_up").length, ls.filter((l) => l.stage_dates?.visited).length, enr, `${pct(enr, ls.length)}%`];
+              return [{ key: s.id, values: vals, cells: vals }];
+            })}
+          />
         </Card>
       </div>
     </div>
@@ -614,24 +730,26 @@ function analytics(c: Ctx) {
 
 function history(c: Ctx) {
   return (
-    <Card title={`Allocation history (${c.allocs.length})`} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>When</th><th>Lead</th><th>From → To</th><th>Type</th><th>Deadline · priority</th><th>Instructions</th><th>By</th></tr></thead>
-        <tbody>
-          {c.allocs.slice(0, 300).map((a) => (
-            <tr key={a.id}>
-              <td className="whitespace-nowrap text-xs">{istDateTime(a.created_at)}</td>
-              <td><LeadLink c={c} id={a.lead_id} /></td>
-              <td className="text-xs">{a.from_staff ? `${a.from_staff} → ` : ""}<b>{a.to_staff}</b></td>
-              <td className="text-xs capitalize">{a.mode}</td>
-              <td className="text-xs">{a.deadline ? istDateTime(a.deadline) : "—"} · <Badge tone={PRIORITY_TONE[a.priority]}>{a.priority}</Badge></td>
-              <td className="text-xs">{a.instructions ?? "—"}</td>
-              <td className="text-xs">{a.allocated_by}</td>
-            </tr>
-          ))}
-          {!c.allocs.length && <tr><td colSpan={7} className="text-center text-muted">No allocations yet.</td></tr>}
-        </tbody>
-      </table>
+    <Card title={`Allocation history (${c.allocs.length})`} bodyClass="p-3">
+      <DataGrid
+        fileName="allocation-history"
+        minWidth="min-w-[64rem]"
+        empty="No allocations yet."
+        columns={[{ key: "when", label: "When" }, { key: "lead", label: "Lead" }, { key: "fromto", label: "From → To" }, { key: "mode", label: "Type" }, { key: "dl", label: "Deadline · priority" }, { key: "ins", label: "Instructions" }, { key: "by", label: "By" }]}
+        rows={c.allocs.slice(0, 300).map((a) => ({
+          key: a.id,
+          values: [a.created_at, name(c, a.lead_id)?.full_name, `${a.from_staff ? `${a.from_staff} → ` : ""}${a.to_staff}`, a.mode, `${a.deadline ?? ""} ${a.priority}`, a.instructions, a.allocated_by],
+          cells: [
+            <span key="w" className="whitespace-nowrap text-xs">{istDateTime(a.created_at)}</span>,
+            <LeadLink key="l" c={c} id={a.lead_id} />,
+            <span key="f" className="text-xs">{a.from_staff ? `${a.from_staff} → ` : ""}<b>{a.to_staff}</b></span>,
+            <span key="m" className="text-xs capitalize">{a.mode}</span>,
+            <span key="d" className="text-xs">{a.deadline ? istDateTime(a.deadline) : "—"} · <Badge tone={PRIORITY_TONE[a.priority]}>{a.priority}</Badge></span>,
+            <span key="i" className="text-xs">{a.instructions ?? "—"}</span>,
+            <span key="b" className="text-xs">{a.allocated_by}</span>,
+          ],
+        }))}
+      />
     </Card>
   );
 }
@@ -647,13 +765,27 @@ function audit(c: Ctx) {
         <select name="staff" defaultValue={who} aria-label="Staff" className="input w-auto"><option value="">Everyone</option>{names.map((n) => <option key={n}>{n}</option>)}</select>
         <button className="btn-ghost">Filter</button>
       </form>
-      <Card title={`Audit trail — every lead action with who did it (${list.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>When</th><th>Staff</th><th>Lead</th><th>Action</th><th>Details</th></tr></thead>
-          <tbody>
-            {list.map((a) => <tr key={a.id}><td className="whitespace-nowrap text-xs">{istDateTime(a.created_at)}</td><td className="text-xs">{a.by_name ?? "System"}</td><td><LeadLink c={c} id={a.lead_id} /></td><td className="text-xs capitalize">{a.kind.replace("_", "-")}</td><td className="text-xs">{a.summary}{a.outcome ? ` (${stageLabel(a.outcome)})` : ""}</td></tr>)}
-          </tbody>
-        </table>
+      <Card title={`Audit trail — every lead action with who did it (${list.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName="lead-audit"
+          minWidth="min-w-[56rem]"
+          empty="No lead actions recorded."
+          columns={[{ key: "when", label: "When" }, { key: "staff", label: "Staff" }, { key: "lead", label: "Lead" }, { key: "action", label: "Action" }, { key: "details", label: "Details" }]}
+          rows={list.map((a) => {
+            const details = `${a.summary}${a.outcome ? ` (${stageLabel(a.outcome)})` : ""}`;
+            return {
+              key: a.id,
+              values: [a.created_at, a.by_name ?? "System", name(c, a.lead_id)?.full_name, a.kind.replace("_", "-"), details],
+              cells: [
+                <span key="w" className="whitespace-nowrap text-xs">{istDateTime(a.created_at)}</span>,
+                <span key="s" className="text-xs">{a.by_name ?? "System"}</span>,
+                <LeadLink key="l" c={c} id={a.lead_id} />,
+                <span key="a" className="text-xs capitalize">{a.kind.replace("_", "-")}</span>,
+                <span key="d" className="text-xs">{details}</span>,
+              ],
+            };
+          })}
+        />
       </Card>
     </>
   );
@@ -661,22 +793,24 @@ function audit(c: Ctx) {
 
 function archive(c: Ctx) {
   return (
-    <Card title={`Archived leads (${c.archived.length})`} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Lead</th><th>Stage</th><th>Archived</th><th>Reason</th><th /></tr></thead>
-        <tbody>
-          {c.archived.map((l) => (
-            <tr key={l.id}>
-              <td><Link href={c.linkTo(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link><div className="text-[11px] text-muted">{l.lead_no} · {l.phone}</div></td>
-              <td className="text-xs">{stageLabel(l.stage)}</td>
-              <td className="text-xs">{fmtDate(l.archived_at)}</td>
-              <td className="text-xs">{l.archive_reason ?? "—"}{l.duplicate_of && <div className="text-muted">Duplicate of <Link href={c.linkTo(l.duplicate_of)} className="underline">original</Link></div>}</td>
-              <td><form action={restoreLeadAction.bind(null, l.id)}><button className="text-xs font-medium text-brand underline">Restore</button></form></td>
-            </tr>
-          ))}
-          {!c.archived.length && <tr><td colSpan={5} className="text-center text-muted">Nothing archived. History is never deleted — archived leads keep all their conversations.</td></tr>}
-        </tbody>
-      </table>
+    <Card title={`Archived leads (${c.archived.length})`} bodyClass="p-3">
+      <DataGrid
+        fileName="archived-leads"
+        minWidth="min-w-[48rem]"
+        empty="Nothing archived. History is never deleted — archived leads keep all their conversations."
+        columns={[{ key: "lead", label: "Lead" }, { key: "stage", label: "Stage" }, { key: "archived", label: "Archived" }, { key: "reason", label: "Reason" }, { key: "act", label: "" }]}
+        rows={c.archived.map((l) => ({
+          key: l.id,
+          values: [`${l.full_name} ${l.lead_no ?? ""} ${l.phone ?? ""}`, stageLabel(l.stage), l.archived_at ?? "", `${l.archive_reason ?? ""}${l.duplicate_of ? " Duplicate of original" : ""}`, ""],
+          cells: [
+            <span key="l"><Link href={leadHref(l.id)} className="font-medium text-navy hover:text-brand">{l.full_name}</Link><div className="text-[11px] text-muted">{l.lead_no} · {l.phone}</div></span>,
+            <span key="s" className="text-xs">{stageLabel(l.stage)}</span>,
+            <span key="a" className="text-xs">{fmtDate(l.archived_at)}</span>,
+            <span key="r" className="text-xs">{l.archive_reason ?? "—"}{l.duplicate_of && <div className="text-muted">Duplicate of <Link href={leadHref(l.duplicate_of)} className="underline">original</Link></div>}</span>,
+            <form key="f" action={restoreLeadAction.bind(null, l.id)}><button className="text-xs font-medium text-brand underline">Restore</button></form>,
+          ],
+        }))}
+      />
     </Card>
   );
 }

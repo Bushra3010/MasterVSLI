@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { Badge, Card, PageHeader } from "@/components/ui";
+import { DataGrid } from "@/components/data-grid";
+import { FormSection } from "@/components/form-sections";
+import { Badge, PageHeader } from "@/components/ui";
 import { createIncentiveRepo, currentMonth, monthName, monthOf } from "@/lib/incentives";
 import { fmtDate } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -39,8 +41,7 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Commission & earnings" subtitle={admin ? "Every commission entry for all HR staff" : `Your commission ledger${mine ? ` — ${mine.full_name}` : ""}`} />
-      <IncentiveTabs active="earnings" admin={admin} />
+      <PageHeader title="HR Incentive Management 360°" subtitle={admin ? "Commission & earnings — every commission entry for all HR staff" : `Commission & earnings — your commission ledger${mine ? ` — ${mine.full_name}` : ""}`} tabs={<IncentiveTabs active="earnings" admin={admin} />} />
       {sp.saved && SAVED[sp.saved] && <div role="status" className="mb-4 rounded-[5px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{SAVED[sp.saved]}.</div>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -72,68 +73,65 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
             ))}
           </div>
 
-          <div className="overflow-x-auto rounded-[5px] border border-line bg-white shadow-sm">
-            <table className="w-full min-w-[46rem] text-xs">
-              <thead>
-                <tr className="border-b border-line bg-slate-50 text-left text-muted">
-                  <th className="px-3 py-2 font-medium">Date</th>
-                  {admin && <th className="px-3 py-2 font-medium">Staff</th>}
-                  <th className="px-3 py-2 font-medium">Activity / details</th>
-                  <th className="px-3 py-2 text-right font-medium">Qty</th>
-                  <th className="px-3 py-2 text-right font-medium">Commission</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((e) => (
-                  <tr key={e.id} className="border-b border-line align-top last:border-0">
-                    <td className="px-3 py-2 whitespace-nowrap text-muted">{fmtDate(e.occurred_on)}</td>
-                    {admin && <td className="px-3 py-2 text-navy">{name(e.staff_id)}</td>}
-                    <td className="px-3 py-2">
-                      <div className="font-medium text-navy">{e.label}{e.category ? <span className="ml-1 font-normal text-muted capitalize">· {e.category}</span> : null}</div>
-                      {e.ref_label && <div className="text-muted">{e.ref_label}</div>}
-                      {e.proof_url && <a href={e.proof_url} target="_blank" rel="noreferrer" className="text-brand underline">Proof</a>}
-                      <div className="text-[10px] text-muted">by {e.created_by ?? "—"}{e.decided_by && e.status !== "pending" ? ` · ${e.status} by ${e.decided_by}` : ""}</div>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{Number(e.quantity).toLocaleString("en-IN")}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-emerald-700 tabular-nums">{money(e.amount)}</td>
-                    <td className="px-3 py-2"><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap justify-end gap-1">
-                        {admin && e.status === "pending" && (
-                          <>
-                            <form action={decideAction.bind(null, e.id, "approved")} className="flex gap-1">
-                              <input type="hidden" name="back" value={here} />
-                              <input name="amount" type="number" min={0} defaultValue={e.amount} aria-label={`Amount for ${e.label}`} className="input w-20 py-1 text-xs" />
-                              <button className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">Approve</button>
-                            </form>
-                            <form action={decideAction.bind(null, e.id, "rejected")}>
-                              <input type="hidden" name="back" value={here} />
-                              <button className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">Reject</button>
-                            </form>
-                          </>
-                        )}
-                        {(admin ? e.status !== "paid" : e.status === "pending") && (
-                          <form action={deleteEntryAction.bind(null, e.id)}>
-                            <input type="hidden" name="back" value={here} />
-                            <button className="px-1 py-1 text-[11px] text-muted underline hover:text-red-600">Remove</button>
-                          </form>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {!rows.length && <tr><td colSpan={admin ? 7 : 6} className="px-3 py-4 text-center text-muted">No entries for these filters.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+          <DataGrid
+            fileName={`commission-${month}`}
+            minWidth="min-w-[46rem]"
+            empty="No entries for these filters."
+            footer={<>Commission {money(rows.reduce((a, e) => a + e.amount, 0))}</>}
+            columns={[
+              { key: "d", label: "Date" },
+              ...(admin ? [{ key: "s", label: "Staff" }] : []),
+              { key: "a", label: "Activity / details" },
+              { key: "q", label: "Qty", align: "right" as const },
+              { key: "c", label: "Commission", align: "right" as const },
+              { key: "st", label: "Status" },
+              { key: "x", label: "" },
+            ]}
+            rows={rows.map((e) => ({
+              key: e.id,
+              values: [e.occurred_on, ...(admin ? [name(e.staff_id)] : []), [e.label, e.category, e.ref_label].filter(Boolean).join(" · "), Number(e.quantity), e.amount, e.status, ""],
+              cells: [
+                <span key="d" className="whitespace-nowrap text-muted">{fmtDate(e.occurred_on)}</span>,
+                ...(admin ? [<span key="s" className="text-navy">{name(e.staff_id)}</span>] : []),
+                <div key="a">
+                  <div className="font-medium text-navy">{e.label}{e.category ? <span className="ml-1 font-normal text-muted capitalize">· {e.category}</span> : null}</div>
+                  {e.ref_label && <div className="text-muted">{e.ref_label}</div>}
+                  {e.proof_url && <a href={e.proof_url} target="_blank" rel="noreferrer" className="text-brand underline">Proof</a>}
+                  <div className="text-[10px] text-muted">by {e.created_by ?? "—"}{e.decided_by && e.status !== "pending" ? ` · ${e.status} by ${e.decided_by}` : ""}</div>
+                </div>,
+                Number(e.quantity).toLocaleString("en-IN"),
+                <span key="c" className="font-semibold text-emerald-700">{money(e.amount)}</span>,
+                <Badge key="st" tone={STATUS_TONE[e.status]}>{e.status}</Badge>,
+                <div key="x" className="flex flex-wrap justify-end gap-1">
+                  {admin && e.status === "pending" && (
+                    <>
+                      <form action={decideAction.bind(null, e.id, "approved")} className="flex gap-1">
+                        <input type="hidden" name="back" value={here} />
+                        <input name="amount" type="number" min={0} defaultValue={e.amount} aria-label={`Amount for ${e.label}`} className="input w-20 py-1 text-xs" />
+                        <button className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">Approve</button>
+                      </form>
+                      <form action={decideAction.bind(null, e.id, "rejected")}>
+                        <input type="hidden" name="back" value={here} />
+                        <button className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">Reject</button>
+                      </form>
+                    </>
+                  )}
+                  {(admin ? e.status !== "paid" : e.status === "pending") && (
+                    <form action={deleteEntryAction.bind(null, e.id)}>
+                      <input type="hidden" name="back" value={here} />
+                      <button className="px-1 py-1 text-[11px] text-muted underline hover:text-red-600">Remove</button>
+                    </form>
+                  )}
+                </div>,
+              ],
+            }))}
+          />
           {admin && <p className="text-xs text-muted">Pay out approved commission month-wise from the <Link href="/incentives/admin" className="text-brand underline">Admin Panel</Link>.</p>}
         </div>
 
-        <Card title="Log an activity">
+        <FormSection title="Log an activity" className="self-start">
           <LogActivityForm rules={rules} back={here} staff={admin ? staff : undefined} />
-        </Card>
+        </FormSection>
       </div>
     </>
   );

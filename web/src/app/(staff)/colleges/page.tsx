@@ -1,8 +1,9 @@
 import { FileText, Mail, MessageCircle, Phone, Plus, Trophy } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { I, Save } from "@/components/form-bits";
-import { Badge, Card, Empty, Field, PageHeader, Stat } from "@/components/ui";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordHeader, SelectField, TextField } from "@/components/form-sections";
+import { DataGrid } from "@/components/data-grid";
+import { Badge, Card, Empty, Field, ModuleTabs, PageHeader, Stat } from "@/components/ui";
 import { daysBetween, fmtDate, todayISO } from "@/lib/format";
 import { waNumber } from "@/lib/messaging";
 import { getRepo } from "@/lib/server";
@@ -74,53 +75,83 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
   const sel = colleges.find((c) => c.id === sp.id) ?? colleges[0];
   const studentsOf = (id: string) => students.filter((s) => s.college_id === id);
   const collegeSel = (v?: string) => (
-    <select name="college_id" defaultValue={v ?? sel?.id} required aria-label="College" className="input w-auto py-1.5">
-      {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-    </select>
+    <SelectField label="College" name="college_id" value={v ?? sel?.id} required options={colleges.map((c) => [c.id, c.name] as const)} />
   );
 
   return (
     <>
-      <PageHeader title="College Management 360°" subtitle="Colleges, pipeline, contacts, students & alumni, references, incoming data, targets, MoUs, seminars, admissions, placements and staff reports in one place." />
+      <PageHeader
+        title="College Management 360°"
+        subtitle="Colleges, pipeline, contacts, students & alumni, references, incoming data, targets, MoUs, seminars, admissions, placements and staff reports in one place."
+        tabs={<ModuleTabs label="College management sections" items={TABS.map(([k, l]) => ({ href: `/colleges?tab=${k}`, label: l, active: tab === k }))} />}
+      />
       <Flash sp={sp} />
-      <nav className="mb-4 grid grid-cols-2 gap-1 rounded-[5px] border border-line bg-white p-1.5 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label="College management sections">
-        {TABS.map(([k, l]) => (
-          <Link key={k} href={`/colleges?tab=${k}`} className={`rounded-[5px] px-2.5 py-1.5 text-[13px] ${tab === k ? "bg-brand font-medium text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{l}</Link>
-        ))}
-      </nav>
       {COLLEGE_TABS[tab] && COLLEGE_TABS[tab](ctx)}
 
+      {tab === "colleges" && (
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <Stat label="Colleges" value={colleges.length} />
+          <Stat label="Partners" value={colleges.filter((c) => c.status === "partner").length} tone="green" />
+          <Stat label="Prospects" value={colleges.filter((c) => c.status === "prospect").length} tone="blue" />
+          <Stat label="Unassigned" value={colleges.filter((c) => !c.assigned_to).length} tone="amber" />
+          <Stat label="Active MoUs" value={mous.filter((m) => mouTone(m.status, m.end_date)[1] === "Active").length} tone="green" />
+          <Stat label="Students" value={students.filter((s) => s.college_id).length} tone="blue" />
+        </div>
+      )}
       {tab === "colleges" && (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <Card title={`College Master (${colleges.length})`} bodyClass="p-0 overflow-x-auto">
             <form className="flex gap-2 border-b border-line p-3"><input type="hidden" name="tab" value="master" /><input name="q" defaultValue={q} placeholder="Search college (name / location / code)" aria-label="Search colleges" className="input" /></form>
-            <table className="table">
-              <thead><tr><th>#</th><th>College</th><th>Location</th><th>Stage</th><th>Staff</th><th>MoU</th><th>Students</th><th>Status</th></tr></thead>
-              <tbody>
-                {colleges.filter((c) => !q || [c.name, c.city, c.code].some((v) => v?.toLowerCase().includes(q))).map((c, k) => {
+            <div className="p-3">
+              <DataGrid
+                fileName="college-master"
+                minWidth="min-w-[48rem]"
+                empty="No colleges match."
+                columns={[
+                  { key: "n", label: "#", align: "right" }, { key: "college", label: "College" }, { key: "loc", label: "Location" }, { key: "stage", label: "Stage" },
+                  { key: "staff", label: "Staff" }, { key: "mou", label: "MoU" }, { key: "students", label: "Students", align: "right" }, { key: "status", label: "Status" },
+                ]}
+                rows={colleges.filter((c) => !q || [c.name, c.city, c.code].some((v) => v?.toLowerCase().includes(q))).map((c, k) => {
                   const m = mous.find((x) => x.college_id === c.id);
                   const [tone, label] = m ? mouTone(m.status, m.end_date) : (["slate", "None"] as const);
-                  return (
-                    <tr key={c.id} className={c.id === sel?.id ? "bg-orange-50" : ""}>
-                      <td>{k + 1}</td>
-                      <td><Link href={`/colleges?tab=master&id=${c.id}`} className="font-medium text-navy hover:text-brand">{c.name}</Link></td>
-                      <td>{[c.city, c.state].filter(Boolean).join(", ")}</td>
-                      <td className="text-xs">{collegeStageLabel(c.stage ?? (c.status === "partner" ? "mou_signed" : "new"))}</td>
-                      <td className="text-xs">{c.assigned_to ?? <span className="text-amber-700">—</span>}</td>
-                      <td><Badge tone={tone}>{label}</Badge></td>
-                      <td>{studentsOf(c.id).length}</td>
-                      <td><Badge tone={c.status === "partner" ? "green" : "slate"}>{c.status}</Badge></td>
-                    </tr>
-                  );
+                  const loc = [c.city, c.state].filter(Boolean).join(", ");
+                  const stage = collegeStageLabel(c.stage ?? (c.status === "partner" ? "mou_signed" : "new"));
+                  return {
+                    key: c.id,
+                    className: c.id === sel?.id ? "bg-orange-50" : undefined,
+                    values: [k + 1, `${c.name} ${c.code ?? ""}`, loc, stage, c.assigned_to, label, studentsOf(c.id).length, c.status],
+                    cells: [
+                      k + 1,
+                      <span key="c">
+                        <Link href={`/colleges/${c.id}`} className="font-medium text-navy hover:text-brand">{c.name}</Link>
+                        <Link href={`/colleges?tab=master&id=${c.id}`} className="ml-1.5 text-[11px] text-muted hover:text-brand" title="Show the College 360 panel here">360</Link>
+                      </span>,
+                      loc,
+                      <span key="s" className="text-xs">{stage}</span>,
+                      <span key="a" className="text-xs">{c.assigned_to ?? <span className="text-amber-700">—</span>}</span>,
+                      <Badge key="m" tone={tone}>{label}</Badge>,
+                      studentsOf(c.id).length,
+                      <Badge key="st" tone={c.status === "partner" ? "green" : "slate"}>{c.status}</Badge>,
+                    ],
+                  };
                 })}
-              </tbody>
-            </table>
+              />
+            </div>
             {ctx.admin && (
               <details id="allocate" className="border-t border-line p-3">
                 <summary className="cursor-pointer text-sm font-medium text-brand">Allocate colleges to staff</summary>
-                <form action={allocateCollegesAction} className="mt-2 space-y-2 text-xs">
-                  <div className="grid max-h-48 grid-cols-2 gap-1 overflow-y-auto">{colleges.map((c) => <label key={c.id} className="flex items-center gap-1.5"><input type="checkbox" name="ids" value={c.id} defaultChecked={!c.assigned_to} /> {c.name} <span className="text-muted">({c.assigned_to ?? "unassigned"})</span></label>)}</div>
-                  <div className="flex gap-2"><select name="to" required aria-label="Staff" className="input py-1.5"><option value="">Allocate to…</option>{staff.filter((x) => x.active !== false).map((x) => <option key={x.id}>{x.full_name}</option>)}</select><button className="btn-primary">Allocate</button></div>
+                <form action={allocateCollegesAction} className="mt-3">
+                  <FormGroup title="Colleges to allocate" first>
+                    <div className="grid max-h-48 grid-cols-2 gap-1 overflow-y-auto text-xs">{colleges.map((c) => <label key={c.id} className="flex items-center gap-1.5"><input type="checkbox" name="ids" value={c.id} defaultChecked={!c.assigned_to} /> {c.name} <span className="text-muted">({c.assigned_to ?? "unassigned"})</span></label>)}</div>
+                  </FormGroup>
+                  <FormGroup title="Staff member">
+                    <FormGrid cols={2}>
+                      <SelectField label="Allocate to" name="to" required blank="Allocate to…">
+                        {staff.filter((x) => x.active !== false).map((x) => <option key={x.id}>{x.full_name}</option>)}
+                      </SelectField>
+                    </FormGrid>
+                  </FormGroup>
+                  <FormActions><button className="btn-primary">Allocate</button></FormActions>
                 </form>
               </details>
             )}
@@ -131,20 +162,24 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
           </Card>
 
           {sel && (
-            <section className="space-y-4 rounded-[5px] border-2 border-orange-300 bg-white p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-medium text-navy">{sel.name}</h2>
-                  <div className="text-sm text-muted">{[sel.city, sel.state].filter(Boolean).join(", ")}</div>
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                    <Badge tone={sel.status === "partner" ? "green" : "slate"}>{sel.status === "partner" ? "Partner college" : sel.status}</Badge>
-                    <span className="rounded-[5px] border border-line px-2 py-0.5">Code {sel.code ?? "—"}</span>
-                    <span className="rounded-[5px] border border-line px-2 py-0.5">{sel.affiliation ?? "—"}</span>
-                    <span className="rounded-[5px] border border-line px-2 py-0.5">{sel.college_type ?? "—"}</span>
-                    <span className="rounded-[5px] border border-line px-2 py-0.5">Since {fmtDate(sel.since)}</span>
-                  </div>
+            <section className="space-y-4" aria-label={`${sel.name} – College 360°`}>
+              <div>
+                <RecordHeader
+                  name={<Link href={`/colleges/${sel.id}`} className="hover:text-brand hover:underline">{sel.name}</Link>}
+                  code={sel.code ?? undefined}
+                  photo={sel.name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+                  status={<Badge tone={sel.status === "partner" ? "green" : "slate"}>{sel.status === "partner" ? "Partner college" : sel.status}</Badge>}
+                >
+                  <Link href={`/colleges/${sel.id}`} className="btn-ghost text-xs">Open college record</Link>
+                  <details className="relative"><summary className="btn-ghost cursor-pointer text-xs">Edit college</summary><div className="absolute right-0 z-20 mt-2 w-[min(32rem,85vw)] rounded-[9px] border border-[#dce4ed] bg-white p-4 shadow-lg"><CollegeForm c={sel} /></div></details>
+                </RecordHeader>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-[12px] text-[#475569]">
+                  <span>Location: <b>{[sel.city, sel.state].filter(Boolean).join(", ") || "—"}</b></span>
+                  <span>Code: <b>{sel.code ?? "—"}</b></span>
+                  <span>Affiliation: <b>{sel.affiliation ?? "—"}</b></span>
+                  <span>Type: <b>{sel.college_type ?? "—"}</b></span>
+                  <span>Since: <b>{fmtDate(sel.since)}</b></span>
                 </div>
-                <details><summary className="btn-ghost cursor-pointer text-xs">Edit college</summary><div className="mt-2 w-80"><CollegeForm c={sel} /></div></details>
               </div>
               <College360 c={ctx} x={sel} />
               <div className="grid gap-4 lg:grid-cols-2">
@@ -189,47 +224,77 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
       )}
 
       {tab === "contacts" && (
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <Stat label="TPO contacts" value={tpos.length} />
+          <Stat label="Primary" value={tpos.filter((t) => t.is_primary).length} tone="blue" />
+          <Stat label="Connected" value={tpos.filter((t) => t.call_status === "connected").length} tone="green" />
+          <Stat label="Not connected" value={tpos.filter((t) => t.call_status === "non_connected").length} tone="red" />
+          <Stat label="Phone missing" value={tpos.filter((t) => !t.phone).length} tone="amber" />
+          <Stat label="Follow-ups due" value={tpos.filter((t) => t.next_follow_up && t.next_follow_up <= todayISO()).length} tone="amber" />
+        </div>
+      )}
+      {tab === "contacts" && (
         <Card title={`TPO Contacts (${tpos.length})`} bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>#</th><th>Contact</th><th>Designation · dept</th><th>College</th><th>Phone</th><th>Email</th><th>Call status</th><th>Next follow-up</th><th>Status</th><th /></tr></thead>
-            <tbody>
-              {tpos.map((t, k) => (
-                <tr key={t.id}>
-                  <td>{k + 1}</td>
-                  <td className="font-medium">{t.name}{t.is_primary && <Badge tone="green">Primary</Badge>}</td>
-                  <td className="text-xs">{t.designation}{t.department ? ` · ${t.department}` : ""}</td>
-                  <td>{cname.get(t.college_id)}</td>
-                  <td>{t.phone ?? <Badge tone="red">Missing</Badge>}</td>
-                  <td className="text-xs">{t.email}</td>
-                  <td className="whitespace-nowrap text-xs">
-                    <Badge tone={t.call_status === "connected" ? "green" : t.call_status === "non_connected" ? "red" : "slate"}>{t.call_status === "connected" ? "Connected" : t.call_status === "non_connected" ? "Not connected" : "Not called"}</Badge>
-                    <div className="mt-1 flex gap-1">
-                      <form action={setContactStatusAction.bind(null, t.id, "connected")}><button className="rounded border border-emerald-300 px-1.5 text-[11px] text-emerald-700">Connected</button></form>
-                      <form action={setContactStatusAction.bind(null, t.id, "non_connected")}><button className="rounded border border-red-200 px-1.5 text-[11px] text-red-700">No answer</button></form>
-                    </div>
-                  </td>
-                  <td className="text-xs">{t.next_follow_up ? fmtDate(t.next_follow_up) : "—"}</td>
-                  <td><Badge tone={t.active ? "green" : "slate"}>{t.active ? "Active" : "Inactive"}</Badge></td>
-                  <td className="whitespace-nowrap">
-                    <Link href={`/colleges?tab=tpo&tpo=${t.id}`} className="text-xs text-brand hover:underline">History ({interactions.filter((i) => i.tpo_id === t.id).length})</Link>
-                    {" · "}<CollegeLoginButton tpoId={t.id} />
-                    {" · "}<form action={deleteRowAction.bind(null, "tpo_contacts", t.id)} className="inline"><button className="text-xs text-muted hover:text-brand">Delete</button></form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <form action={saveRowAction.bind(null, "tpo_contacts")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-            {collegeSel()}
-            <I name="name" required placeholder="TPO name" w="w-40" />
-            <I name="designation" placeholder="Designation" w="w-44" />
-            <I name="department" placeholder="Department" w="w-28" />
-            <I name="phone" placeholder="Phone" w="w-32" />
-            <I name="email" type="email" placeholder="Email" w="w-44" />
-            <I name="next_follow_up" type="date" placeholder="Next follow-up" w="w-36" />
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="is_primary" /> Primary</label>
+          <div className="p-3">
+            <DataGrid
+              fileName="tpo-contacts"
+              minWidth="min-w-[64rem]"
+              empty="No TPO contacts yet."
+              columns={[
+                { key: "n", label: "#", align: "right" }, { key: "contact", label: "Contact" }, { key: "desig", label: "Designation · dept" }, { key: "college", label: "College" },
+                { key: "phone", label: "Phone" }, { key: "email", label: "Email" }, { key: "call", label: "Call status" }, { key: "next", label: "Next follow-up" },
+                { key: "status", label: "Status" }, { key: "act", label: "Actions" },
+              ]}
+              rows={tpos.map((t, k) => {
+                const call = t.call_status === "connected" ? "Connected" : t.call_status === "non_connected" ? "Not connected" : "Not called";
+                return {
+                  key: t.id,
+                  values: [k + 1, `${t.name}${t.is_primary ? " Primary" : ""}`, `${t.designation ?? ""}${t.department ? ` · ${t.department}` : ""}`, cname.get(t.college_id), t.phone ?? "Missing", t.email, call, t.next_follow_up, t.active ? "Active" : "Inactive", ""],
+                  cells: [
+                    k + 1,
+                    <span key="n" className="font-medium">{t.name}{t.is_primary && <Badge tone="green">Primary</Badge>}</span>,
+                    <span key="d" className="text-xs">{t.designation}{t.department ? ` · ${t.department}` : ""}</span>,
+                    cname.get(t.college_id),
+                    t.phone ?? <Badge key="p" tone="red">Missing</Badge>,
+                    <span key="e" className="text-xs">{t.email}</span>,
+                    <span key="cs" className="whitespace-nowrap text-xs">
+                      <Badge tone={t.call_status === "connected" ? "green" : t.call_status === "non_connected" ? "red" : "slate"}>{call}</Badge>
+                      <div className="mt-1 flex gap-1">
+                        <form action={setContactStatusAction.bind(null, t.id, "connected")}><button className="rounded border border-emerald-300 px-1.5 text-[11px] text-emerald-700">Connected</button></form>
+                        <form action={setContactStatusAction.bind(null, t.id, "non_connected")}><button className="rounded border border-red-200 px-1.5 text-[11px] text-red-700">No answer</button></form>
+                      </div>
+                    </span>,
+                    <span key="f" className="text-xs">{t.next_follow_up ? fmtDate(t.next_follow_up) : "—"}</span>,
+                    <Badge key="s" tone={t.active ? "green" : "slate"}>{t.active ? "Active" : "Inactive"}</Badge>,
+                    <span key="a" className="whitespace-nowrap">
+                      <Link href={`/colleges?tab=tpo&tpo=${t.id}`} className="text-xs text-brand hover:underline">History ({interactions.filter((i) => i.tpo_id === t.id).length})</Link>
+                      {" · "}<CollegeLoginButton tpoId={t.id} />
+                      {" · "}<form action={deleteRowAction.bind(null, "tpo_contacts", t.id)} className="inline"><button className="text-xs text-muted hover:text-brand">Delete</button></form>
+                    </span>,
+                  ],
+                };
+              })}
+            />
+          </div>
+          <form action={saveRowAction.bind(null, "tpo_contacts")} className="border-t border-line p-4">
+            <FormGroup title="Add a TPO contact" first>
+              <FormGrid cols={4}>
+                {collegeSel()}
+                <TextField label="TPO name" name="name" required />
+                <TextField label="Designation" name="designation" placeholder="e.g. Training & Placement Officer" />
+                <TextField label="Department" name="department" placeholder="e.g. ECE" />
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Contact details">
+              <FormGrid cols={4}>
+                <TextField label="Phone" name="phone" />
+                <TextField label="Email" name="email" type="email" />
+                <TextField label="Next follow-up" name="next_follow_up" type="date" />
+                <CheckField label="Primary contact" name="is_primary" />
+              </FormGrid>
+            </FormGroup>
             <input type="hidden" name="active" value="on" />
-            <Save label="+ Add TPO Contact" />
+            <FormActions><button className="btn-primary">+ Add TPO Contact</button></FormActions>
           </form>
         </Card>
       )}
@@ -240,59 +305,105 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
         const hist = interactions.filter((i) => i.tpo_id === t.id);
         return (
           <Card title={`Interaction history – ${t.name} (${cname.get(t.college_id)})`} className="mt-5" bodyClass="p-0 overflow-x-auto">
-            <form action={saveRowAction.bind(null, "tpo_interactions")} className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+            <form action={saveRowAction.bind(null, "tpo_interactions")} className="border-b border-line p-4">
               <input type="hidden" name="tpo_id" value={t.id} />
-              <I name="on_date" type="date" value={todayISO()} placeholder="Date" w="w-36" />
-              <select name="mode" aria-label="Mode" className="input w-auto py-1.5"><option value="call">Call</option><option value="visit">Campus visit</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="meeting">Meeting</option></select>
-              <I name="summary" required placeholder="What was discussed?" w="min-w-56 flex-1" />
-              <I name="next_follow_up" type="date" placeholder="Next follow-up" w="w-36" />
-              <Save label="+ Log interaction" />
+              <FormGroup title="Log an interaction" first>
+                <FormGrid cols={4}>
+                  <TextField label="Date" name="on_date" type="date" value={todayISO()} />
+                  <SelectField label="Mode" name="mode" options={[["call", "Call"], ["visit", "Campus visit"], ["email", "Email"], ["whatsapp", "WhatsApp"], ["meeting", "Meeting"]]} />
+                  <TextField label="Next follow-up" name="next_follow_up" type="date" />
+                  <TextField label="Summary" name="summary" required placeholder="What was discussed?" wide="full" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Log interaction</button></FormActions>
             </form>
-            <table className="table">
-              <thead><tr><th>Date</th><th>Mode</th><th>Summary</th><th>Next follow-up</th><th>By</th></tr></thead>
-              <tbody>
-                {hist.map((h) => <tr key={h.id}><td className="whitespace-nowrap">{fmtDate(h.on_date)}</td><td className="capitalize">{h.mode}</td><td className="text-sm">{h.summary}</td><td>{fmtDate(h.next_follow_up)}</td><td className="text-xs">{h.by_name ?? "—"}</td></tr>)}
-                {!hist.length && <tr><td colSpan={5} className="text-center text-muted">No interactions logged yet.</td></tr>}
-              </tbody>
-            </table>
+            <div className="p-3">
+              <DataGrid
+                fileName="tpo-interactions"
+                empty="No interactions logged yet."
+                columns={[{ key: "date", label: "Date" }, { key: "mode", label: "Mode" }, { key: "summary", label: "Summary" }, { key: "next", label: "Next follow-up" }, { key: "by", label: "By" }]}
+                rows={hist.map((h) => ({
+                  key: h.id,
+                  values: [h.on_date, h.mode, h.summary, h.next_follow_up, h.by_name],
+                  cells: [
+                    <span key="d" className="whitespace-nowrap">{fmtDate(h.on_date)}</span>,
+                    <span key="m" className="capitalize">{h.mode}</span>,
+                    <span key="s" className="text-sm">{h.summary}</span>,
+                    fmtDate(h.next_follow_up),
+                    <span key="b" className="text-xs">{h.by_name ?? "—"}</span>,
+                  ],
+                }))}
+              />
+            </div>
           </Card>
         );
       })()}
 
       {tab === "mou" && (
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <Stat label="MoUs & agreements" value={mous.length} />
+          <Stat label="Active" value={mous.filter((m) => mouTone(m.status, m.end_date)[1] === "Active").length} tone="green" />
+          <Stat label="Expiring (90 days)" value={mous.filter((m) => mouTone(m.status, m.end_date)[1] === "Expiring").length} tone="amber" />
+          <Stat label="Expired" value={mous.filter((m) => mouTone(m.status, m.end_date)[1] === "Expired").length} tone="red" />
+          <Stat label="In progress" value={mous.filter((m) => ["draft", "review", "shared"].includes(m.status)).length} tone="blue" />
+          <Stat label="Signed copy on file" value={mous.filter((m) => m.document_path || m.document_url).length} />
+        </div>
+      )}
+      {tab === "mou" && (
         <Card title="MoU & Agreement List" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>#</th><th>College</th><th>Agreement type</th><th>MoU no.</th><th>Start</th><th>End</th><th>Status</th><th>Document</th><th /></tr></thead>
-            <tbody>
-              {mous.map((m, k) => {
+          <div className="p-3">
+            <DataGrid
+              fileName="mou-list"
+              minWidth="min-w-[60rem]"
+              empty="No MoUs yet."
+              columns={[
+                { key: "n", label: "#", align: "right" }, { key: "college", label: "College" }, { key: "type", label: "Agreement type" }, { key: "no", label: "MoU no." },
+                { key: "start", label: "Start" }, { key: "end", label: "End" }, { key: "status", label: "Status" }, { key: "doc", label: "Document" }, { key: "act", label: "" },
+              ]}
+              rows={mous.map((m, k) => {
                 const [tone, label] = mouTone(m.status, m.end_date);
-                return (
-                  <tr key={m.id}>
-                    <td>{k + 1}</td><td className="font-medium">{cname.get(m.college_id)}</td><td className="text-xs">{m.agreement_type}</td><td className="font-mono text-xs">{m.mou_no}</td>
-                    <td>{fmtDate(m.start_date)}</td><td>{fmtDate(m.end_date)}</td><td><Badge tone={tone}>{label}</Badge></td>
-                    <td className="whitespace-nowrap">
+                return {
+                  key: m.id,
+                  values: [k + 1, cname.get(m.college_id), m.agreement_type, m.mou_no, m.start_date, m.end_date, label, m.document_path ? "Signed copy" : m.document_url ? "Link" : "", ""],
+                  cells: [
+                    k + 1,
+                    <span key="c" className="font-medium">{cname.get(m.college_id)}</span>,
+                    <span key="t" className="text-xs">{m.agreement_type}</span>,
+                    <span key="no" className="font-mono text-xs">{m.mou_no}</span>,
+                    fmtDate(m.start_date),
+                    fmtDate(m.end_date),
+                    <Badge key="s" tone={tone}>{label}</Badge>,
+                    <span key="d" className="block whitespace-nowrap">
                       {m.document_path ? <a href={`/api/mou/${m.id}`} target="_blank" rel="noreferrer" className="text-xs text-brand hover:underline"><FileText size={12} className="inline" /> Signed copy</a> : m.document_url ? <a href={m.document_url} target="_blank" rel="noreferrer" className="text-xs text-brand hover:underline"><FileText size={12} className="inline" /> Link</a> : null}
                       <form action={uploadMouAction.bind(null, m.id)} className="mt-1 flex items-center gap-1">
                         <input type="file" name="file" required accept=".pdf,image/*,.doc,.docx" aria-label="Signed MoU file" className="w-36 text-[10px]" />
                         <button className="text-[11px] text-brand hover:underline">Upload</button>
                       </form>
-                    </td>
-                    <td><form action={deleteRowAction.bind(null, "mous", m.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form></td>
-                  </tr>
-                );
+                    </span>,
+                    <form key="x" action={deleteRowAction.bind(null, "mous", m.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form>,
+                  ],
+                };
               })}
-            </tbody>
-          </table>
-          <form action={saveRowAction.bind(null, "mous")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-            {collegeSel()}
-            <I name="mou_no" placeholder="MoU no." w="w-32" />
-            <select name="agreement_type" aria-label="Agreement type" className="input w-auto py-1.5"><option>MoU (Training + Placement)</option><option>MoU (Training)</option><option>MoU (Training + Internship)</option><option>Agreement (Campus Drive)</option><option>Agreement (Internship)</option><option>MoU (CoE + Training)</option></select>
-            <I name="start_date" type="date" placeholder="Start" w="w-36" />
-            <I name="end_date" type="date" placeholder="End" w="w-36" />
-            <select name="status" aria-label="Status" className="input w-auto py-1.5"><option value="draft">Draft</option><option value="review">Internal review</option><option value="shared">Shared with college</option><option value="active">Signed & active</option></select>
-            <I name="document_url" placeholder="Signed copy link (optional)" w="w-52" />
-            <I name="scope" placeholder="Scope of collaboration" w="min-w-48 flex-1" />
-            <Save label="+ Create MoU" />
+            />
+          </div>
+          <form action={saveRowAction.bind(null, "mous")} className="border-t border-line p-4">
+            <FormGroup title="Create an MoU" first>
+              <FormGrid cols={4}>
+                {collegeSel()}
+                <TextField label="MoU no." name="mou_no" />
+                <SelectField label="Agreement type" name="agreement_type" options={["MoU (Training + Placement)", "MoU (Training)", "MoU (Training + Internship)", "Agreement (Campus Drive)", "Agreement (Internship)", "MoU (CoE + Training)"]} />
+                <SelectField label="Status" name="status" options={[["draft", "Draft"], ["review", "Internal review"], ["shared", "Shared with college"], ["active", "Signed & active"]]} />
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Term & documents">
+              <FormGrid cols={4}>
+                <TextField label="Start date" name="start_date" type="date" />
+                <TextField label="End date" name="end_date" type="date" />
+                <TextField label="Signed copy link (optional)" name="document_url" wide />
+                <TextField label="Scope of collaboration" name="scope" wide="full" />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Create MoU</button></FormActions>
           </form>
           <div className="flex flex-wrap items-center gap-2 border-t border-line p-3 text-xs text-muted">
             Lifecycle: <Badge>Draft</Badge>→<Badge>Internal review</Badge>→<Badge>Shared with college</Badge>→<Badge tone="green">Signed &amp; active</Badge>→<Badge tone="amber">Renew before expiry</Badge>
@@ -336,16 +447,24 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
                 ))}
               </tbody>
             </table>
-            <form action={saveRowAction.bind(null, "campus_drives")} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-              {collegeSel()}
-              <I name="company" required placeholder="Company" w="w-36" />
-              <I name="job_role" placeholder="Job role" w="w-44" />
-              <I name="drive_date" type="date" placeholder="Date" w="w-36" />
-              <select name="mode" aria-label="Mode" className="input w-auto py-1.5"><option value="onsite">Onsite</option><option value="online">Online</option><option value="hybrid">Hybrid</option></select>
-              <I name="package" placeholder="Package" w="w-28" />
-              <I name="eligibility" placeholder="Eligibility" w="min-w-40 flex-1" />
+            <form action={saveRowAction.bind(null, "campus_drives")} className="border-t border-line p-4">
+              <FormGroup title="Create a campus drive" first>
+                <FormGrid cols={4}>
+                  {collegeSel()}
+                  <TextField label="Company" name="company" required />
+                  <TextField label="Job role" name="job_role" />
+                  <TextField label="Drive date" name="drive_date" type="date" />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Mode & eligibility">
+                <FormGrid cols={4}>
+                  <SelectField label="Mode" name="mode" options={[["onsite", "Onsite"], ["online", "Online"], ["hybrid", "Hybrid"]]} />
+                  <TextField label="Package" name="package" placeholder="e.g. 6 LPA" />
+                  <TextField label="Eligibility" name="eligibility" placeholder="e.g. B.Tech ECE, 60%+" wide />
+                </FormGrid>
+              </FormGroup>
               <input type="hidden" name="status" value="upcoming" />
-              <Save label="+ Create Campus Drive" />
+              <FormActions><button className="btn-primary">+ Create Campus Drive</button></FormActions>
             </form>
           </Card>
         </>
@@ -360,20 +479,19 @@ export default async function CollegesPage({ searchParams }: PageProps<"/college
             </ul>
           </Card>
           <Card title="College-wise report" bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>College</th><th>Registered</th><th>In training</th><th>Completed</th><th>Selected (drives)</th></tr></thead>
-              <tbody>
-                {colleges.map((c) => (
-                  <tr key={c.id}>
-                    <td className="font-medium">{c.name}</td>
-                    <td>{studentsOf(c.id).length}</td>
-                    <td>{studentsOf(c.id).filter((s) => s.status === "active").length}</td>
-                    <td>{studentsOf(c.id).filter((s) => s.status === "completed").length}</td>
-                    <td>{drives.filter((d) => d.college_id === c.id).reduce((a, d) => a + d.selected, 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="p-3">
+              <DataGrid
+                fileName="college-wise-report"
+                columns={[
+                  { key: "c", label: "College" }, { key: "r", label: "Registered", align: "right" }, { key: "t", label: "In training", align: "right" },
+                  { key: "d", label: "Completed", align: "right" }, { key: "s", label: "Selected (drives)", align: "right" },
+                ]}
+                rows={colleges.map((c) => {
+                  const v = [studentsOf(c.id).length, studentsOf(c.id).filter((s) => s.status === "active").length, studentsOf(c.id).filter((s) => s.status === "completed").length, drives.filter((d) => d.college_id === c.id).reduce((a, d) => a + d.selected, 0)];
+                  return { key: c.id, values: [c.name, ...v], cells: [<span key="c" className="font-medium">{c.name}</span>, ...v] };
+                })}
+              />
+            </div>
           </Card>
         </div>
       )}
@@ -402,14 +520,25 @@ function TpoRow({ t }: { t: TpoContact }): ReactNode {
 function CollegeForm({ c }: { c?: College }) {
   const f = (k: keyof College) => (c?.[k] as string) ?? "";
   return (
-    <form action={saveRowAction.bind(null, "colleges")} className="mt-2 grid grid-cols-2 gap-2 text-xs">
+    <form action={saveRowAction.bind(null, "colleges")} className="mt-3">
       {c && <input type="hidden" name="id" value={c.id} />}
-      {([["name", "College name *"], ["code", "Code"], ["city", "City"], ["state", "State"], ["affiliation", "Affiliation"], ["college_type", "Type"]] as const).map(([k, l]) => (
-        <label key={k} className="text-muted">{l}<input name={k} defaultValue={f(k)} required={k === "name"} className="input mt-0.5 py-1.5" /></label>
-      ))}
-      <label className="text-muted">Partner since<input name="since" type="date" defaultValue={f("since")} className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Status<select name="status" defaultValue={c?.status ?? "partner"} className="input mt-0.5 py-1.5"><option value="partner">Partner</option><option value="prospect">Prospect</option><option value="inactive">Inactive</option></select></label>
-      <button className="btn-primary col-span-2">{c ? "Save college" : "Add college"}</button>
+      <FormGroup title="Basic Information" first>
+        <FormGrid cols={2}>
+          <TextField label="College name" name="name" value={f("name")} required wide />
+          <TextField label="Code" name="code" value={f("code")} />
+          <TextField label="Type" name="college_type" value={f("college_type")} />
+          <TextField label="Affiliation" name="affiliation" value={f("affiliation")} wide />
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title="Location & Partnership">
+        <FormGrid cols={2}>
+          <TextField label="City" name="city" value={f("city")} />
+          <TextField label="State" name="state" value={f("state")} />
+          <TextField label="Partner since" name="since" type="date" value={f("since")} />
+          <SelectField label="Status" name="status" value={c?.status ?? "partner"} options={[["partner", "Partner"], ["prospect", "Prospect"], ["inactive", "Inactive"]]} />
+        </FormGrid>
+      </FormGroup>
+      <FormActions><button className="btn-primary">{c ? "Save college" : "Add college"}</button></FormActions>
     </form>
   );
 }

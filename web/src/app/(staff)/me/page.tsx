@@ -1,5 +1,7 @@
 import { Bell, CalendarCheck, CalendarOff, CheckSquare, GraduationCap, Square } from "lucide-react";
 import Link from "next/link";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
+import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty, PageHeader, Progress, Stat } from "@/components/ui";
 import { addDays, fmtDate, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -18,7 +20,7 @@ export default async function MyWorkspace() {
   if (!staff)
     return (
       <>
-        <PageHeader title="My workspace" />
+        <PageHeader title="My Workspace 360°" />
         <Empty>
           Your login ({me?.email ?? "unknown"}) isn&apos;t linked to a staff record yet. An admin can add this email to your record in{" "}
           <Link href="/hr" className="text-brand hover:underline">Staff &amp; HR</Link>.
@@ -44,7 +46,7 @@ export default async function MyWorkspace() {
   return (
     <>
       <PageHeader
-        title="My workspace"
+        title="My Workspace 360°"
         subtitle={`${staff.full_name} · ${staff.designation ?? "Staff"}${staff.department ? ` · ${staff.department}` : ""}`}
         actions={
           todayMark ? (
@@ -63,10 +65,14 @@ export default async function MyWorkspace() {
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Card title="Daily tasks" icon={<CheckSquare size={15} />} className="xl:col-span-2">
-          <form action={addTaskAction} className="mb-3 flex flex-wrap gap-2">
-            <input name="title" required placeholder="Add a task for today…" aria-label="New task" className="input min-w-48 flex-1" />
-            <input name="due_date" type="date" defaultValue={today} aria-label="Due date" className="input w-auto" />
-            <button className="btn-primary">Add</button>
+          <form action={addTaskAction} className="mb-3 border-b border-line pb-4">
+            <FormGroup title="Add a task" first>
+              <FormGrid cols={3}>
+                <TextField label="Task" name="title" required placeholder="e.g. Call pending fee students" wide />
+                <TextField label="Due date" name="due_date" type="date" value={today} />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">Add</button></FormActions>
           </form>
           <ul className="divide-y divide-line">
             {tasks.map((t) => (
@@ -86,14 +92,16 @@ export default async function MyWorkspace() {
         </Card>
 
         <Card title="Leave requests" icon={<CalendarOff size={15} />}>
-          <form action={applyLeaveAction} className="grid grid-cols-2 gap-2">
-            <label className="text-xs text-muted">From<input type="date" name="from_date" required defaultValue={today} className="input mt-1 py-1.5" /></label>
-            <label className="text-xs text-muted">To<input type="date" name="to_date" required defaultValue={today} className="input mt-1 py-1.5" /></label>
-            <label className="text-xs text-muted">Type
-              <select name="leave_type" className="input mt-1 py-1.5"><option value="casual">Casual</option><option value="sick">Sick</option><option value="earned">Earned</option><option value="unpaid">Unpaid</option></select>
-            </label>
-            <label className="text-xs text-muted">Reason<input name="reason" className="input mt-1 py-1.5" /></label>
-            <button className="btn-primary col-span-2">Apply for leave</button>
+          <form action={applyLeaveAction} className="border-b border-line pb-4">
+            <FormGroup title="Apply for leave" first>
+              <FormGrid cols={2}>
+                <TextField label="From" name="from_date" type="date" required value={today} />
+                <TextField label="To" name="to_date" type="date" required value={today} />
+                <SelectField label="Leave type" name="leave_type" options={[["casual", "Casual"], ["sick", "Sick"], ["earned", "Earned"], ["unpaid", "Unpaid"]]} />
+                <TextField label="Reason" name="reason" />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">Apply for leave</button></FormActions>
           </form>
           <ul className="mt-3 space-y-2">
             {myLeaves.map((l) => (
@@ -105,20 +113,22 @@ export default async function MyWorkspace() {
           </ul>
         </Card>
 
-        <Card title="Student progress" icon={<GraduationCap size={15} />} className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Student</th><th>Batch</th><th className="w-48">Attendance (30 days)</th><th>Validity</th></tr></thead>
-            <tbody>
-              {active.slice(0, 12).map((s) => (
-                <tr key={s.id}>
-                  <td><Link href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link></td>
-                  <td>{s.batch_name ?? "—"}</td>
-                  <td><div className="flex items-center gap-2"><Progress value={s.attendance_pct} /><span className="text-xs tabular-nums">{s.attendance_pct}%</span></div></td>
-                  <td className="text-xs">{s.days_left !== null ? `${s.days_left} days left` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title="Student progress" icon={<GraduationCap size={15} />} className="xl:col-span-2" bodyClass="p-3">
+          <DataGrid
+            fileName="student-progress"
+            empty="No active students."
+            columns={[{ key: "s", label: "Student" }, { key: "b", label: "Batch" }, { key: "a", label: "Attendance (30 days)" }, { key: "v", label: "Validity" }]}
+            rows={active.slice(0, 12).map((s) => ({
+              key: s.id,
+              values: [s.full_name, s.batch_name, `${s.attendance_pct}%`, s.days_left !== null ? `${s.days_left} days left` : ""],
+              cells: [
+                <Link key="s" href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
+                s.batch_name ?? "—",
+                <div key="a" className="flex min-w-40 items-center gap-2"><Progress value={s.attendance_pct} /><span className="text-xs tabular-nums">{s.attendance_pct}%</span></div>,
+                <span key="v" className="text-xs">{s.days_left !== null ? `${s.days_left} days left` : "—"}</span>,
+              ],
+            }))}
+          />
         </Card>
 
         <Card title="Notifications" icon={<Bell size={15} />}>

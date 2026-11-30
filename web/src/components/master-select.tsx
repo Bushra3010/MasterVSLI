@@ -1,7 +1,7 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { addMasterOptionAction, removeMasterOptionAction } from "@/app/(staff)/students/profile-actions";
 import type { MasterCategory } from "@/lib/types";
 
@@ -39,6 +39,7 @@ export function MasterSelect({
   const [draft, setDraft] = useState("");
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
+  const id = useId();
   const set = (v: string) => {
     setValue(v);
     onChange?.(v);
@@ -46,9 +47,9 @@ export function MasterSelect({
 
   return (
     <div className={className}>
-      {label && <label className="label">{label}</label>}
+      {label && <label className="label" htmlFor={id}>{label}</label>}
       <div className="flex gap-1">
-        <select name={name} value={value} onChange={(e) => set(e.target.value)} aria-label={label ?? name} className="input min-w-0 flex-1">
+        <select id={id} name={name} value={value} onChange={(e) => set(e.target.value)} aria-label={label ?? name} className="input min-w-0 flex-1">
           <option value="">{placeholder}</option>
           {list.map((o) => <option key={o} value={o}>{category === "validity_months" ? `${o} months` : o}</option>)}
         </select>

@@ -18,6 +18,23 @@ const backQs = (f: FormData) => {
   return b.startsWith("/leads") ? b.replace(/^\/leads\??/, "").replace(/(^|&)(saved|error)=[^&]*/g, "").replace(/^&/, "") : "";
 };
 
+/** A lead record page (/leads/<id>?tab=…) the form came from, to return to after the action; else null. */
+const recordBack = (f: FormData) => {
+  const b = str(f, "back");
+  if (!/^\/leads\/[\w-]+(\?[^#]*)?$/.test(b)) return null;
+  const u = new URL(b, "http://x");
+  u.searchParams.delete("saved");
+  u.searchParams.delete("error");
+  return u;
+};
+/** Back to the lead record when the form came from one, else to the /leads URL `qs` (as `go`). */
+const goBack = (f: FormData, qs: string, msg: string, ok = true): never => {
+  const u = recordBack(f);
+  if (!u) return go(qs, msg, ok);
+  u.searchParams.set(ok ? "saved" : "error", msg);
+  return redirect(`${u.pathname}${u.search}`);
+};
+
 async function adminOnly() {
   const s = await requireStaff();
   if (!isAdmin(s)) go("", "Only admins can do that.", false);
@@ -67,7 +84,7 @@ export async function allocateAction(form: FormData) {
   const to = str(form, "to");
   const roundRobin = to === "__round_robin";
   const counsellors = await (await leadRepo()).counsellors();
-  if (!roundRobin && !counsellors.some((c) => c.full_name === to)) go("tab=allocation", "Choose an active counsellor.", false);
+  if (!roundRobin && !counsellors.some((c) => c.full_name === to)) goBack(form, "tab=allocation", "Choose an active counsellor.", false);
   let ids: string[] = [];
   if (mode === "stage") {
     const stage = str(form, "stage") as LeadStage;
@@ -75,11 +92,11 @@ export async function allocateAction(form: FormData) {
     const onlyUnassigned = form.get("only_unassigned") === "on";
     ids = (await (await leadRepo()).leads()).filter((l) => l.stage === stage && (!onlyUnassigned || !l.assigned_to)).map((l) => l.id);
   } else ids = form.getAll("ids").map(String).filter(Boolean);
-  if (!ids.length) go("tab=allocation", "Select at least one lead.", false);
+  if (!ids.length) goBack(form, "tab=allocation", "Select at least one lead.", false);
   const n = await (await leadRepo()).allocate(ids, roundRobin ? { roundRobin: true } : { to }, { deadline: deadlineOf(form), priority: priorityOf(form), instructions: str(form, "instructions").slice(0, 300) || null, mode: mode === "stage" ? "stage" : ids.length > 1 ? "bulk" : "individual" }, s.name);
   refresh();
   const back = backQs(form);
-  go(back || "tab=allocation", `${n} lead${n === 1 ? "" : "s"} allocated${roundRobin ? " (round-robin)" : ` to ${to}`}.`);
+  goBack(form, back || "tab=allocation", `${n} lead${n === 1 ? "" : "s"} allocated${roundRobin ? " (round-robin)" : ` to ${to}`}.`);
 }
 
 export async function followUpAction(leadId: string, form: FormData) {
@@ -95,31 +112,32 @@ export async function followUpAction(leadId: string, form: FormData) {
       taskId: str(form, "task_id") || null,
     }, name);
   } catch (e) {
-    go(back, e instanceof Error ? e.message : "Could not save the follow-up", false);
+    goBack(form, back, e instanceof Error ? e.message : "Could not save the follow-up", false);
   }
   refresh();
-  go(back, "Follow-up saved.");
+  goBack(form, back, "Follow-up saved.");
 }
 
 export async function completeTaskAction(taskId: string, form: FormData) {
   const { name } = await actor();
   const remarks = str(form, "remarks");
-  if (remarks.length < 3) go(backQs(form) || "tab=workspace", "Add a remark to complete the task.", false);
+  if (remarks.length < 3) goBack(form, backQs(form) || "tab=workspace", "Add a remark to complete the task.", false);
   await (await leadRepo()).completeTask(taskId, name, remarks.slice(0, 500));
   refresh();
-  go(backQs(form) || "tab=workspace", "Task completed. The lead stays open until its stage is closed.");
+  goBack(form, backQs(form) || "tab=workspace", "Task completed. The lead stays open until its stage is closed.");
 }
 
 export async function archiveLeadAction(id: string, form: FormData) {
   const s = await adminOnly();
   await (await leadRepo()).archive(id, str(form, "reason") || "Archived by admin", s.name);
   refresh();
-  go("tab=archive", "Lead archived.");
+  goBack(form, "tab=archive", "Lead archived.");
 }
-export async function restoreLeadAction(id: string) {
+export async function restoreLeadAction(id: string, form?: FormData) {
   const s = await adminOnly();
   await (await leadRepo()).restore(id, s.name);
   refresh();
+  if (form) goBack(form, "tab=archive", "Lead restored.");
   go("tab=archive", "Lead restored.");
 }
 export async function mergeDuplicateAction(dupId: string, keepId: string) {

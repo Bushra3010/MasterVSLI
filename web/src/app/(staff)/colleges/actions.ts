@@ -11,9 +11,17 @@ import { COLLEGE_STAGES, istToUtc, type College, type CollegeDocument, type Coll
 import { todayISO } from "@/lib/format";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const go = (qs: string, msg: string, ok = true): never => redirect(`/colleges?${qs}${qs ? "&" : ""}${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`);
+/** Redirect with a flash message: `to` is a /colleges query string, or a college record path (/colleges/<id>?…). */
+const go = (to: string, msg: string, ok = true): never => {
+  const flash = `${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`;
+  if (to.startsWith("/colleges/")) return redirect(`${to}${to.includes("?") ? "&" : "?"}${flash}`);
+  return redirect(`/colleges?${to}${to ? "&" : ""}${flash}`);
+};
 const back = (f: FormData, fallback: string) => {
   const b = str(f, "back");
+  const clean = (x: string) => x.replace(/(^|[?&])(saved|error)=[^&]*/g, "$1").replace(/[?&]+$/, "").replace(/\?&/, "?");
+  // A college record page (/colleges/<id>?tab=…) comes back to itself.
+  if (/^\/colleges\/[\w-]+(\?|$)/.test(b)) return clean(b);
   return b.startsWith("/colleges") ? b.replace(/^\/colleges\??/, "").replace(/(^|&)(saved|error)=[^&]*/g, "").replace(/^&/, "") : fallback;
 };
 const repo = async () => createCollegeRepo(await getStore());
@@ -96,35 +104,35 @@ export async function addCollegeLeadAction(form: FormData) {
   const college_id = str(form, "college_id");
   const full_name = str(form, "full_name");
   const phone = str(form, "phone");
-  if (!college_id || full_name.length < 2 || phone.replace(/\D/g, "").length < 10) go("tab=student-leads", "College, student name and a 10-digit mobile are required.", false);
+  if (!college_id || full_name.length < 2 || phone.replace(/\D/g, "").length < 10) go(back(form, "tab=student-leads"), "College, student name and a 10-digit mobile are required.", false);
   const res = await createLeadRepo(await getStore()).create(
     { full_name, phone, email: str(form, "email") || null, source: "College / TPO", course_code: str(form, "course_code") || null, college_id, remarks: str(form, "remarks") || null, assigned_to: str(form, "assigned_to") || null },
     name,
     { allowDuplicate: false },
   );
   void session;
-  if (!res.ok) go("tab=student-leads", "Duplicate mobile number — this student is already a lead or a registered student.", false);
+  if (!res.ok) go(back(form, "tab=student-leads"), "Duplicate mobile number — this student is already a lead or a registered student.", false);
   refresh();
-  go("tab=student-leads", "Student lead added to Lead Management.");
+  go(back(form, "tab=student-leads"), "Student lead added to Lead Management.");
 }
 
 export async function uploadCollegeDocAction(form: FormData) {
   const { name } = await actor();
   const college_id = str(form, "college_id");
   const title = str(form, "title");
-  if (!college_id || title.length < 2) go("tab=documents", "Choose the college and give the document a title.", false);
+  if (!college_id || title.length < 2) go(back(form, "tab=documents"), "Choose the college and give the document a title.", false);
   const url = str(form, "url");
-  if (url && !/^https:\/\//.test(url)) go("tab=documents", "Links must start with https://", false);
+  if (url && !/^https:\/\//.test(url)) go(back(form, "tab=documents"), "Links must start with https://", false);
   const file = form.get("file");
   let storage_path: string | null = null;
   if (file instanceof File && file.size > 0) {
-    if (file.size > MAX_UPLOAD_BYTES) go("tab=documents", "Files must be 5 MB or smaller.", false);
-    if (!ALLOWED_TYPES[file.type]) go("tab=documents", "Upload a PDF, JPG, PNG, WEBP or Word file.", false);
+    if (file.size > MAX_UPLOAD_BYTES) go(back(form, "tab=documents"), "Files must be 5 MB or smaller.", false);
+    if (!ALLOWED_TYPES[file.type]) go(back(form, "tab=documents"), "Upload a PDF, JPG, PNG, WEBP or Word file.", false);
     storage_path = `colleges/${college_id}/${Date.now()}-${safeFileName(file.name)}`;
     await putFile(storage_path, file);
   }
-  if (!url && !storage_path) go("tab=documents", "Attach a file or paste a link.", false);
+  if (!url && !storage_path) go(back(form, "tab=documents"), "Attach a file or paste a link.", false);
   await (await getStore()).insert<CollegeDocument>("college_documents", [{ college_id, title: title.slice(0, 120), kind: str(form, "kind") || "other", url: url || null, storage_path, uploaded_by: name, created_at: new Date().toISOString() }]);
   refresh();
-  go("tab=documents", "Document saved.");
+  go(back(form, "tab=documents"), "Document saved.");
 }

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui";
+import { Badge, PageHeader } from "@/components/ui";
 import { addDays, addMonths, daysBetween, fmtDate, inr, istDate, todayISO } from "@/lib/format";
 import { templateMeta } from "@/lib/letters";
 import { getRepo } from "@/lib/server";
@@ -184,18 +184,16 @@ export default async function Dashboard() {
   return (
     <>
       {/* page title + actions */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-medium text-navy">Admin Dashboard</h1>
-          <nav className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted" aria-label="Breadcrumb">
-            <span>Dashboard</span><span>/</span><span className="text-navy">Admin Dashboard</span>
-          </nav>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/students/new" className="btn-primary">Add New Student</Link>
-          <Link href="/fees" className="btn-soft">Fees Details</Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Admin Dashboard 360°"
+        subtitle="Students, fees, attendance, placements and the calendar at a glance."
+        actions={
+          <>
+            <Link href="/students/new" className="btn-primary">Add New Student</Link>
+            <Link href="/fees" className="btn-soft">Fees Details</Link>
+          </>
+        }
+      />
 
       {lastPayment && (
         <div className="mb-4 flex items-center gap-2 rounded-[5px] border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">

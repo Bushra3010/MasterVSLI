@@ -1,6 +1,8 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui";
+import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { FormTabs, type FormTab } from "@/components/form-tabs";
+import { Badge, ModuleTabs, PageHeader } from "@/components/ui";
 import { Flash } from "@/components/student360";
 import { nowMs } from "@/lib/calendar";
 import { todayISO } from "@/lib/format";
@@ -13,6 +15,7 @@ import {
   HR_SOURCES,
   CONTACT_MODES,
   RELATIONSHIP_STATUSES,
+  relationshipTone,
   type Drive,
   type DriveResponse,
   type HrCall,
@@ -81,14 +84,9 @@ export default async function HrContactsPage({ searchParams }: PageProps<"/hr-co
         title="HR Management 360°"
         subtitle="HR database with permanent IDs, relationship pipeline, employment history, company-wise current and previous HRs, staff relationships and hiring requirements."
         actions={<Link href="/hr-contacts?tab=database&add=1" className="btn-primary"><Plus size={15} /> Add HR</Link>}
+        tabs={<ModuleTabs label="HR management sections" items={TABS.map(([k, l]) => ({ href: `/hr-contacts?tab=${k}`, label: l, active: tab === k }))} />}
       />
       <Flash sp={sp} />
-
-      <nav className="mb-5 grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-6">
-        {TABS.map(([k, l]) => (
-          <Link key={k} href={`/hr-contacts?tab=${k}`} className={`rounded-[5px] px-2.5 py-1.5 text-[13px] ${tab === k ? "bg-brand font-medium text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{l}</Link>
-        ))}
-      </nav>
 
       {tab === "database" ? (
         adding ? <AddHrForm staff={staff as Staff[]} />
@@ -96,7 +94,10 @@ export default async function HrContactsPage({ searchParams }: PageProps<"/hr-co
             <div className="space-y-5">
               <div className="flex items-center justify-between">
                 <Link href="/hr-contacts?tab=database" className="text-[13px] text-brand hover:underline">← Back to the HR database</Link>
-                <Link href={`/hr-contacts?tab=database&id=${selected.id}&edit=1`} className="btn border border-violet-300 bg-violet-50 text-violet-800">Edit</Link>
+                <span className="flex gap-2">
+                  <Link href={`/hr-contacts/${selected.id}`} className="btn-ghost">Open HR record</Link>
+                  <Link href={`/hr-contacts?tab=database&id=${selected.id}&edit=1`} className="btn-ghost">Edit</Link>
+                </span>
               </div>
               {sp.edit === "1" ? <EditHrForm hr={selected} staff={staff as Staff[]} /> : <HrProfile c={c} hr={selected} />}
             </div>
@@ -113,107 +114,130 @@ export default async function HrContactsPage({ searchParams }: PageProps<"/hr-co
   );
 }
 
+/** The labelled HR fields shared by the add and edit forms, as section tabs; `hr` pre-fills them. */
+function hrTabs({ hr, staff }: { hr?: HrContact; staff: Staff[] }): FormTab[] {
+  const active = staff.filter((s) => s.active !== false);
+  const f = (k: keyof HrContact) => (hr ? ((hr[k] as string) ?? "") : undefined);
+  const staffOpts = active.map((s) => <option key={s.id}>{s.full_name}</option>);
+  return [
+    {
+      id: "personal",
+      label: "Personal Information",
+      content: (
+        <FormGroup title="Personal information" first>
+          <FormGrid cols={3}>
+            <TextField label="Full name" name="full_name" value={f("full_name")} required />
+            <TextField label="Designation" name="designation" value={f("designation")} />
+            <TextField label="Department" name="department" value={f("department")} />
+            <TextField label="Location" name="city" value={f("city")} />
+            <TextField label="Joining date" name="joined_on" type="date" value={f("joined_on")} />
+          </FormGrid>
+        </FormGroup>
+      ),
+    },
+    {
+      id: "company",
+      label: "Company Information",
+      content: (
+        <FormGroup title="Company information" first>
+          <FormGrid cols={3}>
+            <TextField label="Current company" name="current_company" value={f("current_company")} />
+            <TextField label="Previous company" name="previous_company" value={f("previous_company")} />
+            <TextField label="Company type" name="company_type" value={f("company_type")} />
+          </FormGrid>
+        </FormGroup>
+      ),
+    },
+    {
+      id: "contact",
+      label: "Contact Details",
+      content: (
+        <FormGroup title="Contact details" first>
+          <FormGrid cols={3}>
+            <TextField label="Mobile number" name="phone" value={f("phone")} />
+            <TextField label="Official email" name="email" value={f("email")} />
+            <TextField label="Personal email" name="personal_email" value={f("personal_email")} />
+            <TextField label="LinkedIn profile" name="linkedin" value={f("linkedin")} />
+            <SelectField label="Preferred contact" name="preferred_contact" value={f("preferred_contact")} blank>
+              {CONTACT_MODES.map(([, l]) => <option key={l}>{l}</option>)}
+            </SelectField>
+          </FormGrid>
+        </FormGroup>
+      ),
+    },
+    {
+      id: "relationship",
+      label: "Relationship & Ownership",
+      content: (
+        <FormGroup title="Relationship & ownership" first>
+          <FormGrid cols={3}>
+            <SelectField label="Contact source" name="source" value={f("source")} blank options={Object.entries(HR_SOURCES)} />
+            <TextField label="Introduced by" name="introduced_by" value={f("introduced_by")} />
+            <SelectField label="Assigned staff" name="assigned_to" value={f("assigned_to")} blank="Unassigned">{staffOpts}</SelectField>
+            <SelectField label="Alternative staff" name="alt_assigned_to" value={f("alt_assigned_to")} blank>{staffOpts}</SelectField>
+            <SelectField label="Relationship status" name="relationship_status" value={f("relationship_status")} options={RELATIONSHIP_STATUSES} />
+            <SelectField label="Hiring status" name="hiring_status" value={f("hiring_status")} options={HIRING_STATUSES} />
+          </FormGrid>
+        </FormGroup>
+      ),
+    },
+  ];
+}
+
 /** §4 Individual HR registration. Duplicates are refused unless the user ticks the override. */
 function AddHrForm({ staff }: { staff: Staff[] }) {
-  const active = staff.filter((s) => s.active !== false);
-  const text: [string, string, boolean?][] = [
-    ["full_name", "Full name *", true], ["designation", "Designation"], ["current_company", "Current company"],
-    ["department", "Department"], ["city", "Location"], ["phone", "Mobile number"],
-    ["email", "Official email"], ["personal_email", "Personal email"], ["linkedin", "LinkedIn profile"],
-    ["previous_company", "Previous company"], ["introduced_by", "Introduced by"], ["company_type", "Company type"],
-  ];
   return (
-    <section className="rounded-[5px] border border-line bg-white p-4">
-      <div className="mb-1 text-base font-medium text-navy">HR registration</div>
-      <p className="mb-4 text-xs text-muted">A permanent HR ID is issued on save. Mobile, email and LinkedIn are checked against every HR on file, including the companies they used to work at.</p>
-      <form action={addHrAction} className="grid gap-3 sm:grid-cols-3">
-        {text.map(([k, l, req]) => (
-          <label key={k} className="text-xs text-muted">{l}
-            <input name={k} required={req} className="input mt-1" />
-          </label>
-        ))}
-        <label className="text-xs text-muted">Joining date<input name="joined_on" type="date" className="input mt-1" /></label>
-        <label className="text-xs text-muted">Contact source
-          <select name="source" className="input mt-1"><option value="">—</option>{Object.entries(HR_SOURCES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Preferred contact
-          <select name="preferred_contact" className="input mt-1"><option value="">—</option>{CONTACT_MODES.map(([, l]) => <option key={l}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Assigned staff
-          <select name="assigned_to" className="input mt-1"><option value="">Unassigned</option>{active.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Alternative staff
-          <select name="alt_assigned_to" className="input mt-1"><option value="">—</option>{active.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Relationship status
-          <select name="relationship_status" className="input mt-1">{RELATIONSHIP_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Hiring status
-          <select name="hiring_status" className="input mt-1">{HIRING_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted sm:col-span-3">Reference / hiring insight
-          <textarea name="reference_note" rows={3} className="input mt-1" placeholder="How do we know this HR? Past hiring, batches, references…" />
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted sm:col-span-3">
-          <input type="checkbox" name="confirm_duplicate" value="1" /> Add anyway even if an HR with these details already exists
-        </label>
-        <div className="flex gap-2 sm:col-span-3">
+    <form action={addHrAction}>
+      <FormSection title="HR registration" note="A permanent HR ID is issued on save. Mobile, email and LinkedIn are checked against every HR on file, including the companies they used to work at.">
+        <FormTabs
+          tabs={[
+            ...hrTabs({ staff }),
+            {
+              id: "notes",
+              label: "Notes",
+              content: (
+                <FormGroup title="Notes" first>
+                  <FormGrid cols={3}>
+                    <TextAreaField label="Reference / hiring insight" name="reference_note" rows={3} placeholder="How do we know this HR? Past hiring, batches, references…" />
+                    <div className="col-span-full"><CheckField label="Add anyway even if an HR with these details already exists" name="confirm_duplicate" value="1" inline /></div>
+                  </FormGrid>
+                </FormGroup>
+              ),
+            },
+          ]}
+        />
+        <FormActions>
+          <Link href="/hr-contacts?tab=database" className="btn-ghost">Cancel</Link>
           <button className="btn-primary">Add HR</button>
-          <Link href="/hr-contacts?tab=database" className="btn border border-line">Cancel</Link>
-        </div>
-      </form>
-    </section>
+        </FormActions>
+      </FormSection>
+    </form>
   );
 }
 
 /** Edit an HR already on file. The permanent HR ID and employment history are not editable here. */
 function EditHrForm({ hr, staff }: { hr: HrContact; staff: Staff[] }) {
-  const active = staff.filter((s) => s.active !== false);
   const f = (k: keyof HrContact) => (hr[k] as string) ?? "";
-  const text: [keyof HrContact, string][] = [
-    ["full_name", "Full name *"], ["designation", "Designation"], ["current_company", "Current company"],
-    ["department", "Department"], ["city", "Location"], ["phone", "Mobile number"],
-    ["email", "Official email"], ["personal_email", "Personal email"], ["linkedin", "LinkedIn profile"],
-    ["previous_company", "Previous company"], ["introduced_by", "Introduced by"], ["company_type", "Company type"],
-  ];
   return (
-    <section className="rounded-[5px] border border-line bg-white p-4">
-      <div className="mb-1 text-base font-medium text-navy">Edit {hr.full_name}</div>
-      <p className="mb-4 text-xs text-muted">{hr.hr_code} · changing the current company here does not create a history entry — use “Record a company change” on the profile for that.</p>
-      <form action={saveRowAction.bind(null, "hr_contacts")} className="grid gap-3 sm:grid-cols-3">
+    <>
+      <RecordHeader
+        name={hr.full_name}
+        code={hr.hr_code ?? "—"}
+        status={<Badge tone={relationshipTone(hr.relationship_status)}>{RELATIONSHIP_STATUSES.find(([k]) => k === hr.relationship_status)?.[1] ?? "New"}</Badge>}
+      />
+      <form action={saveRowAction.bind(null, "hr_contacts")}>
         <input type="hidden" name="id" value={hr.id} />
         <input type="hidden" name="hr_code" value={f("hr_code")} />
         <input type="hidden" name="stage" value={f("stage")} />
         <input type="hidden" name="reference_note" value={f("reference_note")} />
-        {text.map(([k, l]) => (
-          <label key={k} className="text-xs text-muted">{l}
-            <input name={k} defaultValue={f(k)} required={k === "full_name"} className="input mt-1" />
-          </label>
-        ))}
-        <label className="text-xs text-muted">Joining date<input name="joined_on" type="date" defaultValue={f("joined_on")} className="input mt-1" /></label>
-        <label className="text-xs text-muted">Contact source
-          <select name="source" defaultValue={f("source")} className="input mt-1"><option value="">—</option>{Object.entries(HR_SOURCES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Preferred contact
-          <select name="preferred_contact" defaultValue={f("preferred_contact")} className="input mt-1"><option value="">—</option>{CONTACT_MODES.map(([, l]) => <option key={l}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Assigned staff
-          <select name="assigned_to" defaultValue={f("assigned_to")} className="input mt-1"><option value="">Unassigned</option>{active.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Alternative staff
-          <select name="alt_assigned_to" defaultValue={f("alt_assigned_to")} className="input mt-1"><option value="">—</option>{active.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Relationship status
-          <select name="relationship_status" defaultValue={f("relationship_status")} className="input mt-1">{RELATIONSHIP_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-xs text-muted">Hiring status
-          <select name="hiring_status" defaultValue={f("hiring_status")} className="input mt-1">{HIRING_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <div className="flex gap-2 sm:col-span-3">
-          <button className="btn-primary">Save changes</button>
-          <Link href={`/hr-contacts?tab=database&id=${hr.id}`} className="btn border border-line">Cancel</Link>
-        </div>
+        <FormSection title={`Edit ${hr.full_name}`} note={`${hr.hr_code} · changing the current company here does not create a history entry — use “Record a company change” on the profile for that.`}>
+          <FormTabs tabs={hrTabs({ hr, staff })} />
+          <FormActions>
+            <Link href={`/hr-contacts?tab=database&id=${hr.id}`} className="btn-ghost">Cancel</Link>
+            <button className="btn-primary">Save changes</button>
+          </FormActions>
+        </FormSection>
       </form>
-    </section>
+    </>
   );
 }

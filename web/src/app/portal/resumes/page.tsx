@@ -1,4 +1,5 @@
 import { Flash } from "@/components/student360";
+import { FormActions, FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { requireStudent } from "@/lib/session";
@@ -43,17 +44,17 @@ export default async function PortalResumes({ searchParams }: PageProps<"/portal
             </tbody>
           </table>
         </Card>
-        <Card title="Add a resume" bodyClass="p-4">
-          <form action={addResumeAction} className="grid gap-3">
-            <div><label className="label" htmlFor="title">Resume name</label><input id="title" name="title" required placeholder="DV Resume" className="input" /></div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><label className="label" htmlFor="domain">Domain</label><select id="domain" name="domain" className="input">{RESUME_DOMAINS.map((x) => <option key={x}>{x}</option>)}</select></div>
-              <div><label className="label" htmlFor="version">Version</label><input id="version" name="version" defaultValue="v1" className="input" /></div>
-            </div>
-            <div><label className="label" htmlFor="file">File (PDF or Word, max 5 MB)</label><input id="file" name="file" type="file" required accept=".pdf,.doc,.docx" className="input" /></div>
-            <button className="btn-primary">Add resume</button>
+        <FormSection title="Add a resume" className="self-start">
+          <form action={addResumeAction}>
+            <FormGrid cols={2}>
+              <TextField label="Resume name" name="title" id="title" required placeholder="e.g. DV Resume" wide />
+              <SelectField label="Domain" name="domain" id="domain" options={RESUME_DOMAINS} />
+              <TextField label="Version" name="version" id="version" value="v1" />
+              <div className="sm:col-span-2"><label className="label" htmlFor="file">File (PDF or Word, max 5 MB) *</label><input id="file" name="file" type="file" required accept=".pdf,.doc,.docx" className="input" /></div>
+            </FormGrid>
+            <FormActions><button className="btn-primary">Add resume</button></FormActions>
           </form>
-        </Card>
+        </FormSection>
       </div>
     </>
   );

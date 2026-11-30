@@ -15,7 +15,7 @@ export default async function PortalDocuments() {
   const p = await (await getStudentReadRepo()).profile(s.studentId);
   return (
     <>
-      <PageHeader title="My documents" subtitle="Letters issued by the institute, and the files you upload for verification." />
+      <PageHeader title="My Documents" subtitle="Letters issued by the institute, and the files you upload for verification." />
       <Card bodyClass="p-0">
         <table className="table">
           <thead><tr><th>Document</th><th>Serial no.</th><th>Issued</th><th></th></tr></thead>

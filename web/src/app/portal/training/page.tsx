@@ -81,7 +81,7 @@ export default async function PortalTraining() {
         <Progress value={overall} />
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {modules.map((m) => (
-            <div key={m.id} className="rounded-[5px] border border-line p-2.5">
+            <div key={m.id} className="rounded-[9px] border border-[#dce4ed] p-2.5">
               <div className="flex justify-between text-[13px]"><span className="font-medium">{m.seq}. {m.name}</span><span className="tabular-nums">{m.pct}%</span></div>
               <div className="mt-1"><Progress value={m.pct} /></div>
               {m.score && <div className="mt-1 text-[11px] text-muted">Test: {m.score}</div>}

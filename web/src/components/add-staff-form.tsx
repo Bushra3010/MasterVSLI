@@ -1,20 +1,40 @@
 import { addStaffAction } from "@/app/(staff)/actions";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 
-/** Quick "Add staff member" form; returns to `back` with a message. */
-export function AddStaffForm({ back, company = "mastervlsi", compact = false }: { back: string; company?: string; compact?: boolean }) {
+/** "Add staff member" form; returns to `back` with a message. `compact` fits it into a narrow column. */
+export function AddStaffForm({ back, company = "mastervlsi", compact = false, branches = [] }: {
+  back: string;
+  company?: string;
+  compact?: boolean;
+  branches?: { id: string; name: string }[];
+}) {
+  const cols = compact ? 2 : 4;
   return (
-    <form action={addStaffAction} className={`grid gap-2 text-xs ${compact ? "grid-cols-2" : "sm:grid-cols-3 lg:grid-cols-5"}`}>
+    <form action={addStaffAction}>
       <input type="hidden" name="back" value={back} />
       <input type="hidden" name="company" value={company} />
-      <label className={`text-muted ${compact ? "col-span-2" : ""}`}>Full name *<input name="full_name" required minLength={2} className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Designation<input name="designation" placeholder="e.g. DV Trainer" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Department<input name="department" placeholder="Training" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Joining date<input name="joining_date" type="date" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Monthly salary (₹)<input name="monthly_salary" type="number" min={0} className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Email<input name="email" type="email" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Mobile<input name="phone" type="tel" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-muted">Employee code<input name="employee_code" placeholder="Auto (MVE001…)" className="input mt-0.5 py-1.5" /></label>
-      <div className={`flex items-end ${compact ? "col-span-2" : ""}`}><button className="btn-primary w-full py-1.5">+ Add staff member</button></div>
+      <FormGroup title="Personal information" first>
+        <FormGrid cols={cols}>
+          <TextField label="Full name" name="full_name" required minLength={2} wide />
+          <TextField label="Email" name="email" type="email" />
+          <TextField label="Mobile" name="phone" type="tel" />
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title="Employment details">
+        <FormGrid cols={cols}>
+          <TextField label="Employee code" name="employee_code" placeholder="Auto (MVE001…)" />
+          <TextField label="Designation" name="designation" placeholder="e.g. DV Trainer" />
+          <TextField label="Department" name="department" placeholder="Training" />
+          <TextField label="Joining date" name="joining_date" type="date" />
+          <TextField label="Monthly salary (₹)" name="monthly_salary" type="number" min={0} />
+          {branches.length > 0 && (
+            <SelectField label="Branch" name="branch_id" blank="All branches" options={branches.map((b) => [b.id, b.name] as const)} hint="Staff with a branch see only that branch's students" />
+          )}
+        </FormGrid>
+      </FormGroup>
+      <FormActions>
+        <button className="btn-primary">+ Add staff member</button>
+      </FormActions>
     </form>
   );
 }

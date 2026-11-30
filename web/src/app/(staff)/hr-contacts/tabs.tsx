@@ -1,9 +1,10 @@
 import { Building2, History, Link2, Mail, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { I, Save } from "@/components/form-bits";
+import { FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";
-import { Badge, Card, Empty, Field } from "@/components/ui";
+import { DataGrid } from "@/components/data-grid";
+import { Badge, Card, Empty, Field, Stat } from "@/components/ui";
 import { hrReminders, REMINDER_GROUPS, staffRelationships } from "@/lib/hr";
 import { fmtDate, istDateTime } from "@/lib/format";
 import {
@@ -31,6 +32,7 @@ import {
   type StudentListItem,
 } from "@/lib/types";
 import { deleteRowAction, saveRowAction } from "../crm-actions";
+import { NoEnterSubmit } from "./no-enter";
 import { addRequirementAction, allocateHrAction, changeCompanyAction, logContactAction, moveHrStageAction, setRequirementStatusAction } from "./actions";
 
 export interface HCtx {
@@ -56,7 +58,8 @@ export interface HCtx {
 }
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-const hLink = (id: string) => `/hr-contacts?tab=database&id=${id}`;
+/** Every HR name opens that HR's record page. */
+const hLink = (id: string) => `/hr-contacts/${id}`;
 const stageOf = (h: HrContact) => h.stage ?? "new_hr";
 const outcomeTone = (o?: string | null) =>
   (o === "Interested" ? "green" : o === "Connected" ? "blue" : o === "Not interested" ? "red" : "amber") as "green" | "blue" | "red" | "amber";
@@ -68,17 +71,23 @@ function duration(from?: string | null, to?: string | null) {
   return `${Math.floor(months / 12)} yr ${months % 12} mo`;
 }
 
+const hrNameOf = (c: HCtx, id?: string | null) => c.contacts.find((h) => h.id === id)?.full_name ?? "";
+const relLabel = (k?: string | null) => RELATIONSHIP_STATUSES.find(([x]) => x === k)?.[1] ?? "New";
+
 function HrName({ c, id }: { c: HCtx; id: string }) {
   const x = c.contacts.find((h) => h.id === id);
   return x ? <Link href={hLink(id)} className="font-medium text-navy hover:text-brand">{x.full_name}</Link> : <span className="text-muted">—</span>;
 }
 
+/** A filter / stage chip in the ERP 360 palette: navy when selected, light blue otherwise. */
+export const chip = (on: boolean, extra = "") =>
+  `rounded-[6px] px-2.5 py-1.5 whitespace-nowrap ${extra} ${on ? "bg-[#20354b] font-medium text-white" : "bg-[#eef5fc] text-[#20354b] hover:bg-[#e1ebf5]"}`;
+
 const staffFilter = (c: HCtx) => (typeof c.sp.staff === "string" ? c.sp.staff : "");
 const hrSelect = (c: HCtx, name = "hr_id") => (
-  <select name={name} required aria-label="HR" className="input py-1.5" defaultValue={typeof c.sp.id === "string" ? c.sp.id : ""}>
-    <option value="">HR…</option>
+  <SelectField label="HR" name={name} required value={typeof c.sp.id === "string" ? c.sp.id : ""} blank="HR…">
     {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
-  </select>
+  </SelectField>
 );
 
 /* -------------------------------------------------------------------------- */
@@ -130,19 +139,22 @@ function dashboard(c: HCtx) {
       </Card>
 
       <Card title={`Priority reminders (${rem.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>HR / activity</th><th>Owner</th><th>When</th></tr></thead>
-          <tbody>
-            {rem.slice(0, 12).map((r) => (
-              <tr key={r.key}>
-                <td><Link href={hLink(r.hr_id)} className="text-navy hover:text-brand">{r.title}</Link></td>
-                <td className="text-xs">{r.owner ?? "Unassigned"}</td>
-                <td className="text-xs"><Badge tone={r.tone === "red" ? "red" : r.tone === "amber" ? "amber" : "blue"}>{fmtDate(r.when)}</Badge></td>
-              </tr>
-            ))}
-            {!rem.length && <tr><td colSpan={3}><Empty>Nothing pending. Every HR has been contacted and has a follow-up set.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-priority-reminders"
+            empty="Nothing pending. Every HR has been contacted and has a follow-up set."
+            columns={[{ key: "t", label: "HR / activity" }, { key: "o", label: "Owner" }, { key: "w", label: "When" }]}
+            rows={rem.slice(0, 12).map((r) => ({
+              key: r.key,
+              values: [r.title, r.owner ?? "Unassigned", r.when?.slice(0, 10)],
+              cells: [
+                <Link key="t" href={hLink(r.hr_id)} className="text-navy hover:text-brand">{r.title}</Link>,
+                <span key="o" className="text-xs">{r.owner ?? "Unassigned"}</span>,
+                <Badge key="w" tone={r.tone === "red" ? "red" : r.tone === "amber" ? "amber" : "blue"}>{fmtDate(r.when)}</Badge>,
+              ],
+            }))}
+          />
+        </div>
       </Card>
     </div>
   );
@@ -156,9 +168,9 @@ function pipeline(c: HCtx) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Link href="/hr-contacts?tab=pipeline" className={`rounded-[5px] px-2.5 py-1.5 ${!only ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>All staff</Link>
+        <Link href="/hr-contacts?tab=pipeline" className={chip(!only)}>All staff</Link>
         {owners.map((o) => (
-          <Link key={o} href={`/hr-contacts?tab=pipeline&staff=${encodeURIComponent(o)}`} className={`rounded-[5px] px-2.5 py-1.5 ${only === o ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{o}</Link>
+          <Link key={o} href={`/hr-contacts?tab=pipeline&staff=${encodeURIComponent(o)}`} className={chip(only === o)}>{o}</Link>
         ))}
       </div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -203,46 +215,63 @@ function requirements(c: HCtx) {
         <Kpi label="Pending" value={c.reqs.filter((r) => r.status === "pending").length} tone="amber" />
       </div>
       <Card title={`Upcoming hiring requirements (${c.reqs.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Company / HR</th><th>Role</th><th className="text-right">Vacancies</th><th>Expected</th><th>Owner</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {c.reqs.map((r) => (
-              <tr key={r.id}>
-                <td><div className="text-[13px] font-medium text-navy">{r.company}</div><div className="text-[11px] text-muted"><HrName c={c} id={r.hr_id} /></div></td>
-                <td className="text-xs">{r.role}</td>
-                <td className="text-right tabular-nums">{r.vacancies}</td>
-                <td className="text-xs">{r.expected_period ?? fmtDate(r.expected_date)}</td>
-                <td className="text-xs">{r.assigned_to ?? "—"}</td>
-                <td><Badge tone={requirementTone(r.status)}>{REQUIREMENT_STATUSES.find(([k]) => k === r.status)?.[1] ?? r.status}</Badge></td>
-                <td>
-                  <form action={setRequirementStatusAction.bind(null, r.id, "confirmed")}>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-requirements"
+            minWidth="min-w-[52rem]"
+            empty="No hiring requirements recorded yet."
+            footer={<>Vacancies {total}</>}
+            columns={[
+              { key: "c", label: "Company / HR" }, { key: "r", label: "Role" }, { key: "v", label: "Vacancies", align: "right" }, { key: "e", label: "Expected" },
+              { key: "o", label: "Owner" }, { key: "s", label: "Status" }, { key: "a", label: "" },
+            ]}
+            rows={c.reqs.map((r) => {
+              const st = REQUIREMENT_STATUSES.find(([k]) => k === r.status)?.[1] ?? r.status;
+              return {
+                key: r.id,
+                values: [`${r.company} ${hrNameOf(c, r.hr_id)}`, r.role, Number(r.vacancies), r.expected_period ?? r.expected_date, r.assigned_to, st, ""],
+                cells: [
+                  <span key="c"><div className="text-[13px] font-medium text-navy">{r.company}</div><div className="text-[11px] text-muted"><HrName c={c} id={r.hr_id} /></div></span>,
+                  <span key="r" className="text-xs">{r.role}</span>,
+                  r.vacancies,
+                  <span key="e" className="text-xs">{r.expected_period ?? fmtDate(r.expected_date)}</span>,
+                  <span key="o" className="text-xs">{r.assigned_to ?? "—"}</span>,
+                  <Badge key="s" tone={requirementTone(r.status)}>{st}</Badge>,
+                  <form key="a" action={setRequirementStatusAction.bind(null, r.id, "confirmed")}>
                     <input type="hidden" name="back" value="/hr-contacts?tab=requirements" />
                     {r.status !== "confirmed" && <button className="text-xs text-muted hover:text-brand">Confirm</button>}
-                  </form>
-                </td>
-              </tr>
-            ))}
-            {!c.reqs.length && <tr><td colSpan={7}><Empty>No hiring requirements recorded yet.</Empty></td></tr>}
-          </tbody>
-        </table>
+                  </form>,
+                ],
+              };
+            })}
+          />
+        </div>
       </Card>
-      <Card title="Add a hiring requirement" bodyClass="p-3">
-        <form action={addRequirementAction} className="grid gap-2 text-xs sm:grid-cols-3">
-          {hrSelect(c)}
-          <I name="role" required placeholder="Role *" />
-          <I name="vacancies" type="number" placeholder="Vacancies" />
-          <I name="expected_period" placeholder="Expected period (e.g. December)" />
-          <I name="expected_date" type="date" placeholder="Expected date" />
-          <I name="qualification" placeholder="Qualification" />
-          <I name="branches" placeholder="Branches" />
-          <I name="package" placeholder="Package" />
-          <I name="experience" placeholder="Experience" />
-          <I name="location" placeholder="Location" />
-          <select name="status" aria-label="Status" className="input py-1.5">{REQUIREMENT_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <select name="assigned_to" aria-label="Owner" className="input py-1.5"><option value="">Owner…</option>{c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-          <div className="sm:col-span-3"><button className="btn-primary">Add requirement</button></div>
-        </form>
-      </Card>
+      <form action={addRequirementAction}>
+        <FormSection title="Add a hiring requirement">
+          <FormGroup title="Requirement" first>
+            <FormGrid cols={4}>
+              {hrSelect(c)}
+              <TextField label="Role" name="role" required />
+              <TextField label="Vacancies" name="vacancies" type="number" />
+              <SelectField label="Status" name="status" options={REQUIREMENT_STATUSES} />
+              <SelectField label="Owner" name="assigned_to" blank="Owner…">{c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}</SelectField>
+              <TextField label="Expected period" name="expected_period" placeholder="e.g. December" />
+              <TextField label="Expected date" name="expected_date" type="date" />
+            </FormGrid>
+          </FormGroup>
+          <FormGroup title="Candidate profile">
+            <FormGrid cols={4}>
+              <TextField label="Qualification" name="qualification" />
+              <TextField label="Branches" name="branches" />
+              <TextField label="Package" name="package" />
+              <TextField label="Experience" name="experience" />
+              <TextField label="Location" name="location" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">Add requirement</button></FormActions>
+        </FormSection>
+      </form>
     </div>
   );
 }
@@ -320,42 +349,49 @@ export function Employment({ c, hr }: { c: HCtx; hr: HrContact }) {
   const mine = c.history.filter((h) => h.hr_id === hr.id).sort((a, b) => (b.from_date ?? "").localeCompare(a.from_date ?? ""));
   return (
     <Card title="Employment & email history" icon={<History size={15} />} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>#</th><th>Company</th><th>Designation</th><th>Official email</th><th>From</th><th>To</th><th>Duration</th><th>Status</th><th /></tr></thead>
-        <tbody>
-          {mine.map((h, k) => (
-            <tr key={h.id}>
-              <td>{k + 1}</td>
-              <td className="font-medium">{h.company}</td>
-              <td className="text-xs">{h.designation ?? "—"}</td>
-              <td className="text-xs">{h.official_email ?? "—"}</td>
-              <td className="text-xs">{fmtDate(h.from_date)}</td>
-              <td className="text-xs">{h.to_date ? fmtDate(h.to_date) : "Present"}</td>
-              <td className="text-xs">{duration(h.from_date, h.to_date)}</td>
-              <td><Badge tone={h.to_date ? "slate" : "green"}>{h.to_date ? "Previous" : "Current"}</Badge></td>
-              <td><form action={deleteRowAction.bind(null, "hr_company_history", h.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form></td>
-            </tr>
-          ))}
-          {!mine.length && <tr><td colSpan={9}><Empty>No employment history recorded.</Empty></td></tr>}
-        </tbody>
-      </table>
-      <div className="border-t border-line p-3">
-        <div className="mb-2 text-xs font-medium text-navy">Record a company change</div>
-        <p className="mb-2 text-[11px] text-muted">The current stint is closed with this date and keeps its own email and designation. Nothing already recorded is overwritten.</p>
-        <form action={changeCompanyAction.bind(null, hr.id)} className="grid gap-2 text-xs sm:grid-cols-3">
-          <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
-          <I name="company" required placeholder="New company *" />
-          <I name="designation" placeholder="New designation" />
-          <I name="email" placeholder="New official email" />
-          <I name="from_date" type="date" placeholder="Joined on *" required />
-          <I name="location" placeholder="Location" />
-          <select name="replacement_hr_id" aria-label="Replacement HR at the old company" className="input py-1.5">
-            <option value="">Replacement HR at old company…</option>
-            {c.contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
-          </select>
-          <div className="sm:col-span-3"><Save label="Record company change" /></div>
-        </form>
+      <div className="p-3">
+        <DataGrid
+          fileName="hr-employment-history"
+          minWidth="min-w-[52rem]"
+          empty="No employment history recorded."
+          columns={[
+            { key: "n", label: "#", align: "right" }, { key: "c", label: "Company" }, { key: "d", label: "Designation" }, { key: "e", label: "Official email" },
+            { key: "f", label: "From" }, { key: "t", label: "To" }, { key: "du", label: "Duration" }, { key: "s", label: "Status" }, { key: "x", label: "" },
+          ]}
+          rows={mine.map((h, k) => ({
+            key: h.id,
+            values: [k + 1, h.company, h.designation, h.official_email, h.from_date, h.to_date ?? "Present", duration(h.from_date, h.to_date), h.to_date ? "Previous" : "Current", ""],
+            cells: [
+              k + 1,
+              <span key="c" className="font-medium">{h.company}</span>,
+              <span key="d" className="text-xs">{h.designation ?? "—"}</span>,
+              <span key="e" className="text-xs">{h.official_email ?? "—"}</span>,
+              <span key="f" className="text-xs">{fmtDate(h.from_date)}</span>,
+              <span key="t" className="text-xs">{h.to_date ? fmtDate(h.to_date) : "Present"}</span>,
+              <span key="du" className="text-xs">{duration(h.from_date, h.to_date)}</span>,
+              <Badge key="s" tone={h.to_date ? "slate" : "green"}>{h.to_date ? "Previous" : "Current"}</Badge>,
+              <form key="x" action={deleteRowAction.bind(null, "hr_company_history", h.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form>,
+            ],
+          }))}
+        />
       </div>
+      <form action={changeCompanyAction.bind(null, hr.id)} className="border-t border-line p-4">
+        <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
+        <FormGroup title="Record a company change" first>
+          <p className="mb-2 text-[11px] text-muted">The current stint is closed with this date and keeps its own email and designation. Nothing already recorded is overwritten.</p>
+          <FormGrid cols={3}>
+            <TextField label="New company" name="company" required />
+            <TextField label="New designation" name="designation" />
+            <TextField label="New official email" name="email" />
+            <TextField label="Joined on" name="from_date" type="date" required />
+            <TextField label="Location" name="location" />
+            <SelectField label="Replacement HR at the old company" name="replacement_hr_id" blank="Replacement HR at old company…">
+              {c.contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
+            </SelectField>
+          </FormGrid>
+        </FormGroup>
+        <FormActions><button className="btn-primary">Record company change</button></FormActions>
+      </form>
     </Card>
   );
 }
@@ -366,40 +402,47 @@ export function Communication({ c, hr }: { c: HCtx; hr: HrContact }) {
   return (
     <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
       <Card title={`Communication history (${mine.length})`} icon={<Phone size={15} />} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Date</th><th>Staff</th><th>Mode</th><th>Outcome</th><th>Discussion</th></tr></thead>
-          <tbody>
-            {mine.map((x) => (
-              <tr key={x.id}>
-                <td className="whitespace-nowrap text-xs">{fmtDate(x.call_date)}</td>
-                <td className="text-xs">{x.by_name ?? "—"}</td>
-                <td className="text-xs capitalize">{x.mode ?? "call"}</td>
-                <td><Badge tone={outcomeTone(x.outcome)}>{x.outcome ?? "—"}</Badge></td>
-                <td className="text-xs">{x.remarks}</td>
-              </tr>
-            ))}
-            {!mine.length && <tr><td colSpan={5}><Empty>No conversations logged yet.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-communication"
+            empty="No conversations logged yet."
+            columns={[{ key: "d", label: "Date" }, { key: "s", label: "Staff" }, { key: "m", label: "Mode" }, { key: "o", label: "Outcome" }, { key: "r", label: "Discussion" }]}
+            rows={mine.map((x) => ({
+              key: x.id,
+              values: [x.call_date, x.by_name, x.mode ?? "call", x.outcome, x.remarks],
+              cells: [
+                <span key="d" className="whitespace-nowrap text-xs">{fmtDate(x.call_date)}</span>,
+                <span key="s" className="text-xs">{x.by_name ?? "—"}</span>,
+                <span key="m" className="text-xs capitalize">{x.mode ?? "call"}</span>,
+                <Badge key="o" tone={outcomeTone(x.outcome)}>{x.outcome ?? "—"}</Badge>,
+                <span key="r" className="text-xs">{x.remarks}</span>,
+              ],
+            }))}
+          />
+        </div>
       </Card>
-      <Card title="Log a conversation" bodyClass="p-3">
-        <form action={logContactAction.bind(null, hr.id)} className="grid gap-2 text-xs">
-          <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
-          <div className="grid grid-cols-2 gap-2">
-            <select name="mode" aria-label="Mode" className="input py-1.5">{CONTACT_MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-            <select name="outcome" aria-label="Outcome" className="input py-1.5"><option>Connected</option><option>Interested</option><option>Replied</option><option>To follow up</option><option>Not connected</option><option>Not interested</option></select>
-          </div>
-          <select name="activity" aria-label="Activity" className="input py-1.5"><option>Introduction call</option><option>Placement discussion</option><option>Follow-up</option><option>Profiles shared</option><option>Interview scheduling</option><option>Drive confirmation</option></select>
-          <textarea name="remarks" required rows={3} aria-label="Discussion" placeholder="What was discussed *" className="input" />
-          <select name="stage" aria-label="Move to stage" className="input py-1.5"><option value="">Keep current stage</option>{HR_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-          <div className="grid grid-cols-2 gap-2">
-            <I name="next_date" type="date" placeholder="Next follow-up" />
-            <I name="next_time" type="time" placeholder="Time" />
-          </div>
-          <I name="next_note" placeholder="Next action" />
-          <button className="btn-primary">Save conversation</button>
-        </form>
-      </Card>
+      <form action={logContactAction.bind(null, hr.id)}>
+        <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
+        <FormSection title="Log a conversation">
+          <FormGroup title="Conversation" first>
+            <FormGrid cols={2}>
+              <SelectField label="Mode" name="mode" options={CONTACT_MODES} />
+              <SelectField label="Outcome" name="outcome" options={["Connected", "Interested", "Replied", "To follow up", "Not connected", "Not interested"]} />
+              <SelectField label="Activity" name="activity" wide="full" options={["Introduction call", "Placement discussion", "Follow-up", "Profiles shared", "Interview scheduling", "Drive confirmation"]} />
+              <TextAreaField label="Discussion" name="remarks" required rows={3} placeholder="What was discussed" />
+            </FormGrid>
+          </FormGroup>
+          <FormGroup title="Next step">
+            <FormGrid cols={2}>
+              <SelectField label="Move to stage" name="stage" wide="full" blank="Keep current stage" options={HR_STAGES.map((s) => [s.key, s.label] as const)} />
+              <TextField label="Next follow-up" name="next_date" type="date" />
+              <TextField label="Time" name="next_time" type="time" />
+              <TextField label="Next action" name="next_note" wide="full" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">Save conversation</button></FormActions>
+        </FormSection>
+      </form>
     </div>
   );
 }
@@ -411,13 +454,18 @@ export function Opportunities({ c, hr }: { c: HCtx; hr: HrContact }) {
   const rows = c.drives.filter((d) => theirs.has(key(d.company)));
   return (
     <Card title={`Placement opportunities (${rows.length})`} bodyClass="p-0 overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Company</th><th>Role</th><th>Date</th><th>Status</th></tr></thead>
-        <tbody>
-          {rows.map((d) => <tr key={d.id}><td className="font-medium">{d.company}</td><td className="text-xs">{d.job_role}</td><td className="text-xs">{fmtDate(d.drive_date)}</td><td className="text-xs capitalize">{d.status}</td></tr>)}
-          {!rows.length && <tr><td colSpan={4}><Empty>No drives yet at this HR&apos;s companies. <Link href="/placements" className="text-brand hover:underline">Create a drive</Link>.</Empty></td></tr>}
-        </tbody>
-      </table>
+      <div className="p-3">
+        <DataGrid
+          fileName="hr-opportunities"
+          empty={<>No drives yet at this HR&apos;s companies. <Link href="/placements" className="text-brand hover:underline">Create a drive</Link>.</>}
+          columns={[{ key: "c", label: "Company" }, { key: "r", label: "Role" }, { key: "d", label: "Date" }, { key: "s", label: "Status" }]}
+          rows={rows.map((d) => ({
+            key: d.id,
+            values: [d.company, d.job_role, d.drive_date, d.status],
+            cells: [<span key="c" className="font-medium">{d.company}</span>, <span key="r" className="text-xs">{d.job_role}</span>, <span key="d" className="text-xs">{fmtDate(d.drive_date)}</span>, <span key="s" className="text-xs capitalize">{d.status}</span>],
+          }))}
+        />
+      </div>
     </Card>
   );
 }
@@ -426,13 +474,15 @@ export function Opportunities({ c, hr }: { c: HCtx; hr: HrContact }) {
 export function ReferenceNote({ hr }: { hr: HrContact }) {
   const keep = ["id", "full_name", "designation", "department", "phone", "email", "linkedin", "city", "current_company", "company_type", "joined_on", "hr_code", "stage", "relationship_status", "hiring_status", "assigned_to", "alt_assigned_to", "introduced_by", "source", "personal_email", "previous_company", "preferred_contact"] as const;
   return (
-    <Card title="Reference / hiring insight">
-      <form action={saveRowAction.bind(null, "hr_contacts")} className="space-y-2">
-        {keep.map((k) => <input key={k} type="hidden" name={k} value={(hr[k] as string) ?? ""} />)}
-        <textarea name="reference_note" defaultValue={hr.reference_note ?? ""} rows={4} aria-label="Reference note" className="input" placeholder="How do we know this HR? Past hiring, batches, references…" />
-        <Save />
-      </form>
-    </Card>
+    <form action={saveRowAction.bind(null, "hr_contacts")}>
+      {keep.map((k) => <input key={k} type="hidden" name={k} value={(hr[k] as string) ?? ""} />)}
+      <FormSection title="Reference / hiring insight">
+        <FormGrid cols={1}>
+          <TextAreaField label="Reference note" name="reference_note" value={hr.reference_note} rows={4} placeholder="How do we know this HR? Past hiring, batches, references…" />
+        </FormGrid>
+        <FormActions><button className="btn-primary">Save</button></FormActions>
+      </FormSection>
+    </form>
   );
 }
 
@@ -441,16 +491,20 @@ export function HrProfile({ c, hr }: { c: HCtx; hr: HrContact }) {
   const acts = c.acts.filter((a) => a.hr_id === hr.id);
   return (
     <div className="space-y-5">
-      <section className="rounded-[5px] border border-line bg-white p-4">
-        <div className="flex flex-wrap items-start gap-4">
-          <span className="grid size-14 place-items-center rounded-full bg-navy-soft text-lg font-medium text-brand">{initials(hr.full_name)}</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-xl font-medium text-navy">{hr.full_name}</h2>
-              <Badge tone="blue">{hr.hr_code ?? "—"}</Badge>
+      <section>
+        <RecordHeader
+          name={<Link href={hLink(hr.id)} className="hover:text-brand">{hr.full_name}</Link>}
+          code={hr.hr_code ?? "—"}
+          photo={initials(hr.full_name)}
+          status={
+            <span className="flex flex-wrap items-center gap-1.5">
               <Badge tone={relationshipTone(hr.relationship_status)}>{RELATIONSHIP_STATUSES.find(([k]) => k === hr.relationship_status)?.[1] ?? "New"}</Badge>
               <Badge tone={hr.hiring_status === "active_hiring" ? "green" : hr.hiring_status === "future_hiring" ? "amber" : "slate"}>{hiringLabel(hr.hiring_status)}</Badge>
-            </div>
+            </span>
+          }
+        />
+        <div className="rounded-[9px] border border-[#dce4ed] bg-white p-4 shadow-sm">
+          <div className="min-w-0">
             <div className="text-sm text-muted">{hr.designation}{hr.current_company ? ` · ${hr.current_company}` : ""}</div>
             <div className="mt-2 flex flex-wrap gap-4 text-[13px] text-[#515b73]">
               {hr.phone && <a href={`tel:${hr.phone}`} className="flex items-center gap-1 hover:text-brand"><Phone size={13} /> {hr.phone}</a>}
@@ -459,14 +513,14 @@ export function HrProfile({ c, hr }: { c: HCtx; hr: HrContact }) {
               {hr.city && <span className="flex items-center gap-1"><MapPin size={13} /> {hr.city}</span>}
             </div>
           </div>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-line pt-3">
-          {HR_STAGES.map((s) => (
-            <form key={s.key} action={moveHrStageAction.bind(null, hr.id, s.key)}>
-              <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
-              <button className={`rounded-[5px] px-2.5 py-1.5 text-[11px] ${stageOf(hr) === s.key ? "bg-brand font-medium text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{s.label}</button>
-            </form>
-          ))}
+          <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[#dce4ed] pt-3">
+            {HR_STAGES.map((s) => (
+              <form key={s.key} action={moveHrStageAction.bind(null, hr.id, s.key)}>
+                <input type="hidden" name="back" value={`/hr-contacts?tab=database&id=${hr.id}`} />
+                <button className={chip(stageOf(hr) === s.key, "text-[11px]")}>{s.label}</button>
+              </form>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -522,6 +576,15 @@ export function Database({ c }: { c: HCtx }) {
   const q = typeof c.sp.q === "string" ? c.sp.q.trim().toLowerCase() : "";
   const shown = c.contacts.filter((h) => !q || [h.full_name, h.current_company, h.phone, h.email, h.hr_code].some((v) => v?.toLowerCase().includes(q)));
   return (
+    <>
+    <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <Stat label="HR contacts" value={c.contacts.length} />
+      <Stat label="Companies" value={new Set(c.contacts.map((h) => h.current_company).filter(Boolean)).size} tone="blue" />
+      <Stat label="Strong relationships" value={c.contacts.filter((h) => h.relationship_status === "strong").length} tone="green" />
+      <Stat label="Active hiring" value={c.contacts.filter((h) => h.hiring_status === "active_hiring").length} tone="green" />
+      <Stat label="Unassigned" value={c.contacts.filter((h) => !h.assigned_to).length} tone="amber" />
+      <Stat label="Email missing" value={c.contacts.filter((h) => !(h.email ?? "").includes("@")).length} tone="red" />
+    </div>
     <Card title={`HR database (${shown.length} of ${c.contacts.length})`} bodyClass="p-0">
       <form className="border-b border-line p-3">
         <input type="hidden" name="tab" value="database" />
@@ -529,35 +592,45 @@ export function Database({ c }: { c: HCtx }) {
       </form>
       <form action={allocateHrAction} className="overflow-x-auto">
         <input type="hidden" name="back" value="/hr-contacts?tab=database" />
-        <table className="table">
-          <thead><tr><th /><th>HR</th><th>Company</th><th>Stage</th><th>Relationship</th><th>Hiring</th><th>Owner</th><th>Next follow-up</th></tr></thead>
-          <tbody>
-            {shown.map((h) => (
-              <tr key={h.id}>
-                <td><input type="checkbox" name="ids" value={h.id} aria-label={`Select ${h.full_name}`} /></td>
-                <td><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code} · {h.designation ?? "—"}</div></td>
-                <td className="text-xs">{h.current_company ?? "—"}</td>
-                <td className="text-xs">{hrStageLabel(h.stage)}</td>
-                <td><Badge tone={relationshipTone(h.relationship_status)}>{RELATIONSHIP_STATUSES.find(([k]) => k === h.relationship_status)?.[1] ?? "New"}</Badge></td>
-                <td className="text-xs">{hiringLabel(h.hiring_status)}</td>
-                <td className="text-xs">{h.assigned_to ?? "Unassigned"}</td>
-                <td className="text-xs">{h.next_follow_up ? istDateTime(h.next_follow_up) : "—"}</td>
-              </tr>
-            ))}
-            {!shown.length && <tr><td colSpan={8}><Empty>No HR matches that search.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <NoEnterSubmit>
+            <DataGrid
+              fileName="hr-database"
+              minWidth="min-w-[60rem]"
+              empty="No HR matches that search."
+              columns={[
+                { key: "sel", label: "" }, { key: "hr", label: "HR" }, { key: "co", label: "Company" }, { key: "st", label: "Stage" }, { key: "rel", label: "Relationship" },
+                { key: "hi", label: "Hiring" }, { key: "o", label: "Owner" }, { key: "n", label: "Next follow-up" },
+              ]}
+              rows={shown.map((h) => ({
+                key: h.id,
+                values: ["", `${h.full_name} ${h.hr_code ?? ""} ${h.designation ?? ""}`, h.current_company, hrStageLabel(h.stage), relLabel(h.relationship_status), hiringLabel(h.hiring_status), h.assigned_to ?? "Unassigned", h.next_follow_up],
+                cells: [
+                  <input key="sel" type="checkbox" name="ids" value={h.id} aria-label={`Select ${h.full_name}`} />,
+                  <span key="hr"><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code} · {h.designation ?? "—"}</div></span>,
+                  <span key="co" className="text-xs">{h.current_company ?? "—"}</span>,
+                  <span key="st" className="text-xs">{hrStageLabel(h.stage)}</span>,
+                  <Badge key="rel" tone={relationshipTone(h.relationship_status)}>{relLabel(h.relationship_status)}</Badge>,
+                  <span key="hi" className="text-xs">{hiringLabel(h.hiring_status)}</span>,
+                  <span key="o" className="text-xs">{h.assigned_to ?? "Unassigned"}</span>,
+                  <span key="n" className="text-xs">{h.next_follow_up ? istDateTime(h.next_follow_up) : "—"}</span>,
+                ],
+              }))}
+            />
+          </NoEnterSubmit>
+        </div>
         {c.admin && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line p-3 text-xs">
             <span className="text-muted">Allocate selected to</span>
             <select name="to" aria-label="Allocate to" className="input w-auto py-1.5">
               {c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}
             </select>
-            <Save label="Allocate" />
+            <button className="btn-primary py-1.5 text-xs whitespace-nowrap">Allocate</button>
           </div>
         )}
       </form>
     </Card>
+    </>
   );
 }
 

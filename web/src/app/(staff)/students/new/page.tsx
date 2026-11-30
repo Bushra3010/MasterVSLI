@@ -24,7 +24,7 @@ export default async function NewStudentPage({ searchParams }: PageProps<"/stude
       : {};
   return (
     <>
-      <PageHeader title="New admission" subtitle="Creates the student, fee split, installments and all access channels in one step." />
+      <PageHeader title="Student Management 360°" subtitle="New admission · creates the student, fee split, installments and all access channels in one step." />
       <AdmissionForm courses={courses} batches={batches} vendors={vendors} defaults={defaults} branches={branches} colleges={colleges} clients={clients} kacha={isSuperAdmin(me)} designations={options.designation} canRemove={me?.role === "super_admin" || me?.role === "admin"} hrStaff={staff} meStaffId={meStaff?.id} />
     </>
   );

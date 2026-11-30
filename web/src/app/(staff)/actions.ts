@@ -362,7 +362,8 @@ export async function addStaffAction(form: FormData) {
       full_name: full_name!, employee_code: code, designation: text(form, "designation"), department: text(form, "department"),
       joining_date: text(form, "joining_date"), monthly_salary: salary ? Number(salary) : null, email, phone,
       company: text(form, "company") === "enrich" ? "enrich" : "mastervlsi",
-    });
+      ...(text(form, "branch_id") ? { branch_id: text(form, "branch_id") } : {}),
+    } as Parameters<typeof repo.saveStaff>[0]);
   } catch (e) {
     go("error", `Could not save: ${e instanceof Error ? e.message : "unknown error"}`);
   }

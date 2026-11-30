@@ -1,4 +1,5 @@
 import { BarChart3, Briefcase, CalendarDays, Download, IndianRupee, Users } from "lucide-react";
+import { DataGrid } from "@/components/data-grid";
 import { Card, PageHeader, Progress, Stat } from "@/components/ui";
 import { addDays, inr, titleCase, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -66,7 +67,7 @@ export default async function ReportsPage() {
   return (
     <>
       <PageHeader
-        title="Reports"
+        title="Reports & Analytics 360°"
         subtitle="Students, fees, attendance and placements at a glance, with Excel (CSV) exports."
         actions={exports.map((e) => (
           <a key={e.href} href={e.href} className="btn-ghost text-xs"><Download size={14} /> {e.label}</a>
@@ -88,23 +89,32 @@ export default async function ReportsPage() {
         <Card title="Attendance by source (30 days)" icon={<CalendarDays size={15} />}><Bars rows={bySource} tone="bg-violet-500" /></Card>
       </div>
 
-      <Card title="Placement drives" icon={<Briefcase size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Responses</th><th>Interested</th><th className="w-48">Interest rate</th><th>Offers</th></tr></thead>
-          <tbody>
-            {placement.map(({ d, yes, offered, total }) => (
-              <tr key={d.id}>
-                <td className="font-medium">{d.company}</td>
-                <td>{d.job_role}</td>
-                <td className="capitalize">{d.status}</td>
-                <td>{total}</td>
-                <td>{yes}</td>
-                <td><div className="flex items-center gap-2"><Progress value={total ? (100 * yes) / total : 0} /><span className="text-xs tabular-nums">{total ? Math.round((100 * yes) / total) : 0}%</span></div></td>
-                <td>{offered}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <Card title="Placement drives" icon={<Briefcase size={15} />} className="mt-5" bodyClass="p-3">
+        <DataGrid
+          fileName="placement-drives-report"
+          minWidth="min-w-[48rem]"
+          empty="No placement drives yet."
+          columns={[
+            { key: "c", label: "Company" }, { key: "r", label: "Role" }, { key: "s", label: "Status" }, { key: "t", label: "Responses", align: "right" },
+            { key: "y", label: "Interested", align: "right" }, { key: "p", label: "Interest rate" }, { key: "o", label: "Offers", align: "right" },
+          ]}
+          rows={placement.map(({ d, yes, offered, total }) => {
+            const rate = total ? Math.round((100 * yes) / total) : 0;
+            return {
+              key: d.id,
+              values: [d.company, d.job_role, d.status, total, yes, `${rate}%`, offered],
+              cells: [
+                <span key="c" className="font-medium">{d.company}</span>,
+                d.job_role,
+                <span key="s" className="capitalize">{d.status}</span>,
+                total,
+                yes,
+                <div key="p" className="flex min-w-40 items-center gap-2"><Progress value={total ? (100 * yes) / total : 0} /><span className="text-xs tabular-nums">{rate}%</span></div>,
+                offered,
+              ],
+            };
+          })}
+        />
       </Card>
     </>
   );

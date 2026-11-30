@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Flash, Kpi } from "@/components/student360";
+import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDate, inr, todayISO } from "@/lib/format";
 import { requireStudent } from "@/lib/session";
@@ -53,28 +54,32 @@ export default async function PortalFees({ searchParams }: PageProps<"/portal/fe
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Submit a payment you made" bodyClass="p-4">
+        <FormSection title="Submit a payment you made">
           {open.length ? (
-            <form action={submitPaymentAction} className="grid gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="label" htmlFor="installment_id">Installment</label>
-                <select id="installment_id" name="installment_id" required className="input">
-                  {open.map((i) => <option key={i.id} value={i.id}>#{i.seq} · due {fmtDate(i.due_date)} · balance {inr(Number(i.amount) - Number(i.paid_amount))}</option>)}
-                </select>
-              </div>
-              <div><label className="label" htmlFor="amount">Amount paid (₹)</label><input id="amount" name="amount" type="number" min={1} step="1" required className="input" /></div>
-              <div><label className="label" htmlFor="mode">Payment mode</label><select id="mode" name="mode" className="input">{PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}</select></div>
-              <div><label className="label" htmlFor="reference">Transaction / UTR no.</label><input id="reference" name="reference" className="input" placeholder="Not needed for cash" /></div>
-              <div><label className="label" htmlFor="paid_on">Paid on</label><input id="paid_on" name="paid_on" type="date" defaultValue={today} max={today} className="input" /></div>
-              <div className="sm:col-span-2"><label className="label" htmlFor="proof">Payment screenshot (optional)</label><input id="proof" name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="input" /></div>
-              <div className="sm:col-span-2"><label className="label" htmlFor="note">Note (optional)</label><input id="note" name="note" className="input" /></div>
-              <div className="sm:col-span-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-muted">The receipt is issued only after the office verifies the payment.</span>
+            <form action={submitPaymentAction}>
+              <FormGroup title="Payment details" first>
+                <FormGrid cols={2}>
+                  <SelectField label="Installment" name="installment_id" id="installment_id" required wide>
+                    {open.map((i) => <option key={i.id} value={i.id}>#{i.seq} · due {fmtDate(i.due_date)} · balance {inr(Number(i.amount) - Number(i.paid_amount))}</option>)}
+                  </SelectField>
+                  <TextField label="Amount paid (₹)" name="amount" id="amount" type="number" min={1} step="1" required />
+                  <SelectField label="Payment mode" name="mode" id="mode" options={PAYMENT_MODES} />
+                  <TextField label="Transaction / UTR no." name="reference" id="reference" placeholder="Not needed for cash" />
+                  <TextField label="Paid on" name="paid_on" id="paid_on" type="date" value={today} max={today} />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Proof & note">
+                <FormGrid cols={2}>
+                  <div className="sm:col-span-2"><label className="label" htmlFor="proof">Payment screenshot (optional)</label><input id="proof" name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="input" /></div>
+                  <TextField label="Note (optional)" name="note" id="note" wide />
+                </FormGrid>
+              </FormGroup>
+              <FormActions note="The receipt is issued only after the office verifies the payment.">
                 <button className="btn-primary">Submit payment</button>
-              </div>
+              </FormActions>
             </form>
           ) : <p className="text-sm text-muted">All installments are paid. Thank you!</p>}
-        </Card>
+        </FormSection>
 
         <Card title={`My submissions (${submissions.length})`} bodyClass="p-0 overflow-x-auto">
           <table className="table">

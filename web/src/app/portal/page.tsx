@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { noticeText } from "@/lib/notify";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { ActionList, ActionStrip, Kpi } from "@/components/student360";
-import { Badge, Card, Progress, StatusBadge } from "@/components/ui";
+import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
+import { RecordHeader } from "@/components/form-sections";
 import { daysBetween, fmtDate, inr, istDateTime, todayISO } from "@/lib/format";
 import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { requireStudent } from "@/lib/session";
@@ -47,56 +48,62 @@ export default async function PortalHome({ searchParams }: PageProps<"/portal">)
 
   return (
     <>
-      <section className="mb-5 rounded-[5px] border border-line bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-start gap-4">
-          <ProfilePhoto src={photo ? `/api/documents/${photo.id}` : null} name={st.full_name} className="size-16 rounded-[6px] border border-line" />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold text-navy">{st.full_name}</h1>
-            <div className="text-xs text-muted"><span className="font-mono">{st.enrollment_no}</span> · {p.course?.name ?? "Course"}{p.batch ? ` · ${p.batch.name}` : ""}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-              <StatusBadge status={st.status} />
-              <Badge tone="blue">{CATEGORY[st.category ?? "normal"]}</Badge>
-              {isAlumni(st) && <Badge tone="green">Alumni</Badge>}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
+      <PageHeader
+        title="My Dashboard"
+        subtitle={`${p.course?.name ?? "Course"}${p.batch ? ` · ${p.batch.name}` : ""}${st.validity_end ? ` · Validity: ${fmtDate(st.admission_date)} to ${fmtDate(st.validity_end)}` : ""}`}
+        actions={
+          <>
             <Link href="/portal/profile" className="btn-ghost">Update profile</Link>
             {isAlumni(st) && <Link href="/portal/alumni" className="btn-ghost">Alumni Profile</Link>}
-          </div>
-        </div>
-        <div className="mt-3">
-          <div className="mb-1 flex justify-between text-xs"><span className="font-medium text-navy">{`Profile completion: ${completion.pct}%`}</span><span className="text-muted">{completion.done} of {completion.total} required details</span></div>
-          <Progress value={completion.pct} />
-        </div>
-        {st.validity_end && <div className="mt-2 text-[11px] text-muted">Validity: {fmtDate(st.admission_date)} to {fmtDate(st.validity_end)}</div>}
-      </section>
+          </>
+        }
+      />
+      <RecordHeader
+        name={st.full_name}
+        code={<span className="font-mono">{st.enrollment_no}</span>}
+        photo={<ProfilePhoto src={photo ? `/api/documents/${photo.id}` : null} name={st.full_name} className="size-full" />}
+        status={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={st.status} />
+            <Badge tone="blue">{CATEGORY[st.category ?? "normal"]}</Badge>
+            {isAlumni(st) && <Badge tone="green">Alumni</Badge>}
+          </span>
+        }
+      >
+        {/* One text node, so "Profile completion: N%" reads as one phrase in the served HTML. */}
+        <span className="flex flex-wrap items-center gap-2 text-[12px] text-[#475569]">
+          <b className="font-medium">{`Profile completion: ${completion.pct}%`}</b>
+          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-200"><span className="block h-full rounded-full bg-[#c65d25]" style={{ width: `${Math.min(100, Math.max(0, completion.pct))}%` }} /></span>
+          <span className="text-[11px] text-muted">{completion.done} of {completion.total} required details</span>
+        </span>
+      </RecordHeader>
       <ActionStrip items={actions} />
 
       {general.required && (
-        <Link href="/portal/terms" className="mb-5 flex items-center justify-between gap-3 rounded-[5px] border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+        <Link href="/portal/terms" className="mb-5 flex items-center justify-between gap-3 rounded-[9px] border border-red-200 bg-red-50 p-4 text-sm text-red-900">
           <span><b>Action needed:</b> please read and accept the MasterVLSI Terms &amp; Conditions.</span><span className="btn-primary">Review &amp; accept</span>
         </Link>
       )}
       {placement.required && (
-        <Link href="/portal/agreement" className="mb-5 flex items-center justify-between gap-3 rounded-[5px] border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">
+        <Link href="/portal/agreement" className="mb-5 flex items-center justify-between gap-3 rounded-[9px] border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">
           <span>Your <b>Placement Profile is not active</b>. Accept the placement terms to apply for company drives and join the placement group.</span><span className="btn bg-orange-500 text-white">Activate</span>
         </Link>
       )}
       {st.status !== "active" && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="mb-5 flex items-start gap-3 rounded-[9px] border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="shrink-0" size={18} />
           Your account is <b>{st.status.replace("_", " ")}</b>. Zoom, recorded classes, biometric entry, placement applications and
           training materials are paused until the institute re-activates or renews your access.
         </div>
       )}
       {sp.paid && (
-        <div className="mb-5 rounded-[5px] border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="mb-5 rounded-[9px] border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">
           Thank you! Your payment is being confirmed. The receipt appears under Fees &amp; Payments within a minute.
         </div>
       )}
 
       <div className="mb-1 text-[11px] text-muted">Student Management / Overview / Dashboard</div>
-      <h2 className="mb-3 text-lg font-semibold text-navy">Overview</h2>
+      <h2 className="mb-3 text-[15px] font-bold text-[#23354b]">Overview</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Profile completion" value={`${completion.pct}%`} tone={completion.pct < 100 ? "amber" : "green"} />
         <Kpi label="Pending activities" value={actions.length} tone={actions.length ? "red" : "green"} />

@@ -8,7 +8,7 @@ export default async function AccountPage() {
   const s = await requireStudent();
   return (
     <>
-      <PageHeader title="Account" subtitle={s.email ?? s.name} />
+      <PageHeader title="My Account" subtitle={s.email ?? s.name} />
       <Card title="Change password" className="max-w-md">
         <PasswordForm />
       </Card>

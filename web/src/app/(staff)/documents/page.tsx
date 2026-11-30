@@ -1,11 +1,13 @@
 import { FileText, GraduationCap, UserRound } from "lucide-react";
 import Link from "next/link";
-import { Card, PageHeader } from "@/components/ui";
-import { fmtDate } from "@/lib/format";
+import { DataGrid } from "@/components/data-grid";
+import { Card, PageHeader, Stat } from "@/components/ui";
+import { fmtDate, todayISO } from "@/lib/format";
 import { TEMPLATES, templateMeta } from "@/lib/letters";
 import { getRepo } from "@/lib/server";
 import { issueLetterAction } from "../actions";
 import { AddStaffForm } from "@/components/add-staff-form";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { Flash } from "@/components/student360";
 
 export const metadata = { title: "Letters & certificates" };
@@ -22,7 +24,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
 
   return (
     <>
-      <PageHeader title="Letters & certificates" subtitle="Generated with institute branding, a unique serial number and a QR code that anyone can scan to verify." />
+      <PageHeader title="Letters & Certificates" subtitle="Generated with institute branding, a unique serial number and a QR code that anyone can scan to verify." />
       <Flash sp={sp} />
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
@@ -43,51 +45,64 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
             </Card>
           ))}
 
-          <Card title="Issued documents" bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Serial no.</th><th>Document</th><th>Issued to</th><th>Date</th><th></th></tr></thead>
-              <tbody>
-                {letters.map((l) => (
-                  <tr key={l.id}>
-                    <td className="font-mono text-xs">{l.serial_no}</td>
-                    <td>{templateMeta(l.template)?.title}</td>
-                    <td>{holder(l)}</td>
-                    <td>{fmtDate(l.issued_at)}</td>
-                    <td><Link href={`/documents/${l.serial_no}`} className="text-navy underline hover:text-brand">Open</Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <Stat label="Issued" value={letters.length} />
+            <Stat label="To students" value={letters.filter((l) => l.student_id).length} tone="blue" />
+            <Stat label="To staff" value={letters.filter((l) => !l.student_id).length} tone="green" />
+            <Stat label="This month" value={letters.filter((l) => (l.issued_at ?? "").slice(0, 7) === todayISO().slice(0, 7)).length} tone="amber" />
+            <Stat label="Certificates" value={letters.filter((l) => /certificate/.test(l.template)).length} />
+            <Stat label="Payslips" value={letters.filter((l) => l.template === "payslip").length} />
+          </div>
+          <Card title="Issued documents" bodyClass="p-3">
+            <DataGrid
+              fileName="issued-documents"
+              empty="No documents issued yet."
+              columns={[{ key: "s", label: "Serial no." }, { key: "d", label: "Document" }, { key: "t", label: "Issued to" }, { key: "dt", label: "Date" }, { key: "o", label: "" }]}
+              rows={letters.map((l) => ({
+                key: l.id,
+                values: [l.serial_no, templateMeta(l.template)?.title, holder(l), l.issued_at?.slice(0, 10), ""],
+                cells: [
+                  <span key="s" className="font-mono text-xs">{l.serial_no}</span>,
+                  templateMeta(l.template)?.title,
+                  holder(l),
+                  fmtDate(l.issued_at),
+                  <Link key="o" href={`/documents/${l.serial_no}`} className="text-navy underline hover:text-brand">Open</Link>,
+                ],
+              }))}
+            />
           </Card>
         </div>
 
         <Card title={`Generate: ${tpl.title}`} icon={<FileText size={15} />}>
-          <form action={issueLetterAction} className="space-y-3">
+          <form action={issueLetterAction}>
             <input type="hidden" name="template" value={tpl.id} />
-            <div>
-              <label className="label">{tpl.audience === "student" ? "Student" : "Staff member"}</label>
-              <select name="subject" defaultValue={subject} required className="input">
-                <option value="">Select…</option>
-                {tpl.audience === "student"
-                  ? students.map((s) => <option key={s.id} value={`student:${s.id}`}>{s.full_name} ({s.enrollment_no})</option>)
-                  : staff.map((s) => <option key={s.id} value={`staff:${s.id}`}>{s.full_name} — {s.designation}</option>)}
-              </select>
-            </div>
-            {tpl.fields.map((f) => (
-              <div key={f.key}>
-                <label className="label">{f.label}</label>
-                <input name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} className="input" />
-              </div>
-            ))}
-            {tpl.audience === "staff" && !staff.length && (
-              <p className="text-xs text-brand">No staff yet — add the staff member below, then generate the letter.</p>
+            <FormGroup title="Issued to" first>
+              <FormGrid cols={1}>
+                <SelectField label={tpl.audience === "student" ? "Student" : "Staff member"} name="subject" value={subject} required blank="Select…">
+                  {tpl.audience === "student"
+                    ? students.map((s) => <option key={s.id} value={`student:${s.id}`}>{s.full_name} ({s.enrollment_no})</option>)
+                    : staff.map((s) => <option key={s.id} value={`staff:${s.id}`}>{s.full_name} — {s.designation}</option>)}
+                </SelectField>
+              </FormGrid>
+            </FormGroup>
+            {tpl.fields.length > 0 && (
+              <FormGroup title="Letter details">
+                <FormGrid cols={1}>
+                  {tpl.fields.map((f) => (
+                    <TextField key={f.key} label={f.label} name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} />
+                  ))}
+                </FormGrid>
+              </FormGroup>
             )}
-            <button className="btn-primary w-full">Generate with QR & serial no.</button>
+            {tpl.audience === "staff" && !staff.length && (
+              <p className="mt-3 text-xs text-brand">No staff yet — add the staff member below, then generate the letter.</p>
+            )}
+            <FormActions><button className="btn-primary w-full">Generate with QR & serial no.</button></FormActions>
           </form>
           {tpl.audience === "staff" && (
             <details open={!staff.length} className="mt-4 border-t border-line pt-3">
               <summary className="cursor-pointer text-sm font-medium text-brand">+ Add a new staff member</summary>
-              <div className="mt-2"><AddStaffForm back={`/documents?template=${tpl.id}`} compact /></div>
+              <div className="mt-3"><AddStaffForm back={`/documents?template=${tpl.id}`} compact /></div>
               <p className="mt-2 text-[11px] text-muted">All staff details can be edited later in <Link href="/hr" className="underline">Staff &amp; HR</Link>.</p>
             </details>
           )}

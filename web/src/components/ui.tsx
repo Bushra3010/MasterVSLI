@@ -1,18 +1,42 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+/**
+ * The ERP 360 module header: a dark band with the module name in orange, actions on the right,
+ * and (optionally) the module's section tabs as a strip along its bottom edge.
+ */
+export function PageHeader({ title, subtitle, actions, tabs }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-lg font-medium text-navy">{title}</h1>
-        <nav className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted" aria-label="Breadcrumb">
-          <span>Dashboard</span><span>/</span><span className="text-navy">{title}</span>
-        </nav>
-        {subtitle && <p className="mt-1.5 max-w-3xl text-[13px] text-muted">{subtitle}</p>}
+    <div className="mb-4 overflow-hidden rounded-[9px] bg-[linear-gradient(110deg,#17283e,#28445e)] text-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-[18px] font-bold text-[#ffac72]">
+            <span className="text-white/90">MASTERVLSI</span> <span className="text-white/50">·</span> {title}
+          </h1>
+          {subtitle && <p className="mt-0.5 max-w-3xl text-[12px] text-slate-300">{subtitle}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2 text-ink">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {tabs && <div className="border-t border-white/10 bg-[#182a40] px-2 py-1.5">{tabs}</div>}
     </div>
+  );
+}
+
+/** The section tabs of a module (Overview, Personal Information, Education …), as links. Pass to PageHeader's `tabs`. */
+export function ModuleTabs({ items, label }: { items: { href: string; label: ReactNode; active?: boolean }[]; label: string }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-1">
+      {items.map((t) => (
+        <a
+          key={t.href}
+          href={t.href}
+          aria-current={t.active ? "page" : undefined}
+          className={clsx("rounded-[6px] px-2.5 py-1 text-[12px] whitespace-nowrap", t.active ? "bg-[#e1ebf5] font-medium text-[#20354b]" : "text-white hover:bg-white/10")}
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -25,10 +49,10 @@ export function Card({ title, icon, actions, children, className, bodyClass }: {
   bodyClass?: string;
 }) {
   return (
-    <section className={clsx("overflow-hidden rounded-[5px] border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]", className)}>
+    <section className={clsx("overflow-hidden rounded-[9px] border border-[#dce4ed] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]", className)}>
       {title && (
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3 text-navy">
-          <h2 className="flex items-center gap-2 text-[15px] font-medium [&_svg]:text-brand">
+          <h2 className="flex items-center gap-2 text-[15px] font-bold text-[#23354b] [&_svg]:text-brand">
             {icon}
             {title}
           </h2>
@@ -78,18 +102,17 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={statusTone[status] ?? "slate"}>{status.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())}</Badge>;
 }
 
+/** Compact KPI tile, as on the ERP 360 overview strips: label on top, figure below. */
 export function Stat({ label, value, hint, tone = "navy", icon }: { label: string; value: ReactNode; hint?: string; tone?: "navy" | "green" | "amber" | "red" | "blue"; icon?: ReactNode }) {
   const color = { navy: "text-brand", green: "text-emerald-600", amber: "text-amber-600", red: "text-red-600", blue: "text-sky-600" }[tone];
   return (
-    <div className="rounded-[5px] border border-line bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex items-start gap-3">
-        {icon && <span className={clsx("grid size-10 shrink-0 place-items-center rounded-[5px] bg-navy-soft", color)}>{icon}</span>}
-        <div className="min-w-0">
-          <div className={clsx("text-xl font-medium tabular-nums", tone === "navy" ? "text-navy" : color)}>{value}</div>
-          <div className="text-[13px] text-muted">{label}</div>
-        </div>
+    <div className="rounded-[9px] border border-[#dce4ed] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+      <div className="flex items-center justify-between gap-2 text-[12px] text-[#475569]">
+        <span>{label}</span>
+        {icon && <span className={color}>{icon}</span>}
       </div>
-      {hint && <div className="mt-3 border-t border-line pt-2 text-xs text-muted">{hint}</div>}
+      <div className={clsx("mt-0.5 text-[19px] leading-tight font-bold tabular-nums", tone === "navy" ? "text-[#17243b]" : color)}>{value}</div>
+      {hint && <div className="mt-1 text-[11px] text-muted">{hint}</div>}
     </div>
   );
 }

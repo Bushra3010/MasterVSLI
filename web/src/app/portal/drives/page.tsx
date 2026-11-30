@@ -28,12 +28,12 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Placement drives" subtitle="Tell us if you want to be considered — your “Yes” goes straight to the placement team's sheet." />
+      <PageHeader title="Placement Drives" subtitle="Tell us if you want to be considered — your “Yes” goes straight to the placement team's sheet." />
       {sp.saved === "yes" && <div role="status" className="mb-4 rounded-[5px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">Saved — you&apos;re marked as interested and shared with the placement team.</div>}
       {sp.saved === "no" && <div role="status" className="mb-4 rounded-[5px] border border-line bg-slate-50 p-3 text-sm">Saved — you&apos;re marked as not interested in that drive.</div>}
       {typeof sp.error === "string" && MESSAGES[sp.error] && <div role="alert" className="mb-4 rounded-[5px] border border-red-200 bg-red-50 p-3 text-sm text-red-800">{MESSAGES[sp.error]}</div>}
       {!allowed ? (
-        <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+        <div className="flex items-center gap-3 rounded-[9px] border border-red-200 bg-red-50 p-5 text-sm text-red-800">
           <Lock size={18} />
           {agreed ? "Placement applications are blocked for your account. Please contact the admin office." : <span>Your placement profile is not active yet. <Link href="/portal/agreement" className="font-medium underline">Accept the Placement Terms &amp; Conditions</Link> to apply for drives.</span>}
         </div>

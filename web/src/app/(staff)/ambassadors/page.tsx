@@ -1,6 +1,8 @@
 import { BarChart3, Check, Crown, Download, Gift, Settings2, SlidersHorizontal, Target, Trophy, Wallet } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { ambTone } from "@/components/ambassador";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";
 import { fmtDate, inr, todayISO } from "@/lib/format";
 import { createRewardsRepo, rewardsSummary, VERIFIED } from "@/lib/rewards";
@@ -51,7 +53,7 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
 
   return (
     <>
-      <PageHeader title="Earn & Rewards — Brand Ambassador Program" subtitle="Refer • Feedback • Like • Share • Subscribe • Mentor • Report. Verify student activities, credit rewards and hand out goodies." />
+      <PageHeader title="Brand Ambassador Management 360°" subtitle="Earn & Rewards — Brand Ambassador Program. Refer • Feedback • Like • Share • Subscribe • Mentor • Report. Verify student activities, credit rewards and hand out goodies." />
       {saved && <div role="status" className="mb-4 rounded-[6px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{saved}.</div>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Ambassadors" value={board.length} icon={<Crown size={18} />} />
@@ -65,46 +67,59 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
         <div className="min-w-0 space-y-5">
           <Card
             title="Activities & rewards"
-            bodyClass="p-0 overflow-x-auto"
-            actions={<div className="flex gap-1 text-xs">{FILTERS.map(([f, l]) => <Link key={f} href={`/ambassadors?show=${f}`} className={`rounded px-2 py-0.5 ${show === f ? "bg-brand text-white" : "text-muted hover:text-brand"}`}>{l}</Link>)}</div>}
+            bodyClass="p-0"
+            actions={<div className="flex gap-1 text-xs">{FILTERS.map(([f, l]) => <Link key={f} href={`/ambassadors?show=${f}`} aria-current={show === f ? "page" : undefined} className={`rounded-[6px] px-2 py-0.5 ${show === f ? "bg-[#20354b] font-medium text-white" : "bg-[#eef5fc] text-[#20354b] hover:bg-[#e1ebf5]"}`}>{l}</Link>)}</div>}
           >
-            <table className="table">
-              <thead><tr><th>Date</th><th>Student</th><th>Activity</th><th>Details</th><th>Reward</th><th>Status</th><th>Action</th></tr></thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={r.id}>
-                    <td className="whitespace-nowrap">{fmtDate(r.created_at)}</td>
-                    <td><Link href={`/students/${r.student_id}`} className="font-medium text-navy hover:text-brand">{name.get(r.student_id)?.full_name}</Link></td>
-                    <td>{KIND_LABEL[r.kind] ?? r.kind}</td>
-                    <td className="max-w-72 text-xs">{detailText(r)}{r.proof_url && <> · <a href={r.proof_url} target="_blank" rel="noreferrer" className="text-brand">proof</a></>}</td>
-                    <td className="whitespace-nowrap">{Number(r.reward_amount) ? inr(r.reward_amount) : (r.gift ?? "—")}</td>
-                    <td><Badge tone={ambTone(r.status)}>{r.status === "approved" ? "verified" : r.status}</Badge></td>
-                    <td className="text-xs whitespace-nowrap">
-                      {r.status === "pending" && (
-                        <form action={decideAmbassadorAction.bind(null, r.id, "approved")} className="inline-flex items-center gap-1">
-                          {r.kind === "referral" && <input name="reward_amount" type="number" min={0} placeholder="₹" aria-label="Reward amount" className="input w-20 py-1" />}
-                          <button className="text-emerald-700 hover:underline">{r.kind === "referral" ? "Approve" : "Verify"}</button>
-                        </form>
-                      )}
-                      {r.status === "approved" && Number(r.reward_amount) > 0 && (
-                        <form action={decideAmbassadorAction.bind(null, r.id, "credited")} className="inline-flex items-center gap-1">
-                          <input name="reward_amount" type="number" min={0} defaultValue={Number(r.reward_amount)} aria-label="Reward amount" className="input w-20 py-1" />
-                          <button className="text-emerald-700 hover:underline">Mark credited</button>
-                        </form>
-                      )}
-                      {(r.status === "pending" || r.status === "approved") && <> · <form action={decideAmbassadorAction.bind(null, r.id, "rejected")} className="inline"><button className="text-muted hover:text-brand">Reject</button></form></>}
-                    </td>
-                  </tr>
-                ))}
-                {!shown.length && <tr><td colSpan={7} className="text-center text-muted">Nothing here.</td></tr>}
-              </tbody>
-            </table>
-            <form action={addAmbassadorAction} className="flex flex-wrap items-center gap-2 border-t border-line p-3">
-              <select name="student_id" required aria-label="Student" className="input w-auto py-1.5">{students.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>
-              <select name="kind" aria-label="Activity" className="input w-auto py-1.5">{(["referral", "feedback", "review", "social", "mentor", "incident"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select>
-              <input name="details" required placeholder="Details" aria-label="Details" className="input min-w-48 flex-1 py-1.5" />
-              <input name="reward_amount" type="number" min={0} placeholder="₹ reward (blank = standard)" aria-label="Reward" className="input w-52 py-1.5" />
-              <button className="btn-primary py-1.5 text-xs">+ Record activity</button>
+            <div className="p-3">
+              <DataGrid
+                fileName={`ambassador-activities-${show}`}
+                minWidth="min-w-[60rem]"
+                empty="Nothing here."
+                footer={<>Rewards {inr(shown.reduce((a, r) => a + Number(r.reward_amount || 0), 0))}</>}
+                columns={[{ key: "d", label: "Date" }, { key: "s", label: "Student" }, { key: "k", label: "Activity" }, { key: "x", label: "Details" }, { key: "r", label: "Reward" }, { key: "st", label: "Status" }, { key: "a", label: "Action" }]}
+                rows={shown.map((r) => {
+                  const reward = Number(r.reward_amount) ? inr(r.reward_amount) : (r.gift ?? "—");
+                  const status = r.status === "approved" ? "verified" : r.status;
+                  return {
+                    key: r.id,
+                    values: [r.created_at, name.get(r.student_id)?.full_name, KIND_LABEL[r.kind] ?? r.kind, detailText(r), reward, status, ""],
+                    cells: [
+                      <span key="d" className="whitespace-nowrap">{fmtDate(r.created_at)}</span>,
+                      <Link key="s" href={`/students/${r.student_id}`} className="font-medium text-navy hover:text-brand">{name.get(r.student_id)?.full_name}</Link>,
+                      KIND_LABEL[r.kind] ?? r.kind,
+                      <span key="x" className="block max-w-72 text-xs">{detailText(r)}{r.proof_url && <> · <a href={r.proof_url} target="_blank" rel="noreferrer" className="text-brand">proof</a></>}</span>,
+                      <span key="r" className="whitespace-nowrap">{reward}</span>,
+                      <Badge key="st" tone={ambTone(r.status)}>{status}</Badge>,
+                      <span key="a" className="text-xs whitespace-nowrap">
+                        {r.status === "pending" && (
+                          <form action={decideAmbassadorAction.bind(null, r.id, "approved")} className="inline-flex items-center gap-1">
+                            {r.kind === "referral" && <input name="reward_amount" type="number" min={0} placeholder="₹" aria-label="Reward amount" className="input w-20 py-1" />}
+                            <button className="text-emerald-700 hover:underline">{r.kind === "referral" ? "Approve" : "Verify"}</button>
+                          </form>
+                        )}
+                        {r.status === "approved" && Number(r.reward_amount) > 0 && (
+                          <form action={decideAmbassadorAction.bind(null, r.id, "credited")} className="inline-flex items-center gap-1">
+                            <input name="reward_amount" type="number" min={0} defaultValue={Number(r.reward_amount)} aria-label="Reward amount" className="input w-20 py-1" />
+                            <button className="text-emerald-700 hover:underline">Mark credited</button>
+                          </form>
+                        )}
+                        {(r.status === "pending" || r.status === "approved") && <> · <form action={decideAmbassadorAction.bind(null, r.id, "rejected")} className="inline"><button className="text-muted hover:text-brand">Reject</button></form></>}
+                      </span>,
+                    ],
+                  };
+                })}
+              />
+            </div>
+            <form action={addAmbassadorAction} className="border-t border-line p-4">
+              <FormGroup title="Record an activity" first>
+                <FormGrid cols={4}>
+                  <SelectField label="Student" name="student_id" required options={students.map((s) => [s.id, s.full_name] as const)} />
+                  <SelectField label="Activity" name="kind" options={(["referral", "feedback", "review", "social", "mentor", "incident"] as const).map((k) => [k, KIND_LABEL[k]] as const)} />
+                  <TextField label="Details" name="details" required wide />
+                  <TextField label="Reward (₹)" name="reward_amount" type="number" min={0} placeholder="Blank = standard" hint="Leave blank for the standard reward" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">+ Record activity</button></FormActions>
             </form>
           </Card>
 
@@ -131,8 +146,8 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
           <section className="overflow-hidden rounded-[10px] border border-violet-200 bg-white shadow-sm">
             <h2 className="flex items-center gap-2 bg-gradient-to-r from-[#3b2bbf] to-[#5b3fe0] px-4 py-3 text-lg font-semibold text-white"><Settings2 size={22} /> Admin Control Panel</h2>
             <div className="p-3">
-              <h3 className="mb-2 flex items-center gap-2 font-semibold text-[#1f2a44]"><Target size={18} className="text-red-500" /> Activity Target &amp; Reward Settings</h3>
               <form action={saveRewardSettingsAction}>
+                <FormGroup title={<span className="flex items-center gap-2"><Target size={14} className="text-red-500" /> Activity target &amp; reward settings</span>} first>
                 <table className="w-full text-[12.5px]">
                   <thead><tr className="text-left text-[#1f2a44]">{["Activity", "Target / Count", "Reward", "Status"].map((h) => <th key={h} className="pb-1.5 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
@@ -160,7 +175,10 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
                     ))}
                   </tbody>
                 </table>
-                {admin ? <button className="mt-2 w-full rounded-[6px] bg-[#4b34d6] py-1.5 text-sm font-semibold text-white">Save settings</button> : <p className="mt-2 text-xs text-muted">Only admins can change these.</p>}
+                </FormGroup>
+                <FormActions note={admin ? undefined : "Only admins can change these."}>
+                  {admin && <button className="btn-primary">Save settings</button>}
+                </FormActions>
               </form>
             </div>
           </section>
@@ -172,17 +190,16 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
                 <li key={t} className="flex items-center gap-2"><span className="grid size-4 place-items-center rounded-sm bg-orange-500 text-white"><Check size={12} strokeWidth={3} /></span>{t}</li>
               ))}
             </ul>
-            <form action={saveRewardProgramAction} className="grid grid-cols-2 gap-2 p-4 text-[13px]">
-              <label className="col-span-2">Academic year<input name="academic_year" defaultValue={program.academic_year} className="input mt-0.5 py-1.5" /></label>
-              <label>Valid from<input name="valid_from" type="date" defaultValue={program.valid_from ?? ""} className="input mt-0.5 py-1.5" /></label>
-              <label>Valid to<input name="valid_to" type="date" defaultValue={program.valid_to ?? ""} className="input mt-0.5 py-1.5" /></label>
-              <label className="col-span-2">Batch / domain
-                <select name="branch_id" defaultValue={program.branch_id ?? ""} className="input mt-0.5 py-1.5">
-                  <option value="">All batches & domains</option>
-                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </label>
-              {admin && <button className="col-span-2 rounded-[6px] bg-[#4b34d6] py-1.5 text-sm font-semibold text-white">Save program</button>}
+            <form action={saveRewardProgramAction} className="mt-3 border-t border-line p-4">
+              <FormGroup title="Validity & scope" first>
+                <FormGrid cols={2}>
+                  <TextField label="Academic year" name="academic_year" value={program.academic_year} wide="full" />
+                  <TextField label="Valid from" name="valid_from" type="date" value={program.valid_from} />
+                  <TextField label="Valid to" name="valid_to" type="date" value={program.valid_to} />
+                  <SelectField label="Batch / domain" name="branch_id" value={program.branch_id ?? ""} blank="All batches & domains" options={branches.map((b) => [b.id, b.name] as const)} wide="full" />
+                </FormGrid>
+              </FormGroup>
+              {admin && <FormActions><button className="btn-primary">Save program</button></FormActions>}
             </form>
           </section>
 

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { FormActions, FormGrid, FormGroup, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { createIncentiveRepo, currentMonth, monthName, monthOf, shiftMonthKey } from "@/lib/incentives";
 import { fmtDate } from "@/lib/format";
@@ -43,8 +44,7 @@ export default async function IncentiveAdmin({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="HR incentives — admin panel" subtitle="Approve activities, pay out commission, and set commission rules and monthly targets." />
-      <IncentiveTabs active="admin" admin />
+      <PageHeader title="HR Incentive Management 360°" subtitle="Admin panel — approve activities, pay out commission, and set commission rules and monthly targets." tabs={<IncentiveTabs active="admin" admin />} />
       {sp.saved && SAVED[sp.saved] && <div role="status" className="mb-4 rounded-[5px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{SAVED[sp.saved]}.</div>}
 
       <div className="grid gap-5 xl:grid-cols-2">
@@ -112,6 +112,7 @@ export default async function IncentiveAdmin({ searchParams }: { searchParams: P
         <Card title="Commission rules">
           <form action={saveRulesAction}>
             <input type="hidden" name="back" value={here()} />
+            <FormGroup title="Commission per activity" first>
             <table className="w-full text-xs">
               <thead><tr className="border-b border-line text-left text-muted"><th className="py-1.5 font-medium">Activity</th><th className="py-1.5 font-medium">Amount (₹)</th><th className="py-1.5 font-medium">Unit</th><th className="py-1.5 font-medium">On</th></tr></thead>
               <tbody>
@@ -131,8 +132,10 @@ export default async function IncentiveAdmin({ searchParams }: { searchParams: P
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-[11px] text-muted">New amounts apply to activities credited or logged from now on. &ldquo;Admin configurable&rdquo; items are priced when you approve them.</p>
-            <button className="btn-primary mt-2">Save rules</button>
+            </FormGroup>
+            <FormActions note={<>New amounts apply to activities credited or logged from now on. &ldquo;Admin configurable&rdquo; items are priced when you approve them.</>}>
+              <button className="btn-primary">Save rules</button>
+            </FormActions>
           </form>
         </Card>
 
@@ -148,21 +151,20 @@ export default async function IncentiveAdmin({ searchParams }: { searchParams: P
             </select>
             <button className="btn-ghost py-1.5 text-xs">Choose</button>
           </form>
-          <form action={saveTargetsAction} className="space-y-2">
+          <form action={saveTargetsAction} className="border-t border-line pt-3">
             <input type="hidden" name="back" value={here()} />
             <input type="hidden" name="scope_staff" value={scopeStaff} />
             <input type="hidden" name="scope_month" value={scopeMonth} />
-            {METRICS.map((m) => (
-              <label key={m.key} className="flex items-center gap-2 text-xs">
-                <span className="flex-1 text-navy">{m.label}</span>
-                <input name={`target.${m.key}`} type="number" min={0} defaultValue={own(m.key) ?? (scopeStaff || scopeMonth ? "" : fallback(m.key))} placeholder={String(fallback(m.key) ?? "")} aria-label={`Target for ${m.label}`} className="input w-28 py-1 text-xs" />
-                <span className="w-14 text-muted">{m.unit}</span>
-              </label>
-            ))}
-            <p className="text-[11px] text-muted">
-              {scopeStaff || scopeMonth ? "Leave a box empty to use the default (shown in grey)." : "These defaults apply to every HR every month unless overridden."}
-            </p>
-            <button className="btn-primary">Save targets</button>
+            <FormGroup title={`Targets — ${scopeStaff ? name(scopeStaff) : "everyone"}${scopeMonth ? `, ${monthName(scopeMonth)}` : ", every month"}`} first>
+              <FormGrid cols={2}>
+                {METRICS.map((m) => (
+                  <TextField key={m.key} label={`${m.label} (${m.unit})`} name={`target.${m.key}`} type="number" min={0} value={own(m.key) ?? (scopeStaff || scopeMonth ? "" : fallback(m.key))} placeholder={String(fallback(m.key) ?? "")} />
+                ))}
+              </FormGrid>
+            </FormGroup>
+            <FormActions note={scopeStaff || scopeMonth ? "Leave a box empty to use the default (shown in grey)." : "These defaults apply to every HR every month unless overridden."}>
+              <button className="btn-primary">Save targets</button>
+            </FormActions>
           </form>
         </Card>
       </div>

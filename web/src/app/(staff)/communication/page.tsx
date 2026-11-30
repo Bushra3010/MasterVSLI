@@ -1,4 +1,7 @@
 import { Bell, Mail, MessageCircle, Send } from "lucide-react";
+import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
+import { FormSection } from "@/components/form-sections";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";
 import { fmtDate, titleCase } from "@/lib/format";
 import { AUDIENCES, emailConfigured, whatsappConfigured } from "@/lib/messaging";
@@ -16,7 +19,7 @@ export default async function CommunicationPage() {
 
   return (
     <>
-      <PageHeader title="Communication" subtitle="WhatsApp and email broadcasts to students, plus the automatic validity notifications." />
+      <PageHeader title="Communication Management 360°" subtitle="WhatsApp and email broadcasts to students, plus the automatic validity notifications." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="WhatsApp API" value={wa ? "Connected" : "Not set up"} tone={wa ? "green" : "amber"} icon={<MessageCircle size={16} />} hint={wa ? undefined : "Click-to-chat links used instead"} />
         <Stat label="Email (Resend)" value={email ? "Connected" : "Not set up"} tone={email ? "green" : "amber"} icon={<Mail size={16} />} />
@@ -25,45 +28,53 @@ export default async function CommunicationPage() {
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title="New message">
+        <FormSection title="New message">
           <BroadcastForm audiences={AUDIENCES} batches={batches.map((b) => ({ id: b.id, name: b.name }))} />
-        </Card>
+        </FormSection>
 
-        <Card title="Message history" className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Channel</th><th>Audience</th><th>Message</th><th>Delivered</th></tr></thead>
-            <tbody>
-              {messages.map((m) => (
-                <tr key={m.id}>
-                  <td className="whitespace-nowrap">{fmtDate(m.created_at)}</td>
-                  <td><Badge tone={m.channel === "whatsapp" ? "green" : "blue"}>{m.channel === "whatsapp" ? "WhatsApp" : "Email"}</Badge></td>
-                  <td className="text-sm">{m.audience}</td>
-                  <td className="max-w-80 text-sm">{m.subject && <div className="font-medium">{m.subject}</div>}<div className="line-clamp-2 text-muted">{m.body}</div></td>
-                  <td className="whitespace-nowrap text-sm tabular-nums">{m.sent} / {m.recipients}<div className="text-[11px] text-muted">{m.status}</div></td>
-                </tr>
-              ))}
-              {!messages.length && <tr><td colSpan={5} className="text-center text-muted">No broadcasts yet.</td></tr>}
-            </tbody>
-          </table>
+        <Card title="Message history" className="xl:col-span-2" bodyClass="p-3">
+          <DataGrid
+            fileName="message-history"
+            minWidth="min-w-[44rem]"
+            empty="No broadcasts yet."
+            footer={<>{messages.reduce((t, m) => t + Number(m.sent || 0), 0)} delivered of {messages.reduce((t, m) => t + Number(m.recipients || 0), 0)}</>}
+            columns={[{ key: "d", label: "Date" }, { key: "c", label: "Channel" }, { key: "a", label: "Audience" }, { key: "m", label: "Message" }, { key: "r", label: "Delivered" }, { key: "s", label: "Status" }]}
+            rows={messages.map((m) => ({
+              key: m.id,
+              values: [m.created_at, m.channel === "whatsapp" ? "WhatsApp" : "Email", m.audience, [m.subject, m.body].filter(Boolean).join(" — "), `${m.sent} / ${m.recipients}`, m.status],
+              cells: [
+                <span key="d" className="whitespace-nowrap">{fmtDate(m.created_at)}</span>,
+                <Badge key="c" tone={m.channel === "whatsapp" ? "green" : "blue"}>{m.channel === "whatsapp" ? "WhatsApp" : "Email"}</Badge>,
+                m.audience,
+                <span key="m" className="block max-w-80">{m.subject && <span className="block font-medium">{m.subject}</span>}<span className="line-clamp-2 text-muted">{m.body}</span></span>,
+                <span key="r" className="whitespace-nowrap tabular-nums">{m.sent} / {m.recipients}</span>,
+                <span key="s" className="text-[11px] text-muted">{m.status}</span>,
+              ],
+            }))}
+          />
         </Card>
       </div>
 
-      <Card title="Automatic notifications (validity reminders & expiry)" icon={<Bell size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Created</th><th>Student</th><th>Notice</th><th>Channel</th><th>Status</th></tr></thead>
-          <tbody>
-            {notifications.map((n) => (
-              <tr key={n.id}>
-                <td>{fmtDate(n.created_at)}</td>
-                <td>{name.get(n.student_id) ?? "—"}</td>
-                <td>{n.kind === "expired" ? "Access expired" : titleCase(n.kind).replace("Expiry ", "Expires in ") + " days"}</td>
-                <td className="capitalize">{n.channel}</td>
-                <td>{n.sent_at ? <Badge tone="green">Sent {fmtDate(n.sent_at)}</Badge> : <Badge tone="amber">Pending</Badge>}</td>
-              </tr>
-            ))}
-            {!notifications.length && <tr><td colSpan={5} className="text-center text-muted">No notifications yet. They are created by the daily expiry run (Training validity page).</td></tr>}
-          </tbody>
-        </table>
+      <Card title="Automatic notifications (validity reminders & expiry)" icon={<Bell size={15} />} className="mt-5" bodyClass="p-3">
+        <DataGrid
+          fileName="automatic-notifications"
+          empty="No notifications yet. They are created by the daily expiry run (Training validity page)."
+          columns={[{ key: "d", label: "Created" }, { key: "s", label: "Student" }, { key: "n", label: "Notice" }, { key: "c", label: "Channel" }, { key: "st", label: "Status" }]}
+          rows={notifications.map((n) => {
+            const notice = n.kind === "expired" ? "Access expired" : titleCase(n.kind).replace("Expiry ", "Expires in ") + " days";
+            return {
+              key: String(n.id),
+              values: [n.created_at, name.get(n.student_id) ?? "", notice, n.channel, n.sent_at ? `Sent ${fmtDate(n.sent_at)}` : "Pending"],
+              cells: [
+                fmtDate(n.created_at),
+                name.get(n.student_id) ? <Link key="s" href={`/students/${n.student_id}`} className="text-navy hover:text-brand">{name.get(n.student_id)}</Link> : "—",
+                notice,
+                <span key="c" className="capitalize">{n.channel}</span>,
+                n.sent_at ? <Badge key="st" tone="green">Sent {fmtDate(n.sent_at)}</Badge> : <Badge key="st" tone="amber">Pending</Badge>,
+              ],
+            };
+          })}
+        />
       </Card>
     </>
   );

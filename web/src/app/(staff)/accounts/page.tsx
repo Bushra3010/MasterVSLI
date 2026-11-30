@@ -1,6 +1,8 @@
 import { ArrowDownCircle, ArrowUpCircle, Handshake, Landmark } from "lucide-react";
 import Link from "next/link";
-import { Badge, Card, PageHeader, Stat } from "@/components/ui";
+import { DataGrid } from "@/components/data-grid";
+import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
+import { Badge, Card, ModuleTabs, PageHeader, Stat } from "@/components/ui";
 import { fmtDate, inr, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import { addFinanceEntryAction, removeFinanceEntryAction } from "../module-actions";
@@ -46,21 +48,21 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
   return (
     <>
       <PageHeader
-        title="Accounts & finance"
+        title="Accounts & Finance Management 360°"
         subtitle="Fee income plus other income, institute expenses and vendor settlements, in one cash book."
-        actions={
-          <div className="flex flex-wrap gap-1 text-xs">
-            {([["mastervlsi", "MasterVLSI books"], ["enrich", "Enrich Silicon books"]] as const).map(([k, l]) => (
-              <Link key={k} href={`/accounts?company=${k}`} className={`rounded-md border px-2 py-1 ${company === k ? "border-brand bg-brand text-white" : "border-line bg-white"}`}>{l}</Link>
-            ))}
-            <span className="mx-1 text-line">|</span>
-            <Link href="/accounts" className={`rounded-md border px-2 py-1 ${!month ? "border-navy bg-navy text-white" : "border-line bg-white"}`}>All time</Link>
-            {months.slice(0, 6).map((m) => (
-              <Link key={m} href={`/accounts?month=${m}`} className={`rounded-md border px-2 py-1 ${month === m ? "border-navy bg-navy text-white" : "border-line bg-white"}`}>{m}</Link>
-            ))}
-          </div>
+        tabs={
+          <ModuleTabs
+            label="Books"
+            items={([["mastervlsi", "MasterVLSI books"], ["enrich", "Enrich Silicon books"]] as const).map(([k, l]) => ({ href: `/accounts?company=${k}`, label: l, active: company === k }))}
+          />
         }
       />
+      <nav aria-label="Period" className="mb-4 flex flex-wrap gap-1 rounded-[9px] border border-[#dce4ed] bg-[#eef3f8] p-1 text-[12px]">
+        <Link href="/accounts" aria-current={!month ? "page" : undefined} className={`rounded-[6px] px-2.5 py-1 ${!month ? "bg-[#20354b] font-medium text-white" : "text-[#20354b] hover:bg-white"}`}>All time</Link>
+        {months.slice(0, 6).map((m) => (
+          <Link key={m} href={`/accounts?month=${m}`} aria-current={month === m ? "page" : undefined} className={`rounded-[6px] px-2.5 py-1 ${month === m ? "bg-[#20354b] font-medium text-white" : "text-[#20354b] hover:bg-white"}`}>{m}</Link>
+        ))}
+      </nav>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Fee income" value={inr(feeIncome)} tone="green" icon={<ArrowDownCircle size={16} />} />
         <Stat label="Other income" value={inr(otherIncome)} tone="green" />
@@ -71,36 +73,27 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Card title="Record income / expense / settlement" className="xl:col-span-2">
-          <form action={addFinanceEntryAction} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <form action={addFinanceEntryAction}>
             <input type="hidden" name="company" value={company} />
-            <label className="text-xs text-muted">Type
-              <select name="kind" className="input mt-1 py-1.5" defaultValue="expense">
-                <option value="expense">Expense</option><option value="income">Other income</option><option value="settlement">Vendor settlement</option>
-              </select>
-            </label>
-            <label className="text-xs text-muted">Category
-              <input name="category" list="fin-cats" required placeholder="e.g. Rent" className="input mt-1 py-1.5" />
+            <FormGroup title="Entry" first>
+              <FormGrid cols={4}>
+                <SelectField label="Type" name="kind" value="expense" options={[["expense", "Expense"], ["income", "Other income"], ["settlement", "Vendor settlement"]]} />
+                <TextField label="Category" name="category" list="fin-cats" required placeholder="e.g. Rent" />
+                <TextField label="Amount (₹)" name="amount" type="number" min={1} step="0.01" required />
+                <TextField label="Date" name="entry_date" type="date" required value={todayISO()} />
+              </FormGrid>
               <datalist id="fin-cats">{[...EXPENSE_CATS, ...INCOME_CATS, "Vendor settlement"].map((c) => <option key={c} value={c} />)}</datalist>
-            </label>
-            <label className="text-xs text-muted">Amount (₹)
-              <input name="amount" type="number" min={1} step="0.01" required className="input mt-1 py-1.5" />
-            </label>
-            <label className="text-xs text-muted">Date
-              <input name="entry_date" type="date" required defaultValue={todayISO()} className="input mt-1 py-1.5" />
-            </label>
-            <label className="text-xs text-muted">Vendor (for settlements)
-              <select name="vendor_id" className="input mt-1 py-1.5" defaultValue="">
-                <option value="">—</option>
-                {vendors.map((v) => <option key={v.id} value={v.id}>{v.parent_id ? `↳ ${v.name}` : v.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs text-muted">Reference
-              <input name="reference" placeholder="Invoice / UTR" className="input mt-1 py-1.5" />
-            </label>
-            <label className="text-xs text-muted sm:col-span-2">Note
-              <input name="note" className="input mt-1 py-1.5" />
-            </label>
-            <div className="flex items-end"><button className="btn-primary w-full">Save entry</button></div>
+            </FormGroup>
+            <FormGroup title="Details">
+              <FormGrid cols={4}>
+                <SelectField label="Vendor (for settlements)" name="vendor_id" value="" blank>
+                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.parent_id ? `↳ ${v.name}` : v.name}</option>)}
+                </SelectField>
+                <TextField label="Reference" name="reference" placeholder="Invoice / UTR" />
+                <TextField label="Note" name="note" wide />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">Save entry</button></FormActions>
           </form>
         </Card>
 
@@ -108,50 +101,57 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           {[...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([c, v]) => (
             <div key={c} className="mb-2 text-sm">
               <div className="flex justify-between"><span>{c}</span><span className="tabular-nums">{inr(v)}</span></div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-brand" style={{ width: `${(100 * v) / maxCat}%` }} /></div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand" style={{ width: `${(100 * v) / maxCat}%` }} /></div>
             </div>
           ))}
           {!byCat.size && <p className="text-sm text-muted">No expenses recorded{month && ` in ${month}`}.</p>}
         </Card>
       </div>
 
-      <Card title="Vendor settlement" icon={<Handshake size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Vendor</th><th>Collected from students</th><th>Settled to vendor</th><th>Balance to settle</th></tr></thead>
-          <tbody>
-            {settlement.map(({ v, collected, paidOut }) => (
-              <tr key={v.id}>
-                <td className="font-medium">{v.name}</td>
-                <td className="tabular-nums">{inr(collected)}</td>
-                <td className="tabular-nums">{inr(paidOut)}</td>
-                <td className="tabular-nums font-semibold">{collected - paidOut > 0 ? <span className="text-amber-700">{inr(collected - paidOut)}</span> : <Badge tone="green">Settled</Badge>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <Card title="Vendor settlement" icon={<Handshake size={15} />} className="mt-5" bodyClass="p-3">
+        <DataGrid
+          fileName="vendor-settlement"
+          footer={<>Collected {inr(settlement.reduce((t, x) => t + x.collected, 0))} · Settled {inr(settlement.reduce((t, x) => t + x.paidOut, 0))}</>}
+          columns={[{ key: "vendor", label: "Vendor" }, { key: "coll", label: "Collected from students", align: "right" }, { key: "paid", label: "Settled to vendor", align: "right" }, { key: "bal", label: "Balance to settle", align: "right" }]}
+          rows={settlement.map(({ v, collected, paidOut }) => ({
+            key: v.id,
+            values: [v.name, collected, paidOut, collected - paidOut > 0 ? collected - paidOut : "Settled"],
+            cells: [
+              <span key="v" className="font-medium">{v.name}</span>,
+              inr(collected),
+              inr(paidOut),
+              <span key="b" className="font-semibold">{collected - paidOut > 0 ? <span className="text-amber-700">{inr(collected - paidOut)}</span> : <Badge tone="green">Settled</Badge>}</span>,
+            ],
+          }))}
+        />
       </Card>
 
-      <Card title={`Cash book${month ? ` · ${month}` : ""}`} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Details</th><th className="text-right">Amount</th><th /></tr></thead>
-          <tbody>
-            {shown.map((e) => (
-              <tr key={e.id}>
-                <td>{fmtDate(e.entry_date)}</td>
-                <td><Badge tone={e.kind === "income" ? "green" : e.kind === "expense" ? "red" : "amber"}>{e.kind}</Badge></td>
-                <td>{e.category}</td>
-                <td className="text-sm text-muted">{[e.vendor_id && vendorName.get(e.vendor_id), e.note, e.reference].filter(Boolean).join(" · ") || "—"}</td>
-                <td className={`text-right tabular-nums ${e.kind === "income" ? "text-emerald-700" : "text-brand"}`}>{e.kind === "income" ? "+" : "−"} {inr(e.amount)}</td>
-                <td><form action={removeFinanceEntryAction.bind(null, e.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form></td>
-              </tr>
-            ))}
-            <tr className="bg-slate-50">
-              <td colSpan={4} className="text-sm">Student fee payments ({payments.filter((p) => inMonth(p.paid_at.slice(0, 10))).length}) — see <Link href="/fees" className="text-brand hover:underline">Fees</Link></td>
-              <td className="text-right tabular-nums text-emerald-700">+ {inr(feeIncome)}</td>
-              <td />
-            </tr>
-          </tbody>
-        </table>
+      <Card title={`Cash book${month ? ` · ${month}` : ""}`} className="mt-5" bodyClass="p-3">
+        <DataGrid
+          fileName={`cash-book-${company}${month ? `-${month}` : ""}`}
+          empty="No entries yet."
+          footer={<>Received {inr(otherIncome)} · Paid {inr(expense + settled)}</>}
+          columns={[{ key: "date", label: "Date" }, { key: "type", label: "Type" }, { key: "cat", label: "Category" }, { key: "details", label: "Details" }, { key: "amount", label: "Amount", align: "right" }, { key: "del", label: "" }]}
+          rows={shown.map((e) => {
+            const details = [e.vendor_id && vendorName.get(e.vendor_id), e.note, e.reference].filter(Boolean).join(" · ");
+            return {
+              key: e.id,
+              values: [e.entry_date, e.kind, e.category, details, e.kind === "income" ? Number(e.amount) : -Number(e.amount), ""],
+              cells: [
+                <span key="d" className="whitespace-nowrap">{fmtDate(e.entry_date)}</span>,
+                <Badge key="k" tone={e.kind === "income" ? "green" : e.kind === "expense" ? "red" : "amber"}>{e.kind}</Badge>,
+                e.category,
+                <span key="x" className="text-sm text-muted">{details || "—"}</span>,
+                <span key="a" className={e.kind === "income" ? "text-emerald-700" : "text-brand"}>{e.kind === "income" ? "+" : "−"} {inr(e.amount)}</span>,
+                <form key="f" action={removeFinanceEntryAction.bind(null, e.id)}><button className="text-xs text-muted hover:text-brand">Delete</button></form>,
+              ],
+            };
+          })}
+        />
+        <p className="mt-2 flex justify-between gap-3 text-sm font-medium">
+          <span>Student fee payments ({payments.filter((p) => inMonth(p.paid_at.slice(0, 10))).length}) — see <Link href="/fees" className="text-brand hover:underline">Fees</Link></span>
+          <span className="tabular-nums text-emerald-700">+ {inr(feeIncome)}</span>
+        </p>
       </Card>
     </>
   );

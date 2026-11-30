@@ -1,13 +1,16 @@
 import { CheckCircle2, Home, Plus } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
 import { FIELD, Kpi, RefSelect } from "@/components/finance-bits";
-import { I, Row, Save } from "@/components/form-bits";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextField } from "@/components/form-sections";
+import { FormTabs } from "@/components/form-tabs";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";
 import { balanceSheet, dueBalance, monthOf, tenancyView } from "@/lib/finance";
 import { inr } from "@/lib/format";
 import { getFinance } from "@/lib/server";
 import { addTenantAction, raiseDuesAction, saveFinanceRow } from "../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
 
 export const metadata = { title: "Rental income — tenants" };
 
@@ -41,8 +44,9 @@ export default async function TenantsPage() {
   return (
     <>
       <PageHeader
-        title="Rental income — tenants"
-        subtitle="Every home, its tenant, agreement, monthly rent, deposit, utilities, maintenance, payments and exit settlement."
+        title={FINANCE_TITLE}
+        subtitle="Rental income — tenants: every home, its tenant, agreement, monthly rent, deposit, utilities, maintenance, payments and exit settlement."
+        tabs={<FinanceTabs active="/finance/tenants" />}
         actions={
           <form action={async () => { "use server"; await raiseDuesAction(); }}>
             <button className="btn-ghost">Raise this month&apos;s rent dues</button>
@@ -59,35 +63,43 @@ export default async function TenantsPage() {
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title={`Rental income — tenants (${d.units.length} homes)`} icon={<Home size={15} />} className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>#</th><th>Home</th><th>Tenant</th><th>Monthly rent</th><th>Due day</th><th>This month</th><th>Outstanding</th><th /></tr></thead>
-            <tbody>
-              {d.units.map((u, i) => {
-                const v = byUnit.get(u.id);
-                if (!v) return (
-                  <tr key={u.id} className="text-muted">
-                    <td>{i + 1}</td><td className="font-medium text-ink">{u.code}</td><td colSpan={5} className="text-center italic">— Vacant —</td><td />
-                  </tr>
-                );
-                const cur = v.current;
-                const state = !cur ? "—" : dueBalance(cur) === 0 ? "Paid" : cur.due_date < d.today ? "Overdue" : Number(cur.paid) > 0 ? "Partial" : "Due";
-                return (
-                  <tr key={u.id}>
-                    <td>{i + 1}</td>
-                    <td className="font-medium">{u.code}<div className="text-[11px] text-muted">{u.unit_type}</div></td>
-                    <td><Link href={`/finance/tenants/${v.t.id}`} className="font-medium text-navy hover:text-brand">{v.tenant.full_name}</Link><div className="text-[11px] text-muted">{v.tenant.phone}</div></td>
-                    <td className="tabular-nums">{inr(Number(v.t.monthly_rent))}</td>
-                    <td>{v.t.due_day}th</td>
-                    <td><Badge tone={state === "Paid" ? "green" : state === "Overdue" ? "red" : state === "Partial" ? "amber" : "slate"}>{state}</Badge></td>
-                    <td className={`tabular-nums ${v.outstanding ? "text-red-600" : ""}`}>{inr(v.outstanding)}</td>
-                    <td><Link href={`/finance/tenants/${v.t.id}`} className="text-xs text-navy underline">Open record</Link>{v.t.status === "notice" && <Badge tone="amber">Notice</Badge>}</td>
-                  </tr>
-                );
-              })}
-              {!d.units.length && <tr><td colSpan={8} className="text-center text-muted">Add a property and its homes below to start.</td></tr>}
-            </tbody>
-          </table>
+        <Card title={`Rental income — tenants (${d.units.length} homes)`} icon={<Home size={15} />} className="xl:col-span-2" bodyClass="p-3">
+          <DataGrid
+            fileName="tenants"
+            minWidth="min-w-[48rem]"
+            empty="Add a property and its homes below to start."
+            footer={<>Rent {inr(views.reduce((t, v) => t + Number(v.t.monthly_rent), 0))} · Outstanding {inr(outstanding)}</>}
+            columns={[
+              { key: "n", label: "#", align: "right" }, { key: "home", label: "Home" }, { key: "tenant", label: "Tenant" }, { key: "rent", label: "Monthly rent", align: "right" },
+              { key: "due", label: "Due day" }, { key: "month", label: "This month" }, { key: "out", label: "Outstanding", align: "right" }, { key: "open", label: "" },
+            ]}
+            rows={d.units.map((u, i) => {
+              const v = byUnit.get(u.id);
+              if (!v)
+                return {
+                  key: u.id,
+                  className: "text-muted",
+                  values: [i + 1, u.code, "Vacant", "", "", "", "", ""],
+                  cells: [i + 1, <span key="h" className="font-medium text-ink">{u.code}</span>, <span key="t" className="italic">— Vacant —</span>, "", "", "", "", ""],
+                };
+              const cur = v.current;
+              const state = !cur ? "—" : dueBalance(cur) === 0 ? "Paid" : cur.due_date < d.today ? "Overdue" : Number(cur.paid) > 0 ? "Partial" : "Due";
+              return {
+                key: u.id,
+                values: [i + 1, `${u.code} ${u.unit_type ?? ""}`, `${v.tenant.full_name} ${v.tenant.phone ?? ""}`, Number(v.t.monthly_rent), v.t.due_day, state, v.outstanding, v.t.status === "notice" ? "Notice" : ""],
+                cells: [
+                  i + 1,
+                  <span key="h" className="font-medium">{u.code}<span className="block text-[11px] font-normal text-muted">{u.unit_type}</span></span>,
+                  <span key="t"><Link href={`/finance/tenants/${v.t.id}`} className="font-medium text-navy hover:text-brand">{v.tenant.full_name}</Link><span className="block text-[11px] text-muted">{v.tenant.phone}</span></span>,
+                  inr(Number(v.t.monthly_rent)),
+                  `${v.t.due_day}th`,
+                  <Badge key="s" tone={state === "Paid" ? "green" : state === "Overdue" ? "red" : state === "Partial" ? "amber" : "slate"}>{state}</Badge>,
+                  <span key="o" className={v.outstanding ? "text-red-600" : ""}>{inr(v.outstanding)}</span>,
+                  <span key="l" className="whitespace-nowrap"><Link href={`/finance/tenants/${v.t.id}`} className="text-xs text-navy underline">Open record</Link>{v.t.status === "notice" && <Badge tone="amber">Notice</Badge>}</span>,
+                ],
+              };
+            })}
+          />
         </Card>
 
         <Card title="What to maintain against each tenant" icon={<CheckCircle2 size={15} />}>
@@ -98,103 +110,155 @@ export default async function TenantsPage() {
         </Card>
 
         <Card title="Add tenant" icon={<Plus size={15} />} className="xl:col-span-2">
-            <ActionForm action={addTenantAction} submit="Add tenant">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="label" htmlFor="unit_id">Home / unit *</label>
-                  <select id="unit_id" name="unit_id" defaultValue={vacant[0]?.id ?? "__new"} className="input">
-                    {vacant.map((u) => <option key={u.id} value={u.id}>{u.code}{u.unit_type ? ` · ${u.unit_type}` : ""}</option>)}
-                    <option value="__new">+ New home (fill in below)</option>
-                  </select>
-                </div>
-                <FIELD label="Tenant full name *" name="full_name" required />
-                <FIELD label="Mobile" name="phone" />
-                <FIELD label="Email" name="email" type="email" />
-                <div>
-                  <label className="label" htmlFor="id_proof_type">ID proof</label>
-                  <select id="id_proof_type" name="id_proof_type" className="input"><option>Aadhaar</option><option>PAN</option><option>Passport</option><option>Driving licence</option><option>Voter ID</option></select>
-                </div>
-                <FIELD label="ID proof number" name="id_proof_no" />
-                <FIELD label="Occupation" name="occupation" />
-                <FIELD label="Family members" name="family_members" type="number" min={1} />
-                <FIELD label="Permanent address" name="permanent_address" />
-                <FIELD label="Emergency contact name" name="emergency_name" />
-                <FIELD label="Emergency contact mobile" name="emergency_phone" />
-                <div className="flex items-end gap-4 pb-2 text-sm">
-                  <label className="flex items-center gap-1.5"><input type="checkbox" name="kyc_verified" /> KYC verified</label>
-                  <label className="flex items-center gap-1.5"><input type="checkbox" name="police_verified" /> Police verified</label>
-                </div>
-              </div>
-              <div className="rounded-[5px] border border-dashed border-line bg-slate-50 p-3">
-                <div className="mb-2 text-xs font-semibold text-muted uppercase">New home {vacant.length ? "(only when “+ New home” is chosen above)" : "— no vacant homes yet, add it here"}</div>
-                <div className="grid gap-3 sm:grid-cols-5">
-                  <div>
-                    <label className="label" htmlFor="new_property_id">Property</label>
-                    <select id="new_property_id" name="new_property_id" defaultValue={d.properties[0]?.id ?? "__new"} className="input">
-                      {d.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      <option value="__new">+ New property</option>
-                    </select>
-                  </div>
-                  <FIELD label="New property name" name="new_property_name" placeholder="e.g. Vijayanagar Homes" />
-                  <FIELD label="City" name="new_property_city" placeholder="Mysuru" />
-                  <FIELD label="Home name / no. *" name="new_unit_code" placeholder="Home 01" />
-                  <FIELD label="Type" name="new_unit_type" placeholder="2BHK" />
-                </div>
-              </div>
-              <div className="border-t border-line pt-3 text-xs font-semibold text-muted uppercase">Agreement & rent</div>
-              <div className="grid gap-3 sm:grid-cols-4">
-                <FIELD label="Agreement no." name="agreement_no" placeholder="RENT-007" />
-                <FIELD label="Start date *" name="start_date" type="date" required defaultValue={d.today} />
-                <FIELD label="End date" name="end_date" type="date" />
-                <FIELD label="Monthly rent (₹) *" name="monthly_rent" type="number" required min={1} />
-                <FIELD label="Rent due day (1–28)" name="due_day" type="number" defaultValue={5} min={1} />
-                <FIELD label="Maintenance / month (₹)" name="maintenance_charge" type="number" defaultValue={0} min={0} />
-                <FIELD label="Security deposit (₹)" name="security_deposit" type="number" defaultValue={0} min={0} />
-                <FIELD label="Yearly escalation %" name="escalation_pct" type="number" step="0.5" defaultValue={5} />
-                <FIELD label="Notice period (days)" name="notice_days" type="number" defaultValue={30} />
-                <FIELD label="Deposit received now (₹)" name="deposit_received" type="number" defaultValue={0} min={0} />
-                <div>
-                  <label className="label" htmlFor="deposit_mode">Deposit mode</label>
-                  <select id="deposit_mode" name="deposit_mode" className="input"><option>Bank transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option></select>
-                </div>
-                <RefSelect name="deposit_account" label="Deposit received into" options={refs.filter((r) => r.ref.startsWith("account:"))} />
-              </div>
-            </ActionForm>
+          <ActionForm action={addTenantAction} submit="Add tenant" className="">
+            <FormTabs
+              tabs={[
+                {
+                  id: "tenant-home",
+                  label: "Tenant & Home",
+                  content: (
+                    <FormGroup title="Tenant & home" first>
+                      <FormGrid cols={4}>
+                        <SelectField id="unit_id" label="Home / unit *" name="unit_id" value={vacant[0]?.id ?? "__new"}>
+                          {vacant.map((u) => <option key={u.id} value={u.id}>{u.code}{u.unit_type ? ` · ${u.unit_type}` : ""}</option>)}
+                          <option value="__new">+ New home (fill in below)</option>
+                        </SelectField>
+                        <FIELD label="Tenant full name *" name="full_name" required />
+                        <FIELD label="Mobile" name="phone" />
+                        <FIELD label="Email" name="email" type="email" />
+                      </FormGrid>
+                    </FormGroup>
+                  ),
+                },
+                {
+                  id: "tenant-kyc",
+                  label: "KYC & Emergency Contact",
+                  content: (
+                    <FormGroup title="KYC & emergency contact" first>
+                      <FormGrid cols={4}>
+                        <SelectField id="id_proof_type" label="ID proof" name="id_proof_type"><option>Aadhaar</option><option>PAN</option><option>Passport</option><option>Driving licence</option><option>Voter ID</option></SelectField>
+                        <FIELD label="ID proof number" name="id_proof_no" />
+                        <FIELD label="Occupation" name="occupation" />
+                        <FIELD label="Family members" name="family_members" type="number" min={1} />
+                        <FIELD label="Permanent address" name="permanent_address" wide />
+                        <FIELD label="Emergency contact name" name="emergency_name" />
+                        <FIELD label="Emergency contact mobile" name="emergency_phone" />
+                        <CheckField label="KYC verified" name="kyc_verified" />
+                        <CheckField label="Police verified" name="police_verified" />
+                      </FormGrid>
+                    </FormGroup>
+                  ),
+                },
+                {
+                  id: "tenant-new-home",
+                  label: "New Home",
+                  content: (
+                    <FormGroup title={`New home ${vacant.length ? "(only when “+ New home” is chosen above)" : "— no vacant homes yet, add it here"}`} first>
+                      <FormGrid cols={3}>
+                        <SelectField id="new_property_id" label="Property" name="new_property_id" value={d.properties[0]?.id ?? "__new"}>
+                          {d.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          <option value="__new">+ New property</option>
+                        </SelectField>
+                        <FIELD label="New property name" name="new_property_name" placeholder="e.g. Vijayanagar Homes" />
+                        <FIELD label="City" name="new_property_city" placeholder="Mysuru" />
+                        <FIELD label="Home name / no. *" name="new_unit_code" placeholder="Home 01" />
+                        <FIELD label="Type" name="new_unit_type" placeholder="2BHK" />
+                      </FormGrid>
+                    </FormGroup>
+                  ),
+                },
+                {
+                  id: "tenant-agreement",
+                  label: "Agreement & Rent",
+                  content: (
+                    <FormGroup title="Agreement & rent" first>
+                      <FormGrid cols={4}>
+                        <FIELD label="Agreement no." name="agreement_no" placeholder="RENT-007" />
+                        <FIELD label="Start date *" name="start_date" type="date" required defaultValue={d.today} />
+                        <FIELD label="End date" name="end_date" type="date" />
+                        <FIELD label="Monthly rent (₹) *" name="monthly_rent" type="number" required min={1} />
+                        <FIELD label="Rent due day (1–28)" name="due_day" type="number" defaultValue={5} min={1} />
+                        <FIELD label="Maintenance / month (₹)" name="maintenance_charge" type="number" defaultValue={0} min={0} />
+                        <FIELD label="Security deposit (₹)" name="security_deposit" type="number" defaultValue={0} min={0} />
+                        <FIELD label="Yearly escalation %" name="escalation_pct" type="number" step="0.5" defaultValue={5} />
+                        <FIELD label="Notice period (days)" name="notice_days" type="number" defaultValue={30} />
+                      </FormGrid>
+                    </FormGroup>
+                  ),
+                },
+                {
+                  id: "tenant-deposit",
+                  label: "Deposit Received",
+                  content: (
+                    <FormGroup title="Deposit received" first>
+                      <FormGrid cols={4}>
+                        <FIELD label="Deposit received now (₹)" name="deposit_received" type="number" defaultValue={0} min={0} />
+                        <SelectField id="deposit_mode" label="Deposit mode" name="deposit_mode"><option>Bank transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option></SelectField>
+                        <RefSelect name="deposit_account" label="Deposit received into" options={refs.filter((r) => r.ref.startsWith("account:"))} wide />
+                      </FormGrid>
+                    </FormGroup>
+                  ),
+                },
+              ]}
+            />
+          </ActionForm>
         </Card>
 
         <Card title="Properties & homes">
-          {d.properties.map((p) => (
-            <div key={p.id} className="mb-3 rounded-[5px] border border-line p-2">
-              <Row action={saveFinanceRow.bind(null, "properties")}>
-                <input type="hidden" name="id" value={p.id} />
-                <I name="name" value={p.name} w="flex-1 font-medium" required placeholder="Property name" />
-                <I name="city" value={p.city} w="w-28" placeholder="City" />
-                <Save />
-              </Row>
-              {d.units.filter((u) => u.property_id === p.id).map((u) => (
-                <Row key={u.id} action={saveFinanceRow.bind(null, "property_units")}>
-                  <input type="hidden" name="id" value={u.id} />
-                  <I name="code" value={u.code} w="w-24" required placeholder="Home code" />
-                  <I name="unit_type" value={u.unit_type} w="w-20" placeholder="Type" />
-                  <I name="floor" value={u.floor} w="w-20" placeholder="Floor" />
-                  <Save />
-                </Row>
-              ))}
-              <Row action={saveFinanceRow.bind(null, "property_units")}>
-                <input type="hidden" name="property_id" value={p.id} />
-                <input type="hidden" name="status" value="vacant" />
-                <I name="code" w="w-24" required placeholder="Home 07" />
-                <I name="unit_type" w="w-20" placeholder="2BHK" />
-                <I name="floor" w="w-20" placeholder="Floor" />
-                <Save label="+ Home" />
-              </Row>
-            </div>
-          ))}
-          <Row action={saveFinanceRow.bind(null, "properties")}>
-            <I name="name" w="flex-1" required placeholder="New property name" />
-            <I name="city" w="w-28" placeholder="City" />
-            <Save label="+ Property" />
-          </Row>
+          {d.properties.map((p) => {
+            const homes = d.units.filter((u) => u.property_id === p.id);
+            return (
+              <RecordEditor key={p.id} title={p.name} meta={[p.city, `${homes.length} home${homes.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}>
+                <form action={saveFinanceRow.bind(null, "properties")}>
+                  <input type="hidden" name="id" value={p.id} />
+                  <FormGroup title="Property" first>
+                    <FormGrid cols={2}>
+                      <TextField label="Property name" name="name" value={p.name} required />
+                      <TextField label="City" name="city" value={p.city} />
+                    </FormGrid>
+                  </FormGroup>
+                  <FormActions><button className="btn-primary">Save</button></FormActions>
+                </form>
+                <FormGroup title="Homes">
+                  {homes.map((u) => (
+                    <RecordEditor key={u.id} title={u.code} meta={[u.unit_type, u.floor && `floor ${u.floor}`].filter(Boolean).join(" · ")}>
+                      <form action={saveFinanceRow.bind(null, "property_units")}>
+                        <input type="hidden" name="id" value={u.id} />
+                        <FormGrid cols={2}>
+                          <TextField label="Home code" name="code" value={u.code} required />
+                          <TextField label="Type" name="unit_type" value={u.unit_type} />
+                          <TextField label="Floor" name="floor" value={u.floor} />
+                        </FormGrid>
+                        <FormActions><button className="btn-primary">Save</button></FormActions>
+                      </form>
+                    </RecordEditor>
+                  ))}
+                  {!homes.length && <p className="text-xs text-muted">No homes yet.</p>}
+                </FormGroup>
+                <form action={saveFinanceRow.bind(null, "property_units")}>
+                  <input type="hidden" name="property_id" value={p.id} />
+                  <input type="hidden" name="status" value="vacant" />
+                  <FormGroup title="Add a home">
+                    <FormGrid cols={2}>
+                      <TextField label="Home code" name="code" required placeholder="e.g. Home 07" />
+                      <TextField label="Type" name="unit_type" placeholder="e.g. 2BHK" />
+                      <TextField label="Floor" name="floor" />
+                    </FormGrid>
+                  </FormGroup>
+                  <FormActions><button className="btn-primary">+ Home</button></FormActions>
+                </form>
+              </RecordEditor>
+            );
+          })}
+          <form action={saveFinanceRow.bind(null, "properties")}>
+            <FormGroup title="Add a property" first={!d.properties.length}>
+              <FormGrid cols={2}>
+                <TextField label="Property name" name="name" required />
+                <TextField label="City" name="city" />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Property</button></FormActions>
+          </form>
         </Card>
       </div>
     </>

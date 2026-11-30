@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { Bar, EntityBadge } from "@/components/finance-bits";
-import { I, Row, Save } from "@/components/form-bits";
+import { DataGrid } from "@/components/data-grid";
+import { Bar, EntityBadge, SubTabs } from "@/components/finance-bits";
+import { FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { expenseLines, lastMonths, monthOf } from "@/lib/finance";
 import { fmtDate, inr } from "@/lib/format";
@@ -8,6 +8,7 @@ import { getFinance } from "@/lib/server";
 import { getSession } from "@/lib/session";
 import { APPROVAL_THRESHOLD, ENTITIES, ENTITY_LABEL, EXPENSE_CATEGORIES } from "@/lib/types-finance";
 import { decideExpenseAction, saveFinanceRow } from "../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
 
 export const metadata = { title: "Budgets & approvals" };
 
@@ -29,46 +30,69 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="Budgets & approvals" subtitle={`Monthly budgets per entity and category against actual spend. Bills over ${inr(APPROVAL_THRESHOLD)} need a super admin's approval before they can be paid.`} />
-      <div className="mb-4 flex flex-wrap gap-1 text-xs">
-        {lastMonths(d.today, 6).reverse().map((m) => <Link key={m} href={`/finance/budgets?month=${m}`} className={`rounded-[5px] border px-2.5 py-1 ${m === month ? "border-brand bg-brand text-white" : "border-line bg-white"}`}>{m}</Link>)}
-      </div>
+      <PageHeader
+        title={FINANCE_TITLE}
+        subtitle={`Budgets & approvals — monthly budgets per entity and category against actual spend. Bills over ${inr(APPROVAL_THRESHOLD)} need a super admin's approval before they can be paid.`}
+        tabs={<FinanceTabs active="/finance/budgets" />}
+      />
+      <SubTabs label="Month" className="mb-4" items={lastMonths(d.today, 6).reverse().map((m) => ({ href: `/finance/budgets?month=${m}`, label: m, active: m === month }))} />
 
-      <Card title={`Approval queue (${pending.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Date</th><th>Entity</th><th>Description</th><th>Payee</th><th>Amount</th><th>Added by</th><th /></tr></thead>
-          <tbody>
-            {pending.map((e) => (
-              <tr key={e.id}>
-                <td>{fmtDate(e.expense_date)}</td><td><EntityBadge entity={e.entity} /></td><td className="font-medium">{e.description}<div className="text-[11px] text-muted">{e.category}{e.invoice_no ? ` · ${e.invoice_no}` : ""}</div></td>
-                <td>{e.payee ?? "—"}</td><td className="font-semibold tabular-nums">{inr(Number(e.amount))}</td><td className="text-xs">{e.created_by}</td>
-                <td>{superAdmin ? (
-                  <div className="flex gap-1">
-                    <form action={decideExpenseAction.bind(null, e.id, true)}><button className="btn py-1 text-xs border border-emerald-300 bg-emerald-50 text-emerald-800">Approve</button></form>
-                    <form action={decideExpenseAction.bind(null, e.id, false)}><button className="btn py-1 text-xs border border-red-200 bg-red-50 text-red-600">Reject</button></form>
-                  </div>
-                ) : <span className="text-xs text-muted">Super admin approves</span>}</td>
-              </tr>
-            ))}
-            {!pending.length && <tr><td colSpan={7} className="text-center text-muted">Nothing waiting for approval</td></tr>}
-          </tbody>
-        </table>
+      <Card title={`Approval queue (${pending.length})`} bodyClass="p-3">
+        <DataGrid
+          fileName="approval-queue"
+          empty="Nothing waiting for approval"
+          footer={<>Waiting {inr(pending.reduce((t, e) => t + Number(e.amount), 0))}</>}
+          columns={[
+            { key: "date", label: "Date" }, { key: "entity", label: "Entity" }, { key: "desc", label: "Description" }, { key: "payee", label: "Payee" },
+            { key: "amount", label: "Amount", align: "right" }, { key: "by", label: "Added by" }, { key: "act", label: "" },
+          ]}
+          rows={pending.map((e) => ({
+            key: e.id,
+            values: [e.expense_date, ENTITY_LABEL[e.entity], `${e.description} ${e.category}${e.invoice_no ? ` ${e.invoice_no}` : ""}`, e.payee, Number(e.amount), e.created_by, ""],
+            cells: [
+              <span key="d" className="whitespace-nowrap">{fmtDate(e.expense_date)}</span>,
+              <EntityBadge key="e" entity={e.entity} />,
+              <span key="x" className="font-medium">{e.description}<span className="block text-[11px] font-normal text-muted">{e.category}{e.invoice_no ? ` · ${e.invoice_no}` : ""}</span></span>,
+              e.payee ?? "—",
+              <span key="a" className="font-semibold">{inr(Number(e.amount))}</span>,
+              <span key="b" className="text-xs">{e.created_by}</span>,
+              superAdmin ? (
+                <div key="f" className="flex gap-1">
+                  <form action={decideExpenseAction.bind(null, e.id, true)}><button className="btn py-1 text-xs border border-emerald-300 bg-emerald-50 text-emerald-800">Approve</button></form>
+                  <form action={decideExpenseAction.bind(null, e.id, false)}><button className="btn py-1 text-xs border border-red-200 bg-red-50 text-red-600">Reject</button></form>
+                </div>
+              ) : <span key="f" className="text-xs text-muted">Super admin approves</span>,
+            ],
+          }))}
+        />
       </Card>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Card title={`Budget vs actual — ${month}`} className="xl:col-span-2">
-          <ul className="space-y-3 text-sm">
-            {rows.map(({ b, actual, pct }) => (
-              <li key={b.id}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-2"><EntityBadge entity={b.entity} /> {b.category}</span>
-                  <span className="tabular-nums">{inr(actual)} <span className="text-muted">/ {inr(Number(b.amount))}</span> {pct > 100 ? <Badge tone="red">Over by {inr(actual - Number(b.amount))}</Badge> : pct > 85 ? <Badge tone="amber">{Math.round(pct)}%</Badge> : <Badge tone="green">{Math.round(pct)}%</Badge>}</span>
-                </div>
-                <Bar value={actual} max={Math.max(Number(b.amount), actual)} tone={pct > 100 ? "bg-brand" : pct > 85 ? "bg-amber-500" : "bg-emerald-500"} />
-              </li>
-            ))}
-            {!rows.length && <li className="text-muted">No budgets set for {month}. Add them on the right.</li>}
-          </ul>
+          <DataGrid
+            fileName={`budget-vs-actual-${month}`}
+            empty={`No budgets set for ${month}. Add them on the right.`}
+            footer={<>Budget {inr(rows.reduce((t, r) => t + Number(r.b.amount), 0))} · Actual {inr(rows.reduce((t, r) => t + r.actual, 0))}</>}
+            columns={[
+              { key: "entity", label: "Entity" }, { key: "cat", label: "Category" }, { key: "budget", label: "Budget", align: "right" }, { key: "actual", label: "Actual", align: "right" },
+              { key: "var", label: "Remaining", align: "right" }, { key: "pct", label: "Used" },
+            ]}
+            rows={rows.map(({ b, actual, pct }) => ({
+              key: b.id,
+              values: [ENTITY_LABEL[b.entity], b.category, Number(b.amount), actual, Number(b.amount) - actual, Math.round(pct)],
+              cells: [
+                <EntityBadge key="e" entity={b.entity} />,
+                b.category,
+                inr(Number(b.amount)),
+                inr(actual),
+                <span key="v" className={actual > Number(b.amount) ? "text-red-600" : ""}>{inr(Number(b.amount) - actual)}</span>,
+                <span key="p" className="block min-w-32">
+                  {pct > 100 ? <Badge tone="red">Over by {inr(actual - Number(b.amount))}</Badge> : pct > 85 ? <Badge tone="amber">{Math.round(pct)}%</Badge> : <Badge tone="green">{Math.round(pct)}%</Badge>}
+                  <Bar value={actual} max={Math.max(Number(b.amount), actual)} tone={pct > 100 ? "bg-brand" : pct > 85 ? "bg-amber-500" : "bg-emerald-500"} />
+                </span>,
+              ],
+            }))}
+          />
           {unbudgeted.size > 0 && (
             <div className="mt-4 border-t border-line pt-3 text-xs text-muted">
               Spent without a budget: {[...unbudgeted.entries()].map(([k, v]) => `${k.split("|")[1]} (${ENTITY_LABEL[k.split("|")[0] as "mastervlsi"].split(" (")[0]}) ${inr(v)}`).join(" · ")}
@@ -77,28 +101,39 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
         </Card>
         <Card title="Set budgets">
           {budgets.map((b) => (
-            <Row key={b.id} action={saveFinanceRow.bind(null, "budgets")}>
-              <input type="hidden" name="id" value={b.id} />
-              <span className="min-w-0 flex-1 text-xs">{ENTITY_LABEL[b.entity].split(" (")[0]} · {b.category}</span>
-              <I name="amount" type="number" value={b.amount} w="w-28" placeholder="₹" />
-              <Save />
-            </Row>
+            <RecordEditor key={b.id} title={`${ENTITY_LABEL[b.entity].split(" (")[0]} · ${b.category}`} meta={inr(Number(b.amount))}>
+              <form action={saveFinanceRow.bind(null, "budgets")}>
+                <input type="hidden" name="id" value={b.id} />
+                <FormGrid cols={1}>
+                  <TextField label={`Budget for ${month} (₹)`} name="amount" type="number" value={b.amount} />
+                </FormGrid>
+                <FormActions><button className="btn-primary">Save</button></FormActions>
+              </form>
+            </RecordEditor>
           ))}
-          <Row action={saveFinanceRow.bind(null, "budgets")}>
+          <form action={saveFinanceRow.bind(null, "budgets")}>
             <input type="hidden" name="month" value={month} />
-            <select name="entity" aria-label="Entity" className="input w-full py-1.5">{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e]}</option>)}</select>
-            <select name="category" aria-label="Category" className="input w-full py-1.5">{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
-            <I name="amount" type="number" w="w-32" required placeholder="Budget ₹" />
-            <Save label="+ Budget" />
-          </Row>
+            <FormGroup title={`Add a budget for ${month}`} first={!budgets.length}>
+              <FormGrid cols={1}>
+                <SelectField label="Entity" name="entity" options={ENTITIES.map((e) => [e, ENTITY_LABEL[e]] as const)} />
+                <SelectField label="Category" name="category">{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</SelectField>
+                <TextField label="Budget (₹)" name="amount" type="number" required />
+              </FormGrid>
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Budget</button></FormActions>
+          </form>
         </Card>
         {decided.length > 0 && (
-          <Card title="Recent decisions" className="xl:col-span-3" bodyClass="p-0">
-            <table className="table">
-              <tbody>
-                {decided.map((e) => <tr key={e.id}><td>{e.description}</td><td className="tabular-nums">{inr(Number(e.amount))}</td><td><Badge tone={e.status === "rejected" ? "slate" : "green"}>{e.status === "rejected" ? "Rejected" : "Approved"}</Badge></td><td className="text-xs text-muted">{e.approved_by} · {fmtDate(e.approved_at)}</td></tr>)}
-              </tbody>
-            </table>
+          <Card title="Recent decisions" className="xl:col-span-3" bodyClass="p-3">
+            <DataGrid
+              fileName="approval-decisions"
+              columns={[{ key: "desc", label: "Description" }, { key: "amount", label: "Amount", align: "right" }, { key: "status", label: "Decision" }, { key: "by", label: "By" }, { key: "on", label: "On" }]}
+              rows={decided.map((e) => ({
+                key: e.id,
+                values: [e.description, Number(e.amount), e.status === "rejected" ? "Rejected" : "Approved", e.approved_by, e.approved_at?.slice(0, 10)],
+                cells: [e.description, inr(Number(e.amount)), <Badge key="s" tone={e.status === "rejected" ? "slate" : "green"}>{e.status === "rejected" ? "Rejected" : "Approved"}</Badge>, <span key="b" className="text-xs text-muted">{e.approved_by}</span>, <span key="o" className="text-xs text-muted">{fmtDate(e.approved_at)}</span>],
+              }))}
+            />
           </Card>
         )}
       </div>

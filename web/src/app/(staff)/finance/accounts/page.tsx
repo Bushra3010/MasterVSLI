@@ -1,15 +1,19 @@
 import { Landmark } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { EntityBadge, Kpi } from "@/components/finance-bits";
-import { I, Row, Save } from "@/components/form-bits";
-import { Card, PageHeader } from "@/components/ui";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextField } from "@/components/form-sections";
+import { Badge, Card, PageHeader } from "@/components/ui";
 import { balanceSheet, movements, refLabel } from "@/lib/finance";
 import { fmtDate, inr } from "@/lib/format";
 import { getFinance } from "@/lib/server";
 import { ENTITIES, ENTITY_LABEL } from "@/lib/types-finance";
 import { saveFinanceRow } from "../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
 
 export const metadata = { title: "Bank & cash accounts" };
+
+const KINDS = [["bank", "Bank"], ["cash", "Cash"], ["upi", "UPI"], ["wallet", "Wallet"]] as const;
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -21,7 +25,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Bank & cash accounts" subtitle="Live balances for every account, plus collections not yet banked. Click an account for its statement." />
+      <PageHeader title={FINANCE_TITLE} subtitle="Bank & cash accounts — live balances for every account, plus collections not yet banked. Click an account for its statement." tabs={<FinanceTabs active="/finance/accounts" />} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {ENTITIES.map((e) => <Kpi key={e} label={ENTITY_LABEL[e]} value={sheet.filter((r) => r.entity === e).reduce((a, r) => a + r.balance, 0)} tone={e === "mastervlsi" ? "blue" : e === "enrich" ? "violet" : "green"} />)}
         <Kpi label="Total liquid balance" value={sheet.reduce((a, r) => a + r.balance, 0)} tone="navy" icon={<Landmark size={15} />} />
@@ -41,50 +45,71 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           </table>
         </Card>
 
-        <Card title={`Statement — ${selected ? refLabel(selected, d.accounts) : ""}`} className="xl:col-span-2" bodyClass="p-0 max-h-[560px] overflow-auto">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Details</th><th className="text-right">In</th><th className="text-right">Out</th><th className="text-right">Balance</th></tr></thead>
-            <tbody>
-              {statement.map((m, i) => (
-                <tr key={i}>
-                  <td className="whitespace-nowrap">{m.date === "0000-00-00" ? "Opening" : fmtDate(m.date)}</td>
-                  <td>{m.label}</td>
-                  <td className="text-right text-emerald-700 tabular-nums">{m.inflow ? inr(m.inflow) : ""}</td>
-                  <td className="text-right text-red-600 tabular-nums">{m.outflow ? inr(m.outflow) : ""}</td>
-                  <td className="text-right font-medium tabular-nums">{inr(m.balance)}</td>
-                </tr>
-              ))}
-              {!statement.length && <tr><td colSpan={5} className="text-center text-muted">No movements</td></tr>}
-            </tbody>
-          </table>
+        <Card title={`Statement — ${selected ? refLabel(selected, d.accounts) : ""}`} className="xl:col-span-2" bodyClass="p-3">
+          <DataGrid
+            fileName="account-statement"
+            empty="No movements"
+            footer={<>In {inr(mv.reduce((t, m) => t + m.inflow, 0))} · Out {inr(mv.reduce((t, m) => t + m.outflow, 0))} · Balance {inr(statement[0]?.balance ?? 0)}</>}
+            columns={[{ key: "date", label: "Date" }, { key: "details", label: "Details" }, { key: "in", label: "In", align: "right" }, { key: "out", label: "Out", align: "right" }, { key: "bal", label: "Balance", align: "right" }]}
+            rows={statement.map((m, i) => ({
+              key: String(i),
+              values: [m.date === "0000-00-00" ? "Opening" : m.date, m.label, m.inflow || "", m.outflow || "", m.balance],
+              cells: [
+                <span key="d" className="whitespace-nowrap">{m.date === "0000-00-00" ? "Opening" : fmtDate(m.date)}</span>,
+                m.label,
+                <span key="i" className="text-emerald-700">{m.inflow ? inr(m.inflow) : ""}</span>,
+                <span key="o" className="text-red-600">{m.outflow ? inr(m.outflow) : ""}</span>,
+                <span key="b" className="font-medium">{inr(m.balance)}</span>,
+              ],
+            }))}
+          />
         </Card>
 
         <Card title="Manage accounts" className="xl:col-span-3">
           {d.accounts.map((a) => (
-            <Row key={a.id} action={saveFinanceRow.bind(null, "fin_accounts")}>
-              <input type="hidden" name="id" value={a.id} />
-              <select name="entity" defaultValue={a.entity} aria-label="Entity" className="input w-40 py-1.5">{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e]}</option>)}</select>
-              <I name="name" value={a.name} w="min-w-48 flex-1" required placeholder="Account name" />
-              <select name="kind" defaultValue={a.kind} aria-label="Type" className="input w-24 py-1.5"><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="wallet">Wallet</option></select>
-              <I name="bank_name" value={a.bank_name} w="w-36" placeholder="Bank" />
-              <I name="account_no" value={a.account_no} w="w-32" placeholder="Account no." />
-              <I name="ifsc" value={a.ifsc} w="w-32" placeholder="IFSC" />
-              <I name="opening_balance" type="number" value={a.opening_balance} w="w-32" placeholder="Opening ₹" />
-              <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="active" defaultChecked={a.active} /> Active</label>
-              <Save />
-            </Row>
+            <RecordEditor
+              key={a.id}
+              title={a.name}
+              meta={[ENTITY_LABEL[a.entity], KINDS.find(([k]) => k === a.kind)?.[1], a.bank_name, a.account_no].filter(Boolean).join(" · ")}
+              badge={!a.active && <Badge tone="slate">Inactive</Badge>}
+            >
+              <form action={saveFinanceRow.bind(null, "fin_accounts")}>
+                <input type="hidden" name="id" value={a.id} />
+                <FormGroup title="Account" first>
+                  <FormGrid cols={4}>
+                    <SelectField label="Entity" name="entity" value={a.entity} options={ENTITIES.map((e) => [e, ENTITY_LABEL[e]] as const)} />
+                    <TextField label="Account name" name="name" value={a.name} required />
+                    <SelectField label="Type" name="kind" value={a.kind} options={KINDS} />
+                    <CheckField label="Active" name="active" checked={a.active} />
+                  </FormGrid>
+                </FormGroup>
+                <FormGroup title="Bank details">
+                  <FormGrid cols={4}>
+                    <TextField label="Bank" name="bank_name" value={a.bank_name} />
+                    <TextField label="Account no." name="account_no" value={a.account_no} />
+                    <TextField label="IFSC" name="ifsc" value={a.ifsc} />
+                    <TextField label="Opening balance (₹)" name="opening_balance" type="number" value={a.opening_balance} />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">Save</button></FormActions>
+              </form>
+            </RecordEditor>
           ))}
-          <Row action={saveFinanceRow.bind(null, "fin_accounts")}>
-            <select name="entity" aria-label="Entity" className="input w-40 py-1.5">{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e]}</option>)}</select>
-            <I name="name" w="min-w-48 flex-1" required placeholder="New account, e.g. MasterVLSI — Axis current" />
-            <select name="kind" aria-label="Type" className="input w-24 py-1.5"><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="wallet">Wallet</option></select>
-            <I name="bank_name" w="w-36" placeholder="Bank" />
-            <I name="account_no" w="w-32" placeholder="Account no." />
-            <I name="ifsc" w="w-32" placeholder="IFSC" />
-            <I name="opening_balance" type="number" w="w-32" placeholder="Opening ₹" />
-            <input type="hidden" name="active" value="on" />
-            <Save label="+ Add account" />
-          </Row>
+          <form action={saveFinanceRow.bind(null, "fin_accounts")}>
+            <FormGroup title="Add an account" first={!d.accounts.length}>
+              <FormGrid cols={4}>
+                <SelectField label="Entity" name="entity" options={ENTITIES.map((e) => [e, ENTITY_LABEL[e]] as const)} />
+                <TextField label="Account name" name="name" required placeholder="e.g. MasterVLSI — Axis current" wide />
+                <SelectField label="Type" name="kind" options={KINDS} />
+                <TextField label="Bank" name="bank_name" />
+                <TextField label="Account no." name="account_no" />
+                <TextField label="IFSC" name="ifsc" />
+                <TextField label="Opening balance (₹)" name="opening_balance" type="number" />
+              </FormGrid>
+              <input type="hidden" name="active" value="on" />
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Add account</button></FormActions>
+          </form>
           <p className="mt-2 text-xs text-muted">Store only the last 4 digits of account numbers if you prefer. Balances are worked out from the opening balance and every payment, receipt and transfer recorded here.</p>
         </Card>
       </div>

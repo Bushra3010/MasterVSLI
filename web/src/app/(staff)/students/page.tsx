@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Badge, Card, PageHeader, Progress, StatusBadge } from "@/components/ui";
+import { DataGrid } from "@/components/data-grid";
+import { Badge, Card, PageHeader, Progress, Stat, StatusBadge } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import type { Branch, Client, College, StudentStatus } from "@/lib/types";
@@ -29,34 +30,50 @@ export default async function StudentsPage({ searchParams }: PageProps<"/student
   return (
     <>
       <PageHeader
-        title="Students"
+        title="Student Management 360°"
         subtitle={`${students.length} students`}
         actions={<><Link href="/leads" className="btn-soft">Lead pipeline</Link><Link href="/apply" target="_blank" className="btn-ghost">Public admission form ↗</Link><Link href="/students/new" className="btn-primary">+ New admission</Link></>}
       />
       {openEnquiries.length > 0 && (
         <Card title={<>Website admission enquiries <Badge tone="amber">{openEnquiries.length}</Badge></>} className="mb-5" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Received</th><th>Name</th><th>Contact</th><th>Course</th><th>Message</th><th>Status</th><th /></tr></thead>
-            <tbody>
-              {openEnquiries.map((e) => (
-                <tr key={e.id}>
-                  <td className="whitespace-nowrap">{fmtDate(e.created_at)}<div className="text-[11px] text-muted">{e.source}</div></td>
-                  <td className="font-medium">{e.full_name}<div className="text-[11px] text-muted">{e.city}</div></td>
-                  <td className="text-xs">{e.phone}<div>{e.email}</div></td>
-                  <td>{e.course_code ?? "—"}</td>
-                  <td className="max-w-64 text-xs text-muted">{e.message ?? "—"}</td>
-                  <td><Badge tone={e.status === "new" ? "blue" : "amber"}>{e.status}</Badge></td>
-                  <td className="whitespace-nowrap text-xs">
+          <div className="p-3">
+            <DataGrid
+              fileName="website-enquiries"
+              minWidth="min-w-[60rem]"
+              empty="No open enquiries."
+              columns={[
+                { key: "received", label: "Received" }, { key: "name", label: "Name" }, { key: "contact", label: "Contact" },
+                { key: "course", label: "Course" }, { key: "message", label: "Message" }, { key: "status", label: "Status" }, { key: "act", label: "Actions" },
+              ]}
+              rows={openEnquiries.map((e) => ({
+                key: e.id,
+                values: [e.created_at?.slice(0, 10), `${e.full_name} ${e.city ?? ""}`, `${e.phone ?? ""} ${e.email ?? ""}`, e.course_code, e.message, e.status, ""],
+                cells: [
+                  <span key="r" className="whitespace-nowrap">{fmtDate(e.created_at)}<div className="text-[11px] text-muted">{e.source}</div></span>,
+                  <span key="n" className="font-medium">{e.full_name}<div className="text-[11px] font-normal text-muted">{e.city}</div></span>,
+                  <span key="c" className="text-xs">{e.phone}<div>{e.email}</div></span>,
+                  e.course_code ?? "—",
+                  <span key="m" className="block max-w-64 text-xs text-muted">{e.message ?? "—"}</span>,
+                  <Badge key="s" tone={e.status === "new" ? "blue" : "amber"}>{e.status}</Badge>,
+                  <span key="a" className="whitespace-nowrap text-xs">
                     <Link href={`/students/new?enquiry=${e.id}`} className="font-medium text-brand hover:underline">Admit</Link>
                     {e.status === "new" && <>{" · "}<form action={setEnquiryStatusAction.bind(null, e.id, "contacted")} className="inline"><button className="hover:text-brand">Contacted</button></form></>}
                     {" · "}<form action={setEnquiryStatusAction.bind(null, e.id, "closed")} className="inline"><button className="text-muted hover:text-brand">Close</button></form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </span>,
+                ],
+              }))}
+            />
+          </div>
         </Card>
       )}
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <Stat label="All students" value={students.length} />
+        <Stat label="Active" value={students.filter((s) => s.status === "active").length} tone="green" />
+        <Stat label="On hold" value={students.filter((s) => s.status === "on_hold").length} tone="amber" />
+        <Stat label="Expired" value={students.filter((s) => s.status === "expired" || (s.days_left ?? 1) < 0).length} tone="red" />
+        <Stat label="Expiring in 30 days" value={students.filter((s) => s.days_left !== null && s.days_left >= 0 && s.days_left <= 30).length} tone="amber" />
+        <Stat label="Pending fees" value={inr(students.reduce((t, s) => t + Number(s.balance), 0))} tone="blue" />
+      </div>
       <Card bodyClass="p-0">
         <form className="flex flex-wrap gap-2 border-b border-line p-3">
           <input name="q" defaultValue={q} placeholder="Search name, enrollment no, email, phone" className="input max-w-xs" />
@@ -77,57 +94,45 @@ export default async function StudentsPage({ searchParams }: PageProps<"/student
           </select>
           <button className="btn-navy">Filter</button>
         </form>
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Course / batch</th>
-                <th>Mode</th>
-                <th className="w-36">Attendance</th>
-                <th>Fees</th>
-                <th>Validity</th>
-                <th>Status</th>
-                <th>Report</th>
-              </tr>
-            </thead>
-            <tbody>
-              {students.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50">
-                  <td>
-                    <Link href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>
-                    <div className="text-xs text-muted">{s.enrollment_no} · {s.phone}</div>
-                    <div className="mt-0.5 flex flex-wrap gap-1">
-                      <Badge tone={s.category === "college" ? "blue" : s.category === "corporate" ? "green" : "amber"}>{s.category === "college" ? "College" : s.category === "corporate" ? "Corporate" : "Normal"}</Badge>
-                      {(s.college_id || s.client_id) && <span className="text-[11px] text-muted">{orgName.get(s.college_id ?? s.client_id ?? "")}</span>}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="max-w-56 truncate">{s.course_name}</div>
-                    <div className="text-xs text-muted">{s.batch_name}</div>
-                  </td>
-                  <td className="capitalize">{s.training_mode}</td>
-                  <td>
-                    <div className="mb-1 text-xs tabular-nums">{s.attendance_pct}%</div>
-                    <Progress value={s.attendance_pct} />
-                  </td>
-                  <td className="tabular-nums">
-                    <div>{inr(s.paid)}</div>
-                    {s.balance > 0 ? <div className="text-xs text-brand">Due {inr(s.balance)}</div> : <div className="text-xs text-emerald-600">Fully paid</div>}
-                  </td>
-                  <td>
-                    {s.days_left === null ? "—" : s.days_left < 0 ? (
-                      <Badge tone="red">Expired</Badge>
-                    ) : (
-                      <Badge tone={s.days_left <= 7 ? "red" : s.days_left <= 30 ? "amber" : "slate"}>{s.days_left} days</Badge>
-                    )}
-                  </td>
-                  <td><StatusBadge status={s.status} /></td>
-                  <td><Link href={`/students/${s.id}/report`} className="text-xs font-medium text-navy underline hover:text-brand" title={`Download ${s.full_name}'s report`}>Download</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="students"
+            minWidth="min-w-[72rem]"
+            empty="No students match."
+            footer={<>Paid {inr(students.reduce((t, s) => t + Number(s.paid), 0))} · Pending {inr(students.reduce((t, s) => t + Number(s.balance), 0))}</>}
+            columns={[
+              { key: "student", label: "Student" }, { key: "enrol", label: "Enrollment no." }, { key: "mobile", label: "Mobile" },
+              { key: "type", label: "Type" }, { key: "org", label: "College / company" }, { key: "course", label: "Course" },
+              { key: "batch", label: "Batch" }, { key: "mode", label: "Mode" }, { key: "att", label: "Attendance %", align: "right" },
+              { key: "paid", label: "Paid", align: "right" }, { key: "pending", label: "Pending", align: "right" },
+              { key: "validity", label: "Validity" }, { key: "status", label: "Status" }, { key: "report", label: "Report" },
+            ]}
+            rows={students.map((s) => {
+              const type = s.category === "college" ? "College" : s.category === "corporate" ? "Corporate" : "Normal";
+              const org = orgName.get(s.college_id ?? s.client_id ?? "") ?? "";
+              const validity = s.days_left === null ? "" : s.days_left < 0 ? "Expired" : `${s.days_left} days`;
+              return {
+                key: s.id,
+                values: [s.full_name, s.enrollment_no, s.phone, type, org, s.course_name, s.batch_name, s.training_mode, s.attendance_pct, s.paid, s.balance, validity, s.status, ""],
+                cells: [
+                  <Link key="n" href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
+                  <span key="e" className="font-mono text-[11px]">{s.enrollment_no}</span>,
+                  s.phone,
+                  <Badge key="t" tone={s.category === "college" ? "blue" : s.category === "corporate" ? "green" : "amber"}>{type}</Badge>,
+                  org,
+                  <span key="c" className="block max-w-56 truncate">{s.course_name}</span>,
+                  s.batch_name,
+                  <span key="m" className="capitalize">{s.training_mode}</span>,
+                  <span key="a" className="block min-w-24"><span className="text-xs tabular-nums">{s.attendance_pct}%</span><Progress value={s.attendance_pct} /></span>,
+                  inr(s.paid),
+                  s.balance > 0 ? <span key="p" className="text-brand">Due {inr(s.balance)}</span> : <span key="p" className="text-emerald-600">Fully paid</span>,
+                  s.days_left === null ? "—" : s.days_left < 0 ? <Badge key="v" tone="red">Expired</Badge> : <Badge key="v" tone={s.days_left <= 7 ? "red" : s.days_left <= 30 ? "amber" : "slate"}>{s.days_left} days</Badge>,
+                  <StatusBadge key="s" status={s.status} />,
+                  <Link key="r" href={`/students/${s.id}/report`} className="text-xs font-medium text-navy underline hover:text-brand" title={`Download ${s.full_name}'s report`}>Download</Link>,
+                ],
+              };
+            })}
+          />
         </div>
       </Card>
     </>

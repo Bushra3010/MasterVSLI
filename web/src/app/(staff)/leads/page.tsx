@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Flash } from "@/components/student360";
-import { PageHeader } from "@/components/ui";
+import { ModuleTabs, PageHeader } from "@/components/ui";
 import { nowMs } from "@/lib/calendar";
 import { todayISO } from "@/lib/format";
 import { createLeadRepo } from "@/lib/leads";
@@ -86,7 +86,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
           <div className="flex flex-wrap gap-2">
             <details className="relative">
               <summary className="btn-primary cursor-pointer list-none"><Plus size={15} /> Add Lead</summary>
-              <div className="absolute right-0 z-20 mt-1 w-80 rounded-[5px] border border-line bg-white p-3 shadow-lg">
+              <div className="absolute right-0 z-20 mt-1 w-[30rem] max-w-[calc(100vw-2rem)] rounded-[5px] border border-line bg-white p-4 shadow-lg">
                 <AddLeadForm courses={courses.map((c) => c.code)} counsellors={counsellors} admin={admin} />
               </div>
             </details>
@@ -95,13 +95,9 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
             <Link href="/leads?tab=report" className="btn-ghost">Daily Report</Link>
           </div>
         }
+        tabs={<ModuleTabs label="Lead management sections" items={allowed.map(([k, l]) => ({ href: `/leads?tab=${k}`, label: l, active: k === tab }))} />}
       />
       <Flash sp={sp} />
-      <nav className="mb-4 flex flex-wrap gap-1 rounded-[5px] border border-line bg-white p-1.5" aria-label="Lead management sections">
-        {allowed.map(([k, l]) => (
-          <Link key={k} href={`/leads?tab=${k}`} className={`rounded-[5px] px-2.5 py-1.5 text-[13px] ${k === tab ? "bg-brand font-medium text-white" : "text-navy hover:bg-slate-50"}`}>{l}</Link>
-        ))}
-      </nav>
       {asName && <div className="mb-3 rounded-[5px] border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">Viewing the workspace of <b>{asName}</b>.</div>}
       {await View(ctx)}
       {selected && (

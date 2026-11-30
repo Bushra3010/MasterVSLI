@@ -1,8 +1,9 @@
 import { Plus, Repeat } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
-import { Bar, EntityBadge, FIELD, Kpi } from "@/components/finance-bits";
-import { I, Row, Save } from "@/components/form-bits";
+import { Bar, EntityBadge, FIELD, Kpi, SubTabs } from "@/components/finance-bits";
+import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { expenseLines, monthOf, sumLines } from "@/lib/finance";
 import { fmtDate, inr, titleCase } from "@/lib/format";
@@ -10,8 +11,11 @@ import { getFinance } from "@/lib/server";
 import { getSession } from "@/lib/session";
 import { APPROVAL_THRESHOLD, ENTITIES, ENTITY_LABEL, EXPENSE_CATEGORIES, EXPENSE_VIEWS, type Entity } from "@/lib/types-finance";
 import { addExpenseAction, decideExpenseAction, generateRecurringAction, saveFinanceRow } from "../actions";
+import { FINANCE_TITLE, FinanceTabs } from "../finance-tabs";
 
 export const metadata = { title: "Expenses" };
+
+const FREQUENCIES = [["monthly", "Monthly"], ["quarterly", "Quarterly"], ["yearly", "Yearly"]] as const;
 
 export default async function ExpensesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -38,10 +42,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title={view.label} subtitle="Every bill and spend across MasterVLSI, Enrich Silicon and the rental property. Pay any bill from one or several accounts." />
-      <div className="mb-4 flex flex-wrap gap-1 text-xs">
-        {Object.entries(EXPENSE_VIEWS).map(([k, v]) => <Link key={k} href={`/finance/expenses?view=${k}`} className={`rounded-[5px] border px-2.5 py-1 ${k === viewKey ? "border-brand bg-brand text-white" : "border-line bg-white hover:border-navy"}`}>{v.label}</Link>)}
-      </div>
+      <PageHeader title={FINANCE_TITLE} subtitle={`${view.label} — every bill and spend across MasterVLSI, Enrich Silicon and the rental property. Pay any bill from one or several accounts.`} tabs={<FinanceTabs active="/finance/expenses" />} />
+      <SubTabs label="Expense views" className="mb-4" items={Object.entries(EXPENSE_VIEWS).map(([k, v]) => ({ href: `/finance/expenses?view=${k}`, label: v.label, active: k === viewKey }))} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Spent this month" value={monthTotal} tone="red" hint="includes payroll" />
         <Kpi label="Waiting for approval" value={pending.reduce((a, e) => a + Number(e.amount), 0)} tone="amber" hint={`${pending.length} bill(s) over ${inr(APPROVAL_THRESHOLD)}`} />
@@ -50,24 +52,33 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       </div>
 
       {pending.length > 0 && (
-        <Card title={`Waiting for approval (${pending.length})`} className="mt-5" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Entity</th><th>Description</th><th>Payee</th><th>Amount</th><th>Added by</th><th /></tr></thead>
-            <tbody>
-              {pending.map((e) => (
-                <tr key={e.id}>
-                  <td>{fmtDate(e.expense_date)}</td><td><EntityBadge entity={e.entity} /></td><td className="font-medium">{e.description}<div className="text-[11px] text-muted">{e.category}</div></td>
-                  <td>{e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "—"}</td><td className="font-semibold tabular-nums">{inr(Number(e.amount))}</td><td className="text-xs">{e.created_by}</td>
-                  <td>{superAdmin ? (
-                    <div className="flex gap-1">
-                      <form action={decideExpenseAction.bind(null, e.id, true)}><button className="btn py-1 text-xs border border-emerald-300 bg-emerald-50 text-emerald-800">Approve</button></form>
-                      <form action={decideExpenseAction.bind(null, e.id, false)}><button className="btn py-1 text-xs border border-red-200 bg-red-50 text-red-600">Reject</button></form>
-                    </div>
-                  ) : <span className="text-xs text-muted">Super admin approves</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title={`Waiting for approval (${pending.length})`} className="mt-5" bodyClass="p-3">
+          <DataGrid
+            fileName="expenses-waiting-approval"
+            footer={<>Waiting {inr(pending.reduce((t, e) => t + Number(e.amount), 0))}</>}
+            columns={[
+              { key: "date", label: "Date" }, { key: "entity", label: "Entity" }, { key: "desc", label: "Description" }, { key: "payee", label: "Payee" },
+              { key: "amount", label: "Amount", align: "right" }, { key: "by", label: "Added by" }, { key: "act", label: "" },
+            ]}
+            rows={pending.map((e) => ({
+              key: e.id,
+              values: [e.expense_date, ENTITY_LABEL[e.entity], `${e.description} ${e.category}`, e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "", Number(e.amount), e.created_by, ""],
+              cells: [
+                <span key="d" className="whitespace-nowrap">{fmtDate(e.expense_date)}</span>,
+                <EntityBadge key="e" entity={e.entity} />,
+                <span key="x" className="font-medium">{e.description}<span className="block text-[11px] font-normal text-muted">{e.category}</span></span>,
+                e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "—",
+                <span key="a" className="font-semibold">{inr(Number(e.amount))}</span>,
+                <span key="b" className="text-xs">{e.created_by}</span>,
+                superAdmin ? (
+                  <div key="f" className="flex gap-1">
+                    <form action={decideExpenseAction.bind(null, e.id, true)}><button className="btn py-1 text-xs border border-emerald-300 bg-emerald-50 text-emerald-800">Approve</button></form>
+                    <form action={decideExpenseAction.bind(null, e.id, false)}><button className="btn py-1 text-xs border border-red-200 bg-red-50 text-red-600">Reject</button></form>
+                  </div>
+                ) : <span key="f" className="text-xs text-muted">Super admin approves</span>,
+              ],
+            }))}
+          />
         </Card>
       )}
 
@@ -75,68 +86,65 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         <Card
           title="Expenses"
           className="xl:col-span-2"
-          bodyClass="p-0 overflow-x-auto"
+          bodyClass="p-3"
           actions={
-            <div className="flex flex-wrap gap-1 text-xs">
-              <Link href={q("month", "")} className={`rounded px-2 py-0.5 ${!month ? "bg-white text-navy" : "text-white/80"}`}>All</Link>
-              {months.map((m) => <Link key={m} href={q("month", m)} className={`rounded px-2 py-0.5 ${month === m ? "bg-white text-navy" : "text-white/80"}`}>{m}</Link>)}
-              <span className="text-white/40">|</span>
-              {["approved", "paid"].map((s) => <Link key={s} href={q("status", status === s ? "" : s)} className={`rounded px-2 py-0.5 capitalize ${status === s ? "bg-white text-navy" : "text-white/80"}`}>{s === "approved" ? "Unpaid" : "Paid"}</Link>)}
+            <div className="flex flex-wrap gap-1">
+              <SubTabs label="Month" items={[{ href: q("month", ""), label: "All", active: !month }, ...months.map((m) => ({ href: q("month", m), label: m, active: month === m }))]} />
+              <SubTabs label="Payment status" items={["approved", "paid"].map((s) => ({ href: q("status", status === s ? "" : s), label: s === "approved" ? "Unpaid" : "Paid", active: status === s }))} />
             </div>
           }
         >
-          <table className="table">
-            <thead><tr><th>Date</th><th>Entity</th><th>Category</th><th>Description</th><th>Payee</th><th>Amount</th><th>Status</th><th /></tr></thead>
-            <tbody>
-              {rows.slice(0, 120).map((e) => (
-                <tr key={e.id}>
-                  <td className="whitespace-nowrap">{fmtDate(e.expense_date)}</td>
-                  <td><EntityBadge entity={e.entity} /></td>
-                  <td className="text-xs">{e.category}</td>
-                  <td>{e.description}{e.invoice_no && <div className="text-[11px] text-muted">Invoice {e.invoice_no}</div>}{e.recurring_id && <Badge tone="blue">Recurring</Badge>}</td>
-                  <td className="text-xs">{e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "—"}</td>
-                  <td className="tabular-nums">{inr(Number(e.amount))}{Number(e.paid_amount) > 0 && Number(e.paid_amount) < Number(e.amount) && <div className="text-[11px] text-muted">paid {inr(Number(e.paid_amount))}</div>}</td>
-                  <td><Badge tone={e.status === "paid" ? "green" : e.status === "approved" ? "violet" : e.status === "rejected" ? "slate" : "amber"}>{e.status === "approved" ? "Unpaid" : titleCase(e.status)}</Badge></td>
-                  <td>{e.status === "approved" && <Link href={`/finance/pay?expense=${e.id}`} className="text-xs font-medium text-navy underline">Pay</Link>}</td>
-                </tr>
-              ))}
-              {!rows.length && <tr><td colSpan={8} className="text-center text-muted">No expenses here</td></tr>}
-            </tbody>
-          </table>
+          <DataGrid
+            fileName={`expenses-${viewKey}`}
+            minWidth="min-w-[52rem]"
+            empty="No expenses here"
+            footer={<>Total {inr(rows.reduce((t, e) => t + Number(e.amount), 0))} · Paid {inr(rows.reduce((t, e) => t + Number(e.paid_amount), 0))} · Unpaid {inr(rows.filter((e) => e.status === "approved").reduce((t, e) => t + Number(e.amount) - Number(e.paid_amount), 0))}</>}
+            columns={[
+              { key: "date", label: "Date" }, { key: "entity", label: "Entity" }, { key: "cat", label: "Category" }, { key: "desc", label: "Description" },
+              { key: "payee", label: "Payee" }, { key: "amount", label: "Amount", align: "right" }, { key: "status", label: "Status" }, { key: "act", label: "" },
+            ]}
+            rows={rows.slice(0, 500).map((e) => {
+              const st = e.status === "approved" ? "Unpaid" : titleCase(e.status);
+              return {
+                key: e.id,
+                values: [e.expense_date, ENTITY_LABEL[e.entity], e.category, `${e.description}${e.invoice_no ? ` Invoice ${e.invoice_no}` : ""}${e.recurring_id ? " Recurring" : ""}`, e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "", Number(e.amount), st, ""],
+                cells: [
+                  <span key="d" className="whitespace-nowrap">{fmtDate(e.expense_date)}</span>,
+                  <EntityBadge key="e" entity={e.entity} />,
+                  <span key="c" className="text-xs">{e.category}</span>,
+                  <span key="x">{e.description}{e.invoice_no && <span className="block text-[11px] text-muted">Invoice {e.invoice_no}</span>}{e.recurring_id && <Badge tone="blue">Recurring</Badge>}</span>,
+                  <span key="p" className="text-xs">{e.payee ?? vendorName.get(e.vendor_id ?? "") ?? "—"}</span>,
+                  <span key="a">{inr(Number(e.amount))}{Number(e.paid_amount) > 0 && Number(e.paid_amount) < Number(e.amount) && <span className="block text-[11px] text-muted">paid {inr(Number(e.paid_amount))}</span>}</span>,
+                  <Badge key="s" tone={e.status === "paid" ? "green" : e.status === "approved" ? "violet" : e.status === "rejected" ? "slate" : "amber"}>{st}</Badge>,
+                  e.status === "approved" ? <Link key="l" href={`/finance/pay?expense=${e.id}`} className="text-xs font-medium text-navy underline">Pay</Link> : "",
+                ],
+              };
+            })}
+          />
         </Card>
 
         <div className="space-y-5">
           <Card title="Record expense / bill" icon={<Plus size={15} />}>
-            <ActionForm action={addExpenseAction} submit="Save expense">
-              <div className="grid gap-3">
-                <div>
-                  <label className="label" htmlFor="entity">Entity *</label>
-                  <select id="entity" name="entity" className="input" defaultValue={view.entity ?? "mastervlsi"}>{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e]}</option>)}</select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="category">Category *</label>
-                  <select id="category" name="category" className="input" defaultValue={view.categories?.[0] ?? "Office & operational"}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
-                </div>
-                <FIELD label="Description *" name="description" required placeholder="e.g. Electrical wiring — lab" />
-                <div className="grid grid-cols-2 gap-2">
+            <ActionForm action={addExpenseAction} submit="Save expense" className="">
+              <FormGroup title="Bill details" first>
+                <FormGrid cols={2}>
+                  <SelectField id="entity" label="Entity *" name="entity" value={view.entity ?? "mastervlsi"} options={ENTITIES.map((e) => [e, ENTITY_LABEL[e]] as const)} />
+                  <SelectField id="category" label="Category *" name="category" value={view.categories?.[0] ?? "Office & operational"}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</SelectField>
+                  <FIELD label="Description *" name="description" required placeholder="e.g. Electrical wiring — lab" wide />
                   <FIELD label="Amount (₹) *" name="amount" type="number" required min={1} />
                   <FIELD label="Date" name="expense_date" type="date" defaultValue={d.today} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="vendor_id">Vendor</label>
-                  <select id="vendor_id" name="vendor_id" className="input"><option value="">— (type payee below)</option>{d.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
-                </div>
-                <FIELD label="Payee" name="payee" placeholder="ABC Electricals" />
-                <div className="grid grid-cols-2 gap-2">
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Payee & invoice">
+                <FormGrid cols={2}>
+                  <SelectField id="vendor_id" label="Vendor" name="vendor_id" blank="— (type payee below)" options={d.vendors.map((v) => [v.id, v.name] as const)} wide />
+                  <FIELD label="Payee" name="payee" placeholder="ABC Electricals" wide />
                   <FIELD label="Invoice no." name="invoice_no" />
                   <FIELD label="Pay by" name="due_date" type="date" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="unit_id">Home (property expenses)</label>
-                  <select id="unit_id" name="unit_id" className="input"><option value="">—</option>{d.units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}</select>
-                </div>
-                <p className="text-[11px] text-muted">Bills over {inr(APPROVAL_THRESHOLD)} wait for a super admin&apos;s approval{superAdmin ? " (yours are approved straight away)" : ""}.</p>
-              </div>
+                  <SelectField id="unit_id" label="Home (property expenses)" name="unit_id" blank options={d.units.map((u) => [u.id, u.code] as const)} wide />
+                </FormGrid>
+              </FormGroup>
+              <p className="mt-3 text-[11px] text-muted">Bills over {inr(APPROVAL_THRESHOLD)} wait for a super admin&apos;s approval{superAdmin ? " (yours are approved straight away)" : ""}.</p>
             </ActionForm>
           </Card>
 
@@ -156,36 +164,52 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           className="xl:col-span-3"
           actions={
             <form action={async () => { "use server"; await generateRecurringAction(); }}>
-              <button className="rounded bg-white/15 px-2 py-0.5 text-xs hover:bg-white/25">Create bills that are due now</button>
+              <button className="btn-ghost py-1 text-xs">Create bills that are due now</button>
             </form>
           }
         >
-          <div className="mb-1 hidden grid-cols-[8rem_10rem_1fr_7rem_7rem_8rem_auto] gap-2 text-[11px] font-medium text-muted lg:grid">
-            <span>Entity</span><span>Category</span><span>Description</span><span>Amount</span><span>Frequency</span><span>Next due</span><span />
-          </div>
           {d.recurring.filter((r) => match(r.entity, r.category)).map((r) => (
-            <Row key={r.id} action={saveFinanceRow.bind(null, "recurring_payments")}>
-              <input type="hidden" name="id" value={r.id} />
-              <select name="entity" defaultValue={r.entity} aria-label="Entity" className="input w-32 py-1.5">{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e].split(" (")[0]}</option>)}</select>
-              <select name="category" defaultValue={r.category} aria-label="Category" className="input w-40 py-1.5">{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
-              <I name="description" value={r.description} w="min-w-40 flex-1" required placeholder="Description" />
-              <I name="amount" type="number" value={r.amount} w="w-28" required placeholder="Amount" />
-              <select name="frequency" defaultValue={r.frequency} aria-label="Frequency" className="input w-28 py-1.5"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select>
-              <I name="next_due" type="date" value={r.next_due} w="w-36" required placeholder="Next due" />
-              <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="active" defaultChecked={r.active} /> Active</label>
-              <Save />
-            </Row>
+            <RecordEditor
+              key={r.id}
+              title={r.description}
+              meta={`${ENTITY_LABEL[r.entity].split(" (")[0]} · ${r.category} · ${inr(Number(r.amount))} ${r.frequency} · next due ${fmtDate(r.next_due)}`}
+              badge={!r.active && <Badge tone="slate">Inactive</Badge>}
+            >
+              <form action={saveFinanceRow.bind(null, "recurring_payments")}>
+                <input type="hidden" name="id" value={r.id} />
+                <FormGroup title="Payment" first>
+                  <FormGrid cols={4}>
+                    <SelectField label="Entity" name="entity" value={r.entity} options={ENTITIES.map((e) => [e, ENTITY_LABEL[e].split(" (")[0]] as const)} />
+                    <SelectField label="Category" name="category" value={r.category}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</SelectField>
+                    <TextField label="Description" name="description" value={r.description} required />
+                    <TextField label="Amount (₹)" name="amount" type="number" value={r.amount} required />
+                  </FormGrid>
+                </FormGroup>
+                <FormGroup title="Schedule">
+                  <FormGrid cols={4}>
+                    <SelectField label="Frequency" name="frequency" value={r.frequency} options={FREQUENCIES} />
+                    <TextField label="Next due" name="next_due" type="date" value={r.next_due} required />
+                    <CheckField label="Active" name="active" checked={r.active} />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">Save</button></FormActions>
+              </form>
+            </RecordEditor>
           ))}
-          <Row action={saveFinanceRow.bind(null, "recurring_payments")}>
-            <select name="entity" defaultValue={view.entity ?? "mastervlsi"} aria-label="Entity" className="input w-32 py-1.5">{ENTITIES.map((e) => <option key={e} value={e}>{ENTITY_LABEL[e].split(" (")[0]}</option>)}</select>
-            <select name="category" defaultValue={view.categories?.[0] ?? "Rent / office building"} aria-label="Category" className="input w-40 py-1.5">{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
-            <I name="description" w="min-w-40 flex-1" required placeholder="New recurring payment, e.g. Office rent" />
-            <I name="amount" type="number" w="w-28" required placeholder="Amount" />
-            <select name="frequency" aria-label="Frequency" className="input w-28 py-1.5"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select>
-            <I name="next_due" type="date" value={d.today} w="w-36" required placeholder="Next due" />
-            <input type="hidden" name="active" value="on" />
-            <Save label="+ Add" />
-          </Row>
+          <form action={saveFinanceRow.bind(null, "recurring_payments")}>
+            <FormGroup title="Add a recurring payment">
+              <FormGrid cols={4}>
+                <SelectField label="Entity" name="entity" value={view.entity ?? "mastervlsi"} options={ENTITIES.map((e) => [e, ENTITY_LABEL[e].split(" (")[0]] as const)} />
+                <SelectField label="Category" name="category" value={view.categories?.[0] ?? "Rent / office building"}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</SelectField>
+                <TextField label="Description" name="description" required placeholder="e.g. Office rent" />
+                <TextField label="Amount (₹)" name="amount" type="number" required />
+                <SelectField label="Frequency" name="frequency" options={FREQUENCIES} />
+                <TextField label="Next due" name="next_due" type="date" value={d.today} required />
+              </FormGrid>
+              <input type="hidden" name="active" value="on" />
+            </FormGroup>
+            <FormActions><button className="btn-primary">+ Add</button></FormActions>
+          </form>
           <p className="mt-2 text-xs text-muted">The daily job turns due recurring payments into approved bills automatically; use the button to do it now.</p>
         </Card>
       </div>

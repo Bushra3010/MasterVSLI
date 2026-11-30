@@ -19,6 +19,9 @@ import {
   reminderAt,
 } from "@/lib/types-calendar";
 import { deleteEventAction, saveEventAction, setEventDoneAction } from "./actions";
+import { CheckField, FormActions, FormGrid, FormGroup, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { FormTabs } from "@/components/form-tabs";
+import { PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Staff Calendar & Reminders" };
 
@@ -138,11 +141,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <>
       {/* title band */}
-      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-3 rounded-[8px] bg-gradient-to-r from-[#0f2f7a] via-[#1745a8] to-[#1d5fd6] px-5 py-3.5 text-white shadow-sm">
-        <span className="grid size-10 place-items-center rounded-[8px] bg-white/15"><CalendarDays size={22} /></span>
-        <h1 className="text-xl font-bold tracking-tight">Staff Calendar &amp; Reminders</h1>
-        <Link href={q({ new: today, event: undefined })} className="ml-auto flex items-center gap-1.5 rounded-[6px] bg-white px-3 py-1.5 text-sm font-semibold text-[#1745a8] hover:bg-blue-50"><PlusCircle size={16} /> New reminder</Link>
-      </div>
+      <PageHeader
+        title="Staff Calendar & Reminders"
+        subtitle="Tasks and reminders for every staff member, with dashboard, WhatsApp and email notifications."
+        actions={<Link href={q({ new: today, event: undefined })} className="flex items-center gap-1.5 rounded-[6px] bg-white px-3 py-1.5 text-sm font-semibold text-[#1745a8] hover:bg-blue-50"><PlusCircle size={16} /> New reminder</Link>}
+      />
       {sp.saved && SAVED[sp.saved] && <div role="status" className="mb-4 rounded-[6px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{SAVED[sp.saved]}.</div>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
@@ -410,78 +413,94 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 function ReminderForm({ e, date, staff, defaultAssignee, back, linkOptions }: { e: CalendarEvent | null; date: string; staff: { id: string; full_name: string }[]; defaultAssignee?: string; back: string; linkOptions: string[] }) {
   const reminders = e ? e.reminders : ["1d", "same_day"];
   const channels = e ? e.channels : ["dashboard", "whatsapp"];
-  const label = "mb-1 block text-[14px] font-semibold text-[#1f2a44]";
-  const req = <span className="text-red-500"> *</span>;
   return (
-    <form action={saveEventAction} className="space-y-3 p-4 text-sm">
+    <form action={saveEventAction} className="p-4 text-sm">
       {e && <input type="hidden" name="id" value={e.id} />}
       <input type="hidden" name="back" value={back} />
-      <div>
-        <label className={label} htmlFor="ev-category">Task Category{req}</label>
-        <select id="ev-category" name="category" required defaultValue={e?.category ?? "admission"} className="input">
-          {CATEGORY_MENU.map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
-        </select>
-      </div>
-      <div>
-        <label className={label} htmlFor="ev-title">Task Title{req}</label>
-        <input id="ev-title" name="title" required defaultValue={e?.title} placeholder="e.g. Student joining follow-up" className="input" />
-      </div>
-      <div>
-        <label className={label} htmlFor="ev-assignee">Assign To{req}</label>
-        <div className="relative">
-          <User size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-          <select id="ev-assignee" name="assignee_id" required defaultValue={e ? (e.assignee_id ?? "") : (defaultAssignee ?? "")} className="input pl-8">
-            <option value="">Select staff…</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-          </select>
-        </div>
-      </div>
-      <div className="grid grid-cols-[1.15fr_1fr_1fr] gap-2">
-        <div>
-          <label className={label} htmlFor="ev-date">Date{req}</label>
-          <input id="ev-date" name="date" type="date" required min="2000-01-01" max="2100-12-31" defaultValue={e ? istDate(e.start_at) : date} className="input px-2" />
-        </div>
-        <div>
-          <label className={label} htmlFor="ev-start">Time</label>
-          <input id="ev-start" name="start_time" type="time" defaultValue={e && !e.all_day ? istTime(e.start_at) : "10:00"} className="input px-2" />
-        </div>
-        <div>
-          <label className={label} htmlFor="ev-priority">Priority{req}</label>
-          <select id="ev-priority" name="priority" required defaultValue={e?.priority ?? "medium"} className="input px-2">
-            {PRIORITIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </div>
-      </div>
-      <div>
-        <label className={label} htmlFor="ev-linked">Linked Record</label>
-        <div className="relative">
-          <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-          <input id="ev-linked" name="linked" list="ev-linked-list" defaultValue={e?.linked_label ?? ""} placeholder="Search Student / Company / College…" autoComplete="off" className="input pl-8" />
-          <datalist id="ev-linked-list">{linkOptions.map((o) => <option key={o} value={o} />)}</datalist>
-        </div>
-      </div>
-      <div>
-        <label className={label} htmlFor="ev-description">Notes / Description</label>
-        <textarea id="ev-description" name="description" rows={3} defaultValue={e?.description ?? ""} placeholder="e.g. Call student and confirm joining." className="input" />
-      </div>
-      <input type="hidden" name="location" value={e?.location ?? ""} />
-      <fieldset>
-        <legend className={label}>Reminder Notification</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {REMINDER_KINDS.map(([k, l]) => <label key={k} className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="reminders" value={k} defaultChecked={reminders.includes(k)} className="size-4 accent-[#1a56db]" /> {l}</label>)}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend className={label}>Notify Via</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {REMINDER_CHANNELS.map(([k, l]) => <label key={k} className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="channels" value={k} defaultChecked={channels.includes(k)} className="size-4 accent-[#1a56db]" /> {l}</label>)}
-        </div>
-        <p className="mt-1 text-[11px] text-muted">WhatsApp and email go to the assigned staff member&apos;s mobile / email.</p>
-      </fieldset>
-      <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
-        <button type="reset" className="flex items-center justify-center gap-1.5 rounded-[6px] border border-[#1a56db] py-2 font-semibold text-[#1a56db] hover:bg-blue-50"><RotateCcw size={16} /> Reset</button>
-        <button className="flex items-center justify-center gap-1.5 rounded-[6px] bg-[#1a56db] py-2 font-semibold text-white hover:bg-[#1747b8]"><Save size={16} /> {e ? "Update" : "Save Reminder"}</button>
-      </div>
+      <FormTabs
+        tabs={[
+          {
+            id: "ev-basic",
+            label: "Basic Information",
+            content: (
+              <FormGroup title="Basic information" first>
+                <FormGrid cols={1}>
+                  <SelectField id="ev-category" label="Task Category" name="category" required value={e?.category ?? "admission"} options={CATEGORY_MENU.map(([k, c]) => [k, c.label] as const)} />
+                  <TextField id="ev-title" label="Task Title" name="title" required value={e?.title} placeholder="e.g. Student joining follow-up" />
+                  <div>
+                    <label className="label" htmlFor="ev-assignee">Assign To *</label>
+                    <div className="relative">
+                      <User size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+                      <select id="ev-assignee" name="assignee_id" required defaultValue={e ? (e.assignee_id ?? "") : (defaultAssignee ?? "")} className="input pl-8">
+                        <option value="">Select staff…</option>
+                        {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                </FormGrid>
+              </FormGroup>
+            ),
+          },
+          {
+            id: "ev-schedule",
+            label: "Schedule",
+            content: (
+              <FormGroup title="Schedule" first>
+                <FormGrid cols={2}>
+                  <TextField id="ev-date" label="Date" name="date" type="date" required min="2000-01-01" max="2100-12-31" value={e ? istDate(e.start_at) : date} />
+                  <TextField id="ev-start" label="Time" name="start_time" type="time" value={e && !e.all_day ? istTime(e.start_at) : "10:00"} />
+                  <SelectField id="ev-priority" label="Priority" name="priority" required value={e?.priority ?? "medium"} options={PRIORITIES} wide />
+                </FormGrid>
+              </FormGroup>
+            ),
+          },
+          {
+            id: "ev-details",
+            label: "Details",
+            content: (
+              <>
+                <FormGroup title="Details" first>
+                  <FormGrid cols={1}>
+                    <div>
+                      <label className="label" htmlFor="ev-linked">Linked Record</label>
+                      <div className="relative">
+                        <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+                        <input id="ev-linked" name="linked" list="ev-linked-list" defaultValue={e?.linked_label ?? ""} placeholder="Search Student / Company / College…" autoComplete="off" className="input pl-8" />
+                        <datalist id="ev-linked-list">{linkOptions.map((o) => <option key={o} value={o} />)}</datalist>
+                      </div>
+                    </div>
+                    <TextAreaField id="ev-description" label="Notes / Description" name="description" rows={3} value={e?.description ?? ""} placeholder="e.g. Call student and confirm joining." />
+                  </FormGrid>
+                </FormGroup>
+                <input type="hidden" name="location" value={e?.location ?? ""} />
+              </>
+            ),
+          },
+          {
+            id: "ev-notify",
+            label: "Notifications",
+            content: (
+              <>
+                <FormGroup title="Reminder notification" first>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                    {REMINDER_KINDS.map(([k, l]) => <CheckField key={k} label={l} name="reminders" value={k} checked={reminders.includes(k)} inline />)}
+                  </div>
+                </FormGroup>
+                <FormGroup title="Notify via">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                    {REMINDER_CHANNELS.map(([k, l]) => <CheckField key={k} label={l} name="channels" value={k} checked={channels.includes(k)} inline />)}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">WhatsApp and email go to the assigned staff member&apos;s mobile / email.</p>
+                </FormGroup>
+              </>
+            ),
+          },
+        ]}
+      />
+      <FormActions>
+        <button type="reset" className="btn-ghost"><RotateCcw size={16} /> Reset</button>
+        <button className="btn-primary"><Save size={16} /> {e ? "Update" : "Save Reminder"}</button>
+      </FormActions>
     </form>
   );
 }

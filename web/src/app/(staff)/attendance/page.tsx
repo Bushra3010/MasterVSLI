@@ -1,5 +1,6 @@
 import { AlertTriangle, Download, Fingerprint, MonitorPlay, Video } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, PageHeader, Progress, Stat } from "@/components/ui";
 import { addDays, fmtDate, istTime, todayISO } from "@/lib/format";
 import { IRREGULAR_THRESHOLD } from "@/lib/repo";
@@ -39,7 +40,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
   return (
     <>
       <PageHeader
-        title="Three-way attendance"
+        title="Attendance Management 360°"
         subtitle="Zoom (live), TeamViewer (recorded) and Biometric (classroom) sync into one central attendance table."
         actions={
           <>
@@ -93,22 +94,21 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
       </Card>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title="Daily report" className="xl:col-span-2" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Zoom</th><th>TeamViewer</th><th>Biometric</th><th>Unique present</th></tr></thead>
-            <tbody>
-              {daily.map((r) => (
-                <tr key={r.d}>
-                  <td className="font-medium">{fmtDate(r.d)}</td>
-                  <td className="tabular-nums">{r.zoom}</td>
-                  <td className="tabular-nums">{r.teamviewer}</td>
-                  <td className="tabular-nums">{r.biometric}</td>
-                  <td className="font-semibold tabular-nums">{r.total}</td>
-                </tr>
-              ))}
-              {!daily.length && <tr><td colSpan={5} className="text-center text-muted">No sessions in this range</td></tr>}
-            </tbody>
-          </table>
+        <Card title="Daily report" className="xl:col-span-2">
+          <DataGrid
+            fileName={`attendance-daily-${from}-${to}`}
+            empty="No sessions in this range"
+            footer={<>Unique present (sum of days) {daily.reduce((t, r) => t + r.total, 0)}</>}
+            columns={[
+              { key: "date", label: "Date" }, { key: "zoom", label: "Zoom", align: "right" }, { key: "tv", label: "TeamViewer", align: "right" },
+              { key: "bio", label: "Biometric", align: "right" }, { key: "total", label: "Unique present", align: "right" },
+            ]}
+            rows={daily.map((r) => ({
+              key: r.d,
+              values: [r.d, r.zoom, r.teamviewer, r.biometric, r.total],
+              cells: [<span key="d" className="font-medium">{fmtDate(r.d)}</span>, r.zoom, r.teamviewer, r.biometric, <span key="t" className="font-semibold">{r.total}</span>],
+            }))}
+          />
         </Card>
 
         <Card title={<>Irregular students <Badge tone="red">{irregular.length}</Badge></>} icon={<AlertTriangle size={15} />}>
@@ -127,23 +127,33 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           </ul>
         </Card>
 
-        <Card title="Latest synced records" className="xl:col-span-3" bodyClass="p-0 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Student</th><th>Source</th><th>Date</th><th>In (IST)</th><th>Out (IST)</th><th>Duration</th><th>Ref</th></tr></thead>
-            <tbody>
-              {records.slice(0, 40).map((r) => (
-                <tr key={r.id}>
-                  <td>{name.get(r.student_id)?.full_name ?? r.student_id}</td>
-                  <td><Badge tone={r.source === "zoom" ? "blue" : r.source === "teamviewer" ? "violet" : "slate"}>{r.source}</Badge></td>
-                  <td>{fmtDate(r.session_date)}</td>
-                  <td className="tabular-nums">{istTime(r.check_in)}</td>
-                  <td className="tabular-nums">{istTime(r.check_out)}</td>
-                  <td className="tabular-nums">{r.duration_minutes} min</td>
-                  <td className="font-mono text-xs text-muted">{r.external_ref}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title="Latest synced records" className="xl:col-span-3">
+          <DataGrid
+            fileName={`attendance-records-${from}-${to}`}
+            minWidth="min-w-[52rem]"
+            empty="No records in this range"
+            footer={<>Showing the latest {Math.min(40, records.length)} of {records.length} records · use Export CSV for all</>}
+            columns={[
+              { key: "student", label: "Student" }, { key: "source", label: "Source" }, { key: "date", label: "Date" }, { key: "in", label: "In (IST)" },
+              { key: "out", label: "Out (IST)" }, { key: "dur", label: "Duration", align: "right" }, { key: "ref", label: "Ref" },
+            ]}
+            rows={records.slice(0, 40).map((r) => {
+              const st = name.get(r.student_id);
+              return {
+                key: String(r.id),
+                values: [st?.full_name ?? r.student_id, r.source, r.session_date, istTime(r.check_in), istTime(r.check_out), `${r.duration_minutes} min`, r.external_ref],
+                cells: [
+                  st ? <Link key="n" href={`/students/${st.id}`} className="hover:text-brand">{st.full_name}</Link> : r.student_id,
+                  <Badge key="s" tone={r.source === "zoom" ? "blue" : r.source === "teamviewer" ? "violet" : "slate"}>{r.source}</Badge>,
+                  fmtDate(r.session_date),
+                  <span key="i" className="tabular-nums">{istTime(r.check_in)}</span>,
+                  <span key="o" className="tabular-nums">{istTime(r.check_out)}</span>,
+                  `${r.duration_minutes} min`,
+                  <span key="x" className="font-mono text-xs text-muted">{r.external_ref}</span>,
+                ],
+              };
+            })}
+          />
         </Card>
       </div>
     </>

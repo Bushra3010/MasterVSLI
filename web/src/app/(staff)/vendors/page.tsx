@@ -1,6 +1,7 @@
 import { Building2, Network } from "lucide-react";
 import Link from "next/link";
-import { I, Row, Save } from "@/components/form-bits";
+import { DataGrid } from "@/components/data-grid";
+import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, TextField } from "@/components/form-sections";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -42,8 +43,8 @@ export default async function VendorsPage() {
   return (
     <>
       <PageHeader
-        title="Vendors & sub-vendors"
-        subtitle="Create vendors and the sub-vendors under them, and see what each has been allocated, collected and settled."
+        title="Vendor & Sub-vendor Management 360°"
+        subtitle="Vendors & sub-vendors — create vendors and the sub-vendors under them, and see what each has been allocated, collected and settled."
         actions={<Link href="/accounts" className="btn-ghost">Record a settlement →</Link>}
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -53,75 +54,111 @@ export default async function VendorsPage() {
         <Stat label="Settled with vendors" value={inr(tot("settled"))} tone="amber" hint={`${inr(tot("received") - tot("settled"))} collected but not settled`} />
       </div>
 
-      <Card title="Vendor payments summary" icon={<Network size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Vendor → sub-vendor</th><th>Students</th><th>Allocated / due</th><th>Collected</th><th>Pending</th><th>Settled</th><th>Payments</th></tr></thead>
-          <tbody>
-            {rows.map(({ v, allocated, received, settled, students, subs }) => [
-              <tr key={v.id} className="bg-slate-50 font-medium">
-                <td>{v.name}</td>
-                <td>{students}</td>
-                <td className="tabular-nums">{inr(allocated)}</td>
-                <td className="tabular-nums text-emerald-700">{inr(received)}</td>
-                <td className="tabular-nums text-amber-700">{inr(allocated - received)}</td>
-                <td className="tabular-nums">{inr(settled)}</td>
-                <td className="text-xs text-muted">{lastPaid(v.id) ? `last ${new Date(lastPaid(v.id)!).toLocaleDateString("en-IN")}` : "—"}</td>
-              </tr>,
-              ...subs.map(({ s, due, paid, students: n, payments: p }) => (
-                <tr key={s.id}>
-                  <td className="pl-8 text-sm">↳ {s.name}</td>
-                  <td>{n}</td>
-                  <td className="tabular-nums">{inr(due)}</td>
-                  <td className="tabular-nums">{inr(paid)}</td>
-                  <td className="tabular-nums">{inr(due - paid)}</td>
-                  <td className="text-muted">—</td>
-                  <td>{p}</td>
-                </tr>
-              )),
-            ])}
-          </tbody>
-        </table>
+      <Card title="Vendor payments summary" icon={<Network size={15} />} className="mt-5">
+        <DataGrid
+          fileName="vendor-payments"
+          minWidth="min-w-[60rem]"
+          empty="No vendors yet."
+          footer={<>Allocated {inr(tot("allocated"))} · Collected {inr(tot("received"))} · Settled {inr(tot("settled"))}</>}
+          columns={[
+            { key: "vendor", label: "Vendor → sub-vendor" }, { key: "level", label: "Level" }, { key: "students", label: "Students", align: "right" },
+            { key: "alloc", label: "Allocated / due", align: "right" }, { key: "collected", label: "Collected", align: "right" }, { key: "pending", label: "Pending", align: "right" },
+            { key: "settled", label: "Settled", align: "right" }, { key: "payments", label: "Payments" },
+          ]}
+          rows={rows.flatMap(({ v, allocated, received, settled, students, subs }) => {
+            const last = lastPaid(v.id);
+            return [
+              {
+                key: v.id,
+                className: "font-semibold text-[#23354b]",
+                values: [v.name, "Vendor", students, allocated, received, allocated - received, settled, last ? `last ${new Date(last).toLocaleDateString("en-IN")}` : ""],
+                cells: [
+                  <Link key="n" href={`/vendors/${v.id}`} className="text-navy hover:text-brand">{v.name}</Link>,
+                  "Vendor", students, inr(allocated),
+                  <span key="c" className="text-emerald-700">{inr(received)}</span>,
+                  <span key="p" className="text-amber-700">{inr(allocated - received)}</span>,
+                  inr(settled),
+                  <span key="l" className="text-xs font-normal text-muted">{last ? `last ${new Date(last).toLocaleDateString("en-IN")}` : "—"}</span>,
+                ],
+              },
+              ...subs.map(({ s, due, paid, students: n, payments: p }) => ({
+                key: s.id,
+                values: [`${v.name} → ${s.name}`, "Sub-vendor", n, due, paid, due - paid, "", p],
+                cells: [
+                  <Link key="n" href={`/vendors/${s.id}`} className="pl-4 text-sm text-[#475569] hover:text-brand">↳ {s.name}</Link>,
+                  "Sub-vendor", n, inr(due), inr(paid), inr(due - paid),
+                  <span key="s" className="text-muted">—</span>,
+                  p,
+                ],
+              })),
+            ];
+          })}
+        />
       </Card>
 
-      <Card title="Create vendor → sub-vendor" icon={<Building2 size={15} />} className="mt-5">
-        {parents.map((v) => (
-          <div key={v.id} className="mb-3 rounded-lg border border-line p-2">
-            <Row action={saveVendorAction}>
-              <input type="hidden" name="id" value={v.id} />
-              <I name="name" value={v.name} w="min-w-36 flex-1 font-medium" required placeholder="Vendor name" />
-              <I name="contact_person" value={v.contact_person} w="w-36" placeholder="Contact person" />
-              <I name="phone" value={v.phone} w="w-32" placeholder="Phone" />
-              <I name="email" type="email" value={v.email} w="w-44" placeholder="Email" />
-              <Save />
-            </Row>
-            <div className="ml-4 border-l-2 border-line pl-3">
-              {vendors.filter((s) => s.parent_id === v.id).map((s) => (
-                <Row key={s.id} action={saveVendorAction}>
-                  <input type="hidden" name="id" value={s.id} />
-                  <input type="hidden" name="parent_id" value={v.id} />
-                  <I name="name" value={s.name} w="min-w-32 flex-1" required placeholder="Sub-vendor name" />
-                  <I name="contact_person" value={s.contact_person} w="w-36" placeholder="Contact person" />
-                  <I name="phone" value={s.phone} w="w-32" placeholder="Phone" />
-                  <Save />
-                </Row>
-              ))}
-              <Row action={saveVendorAction}>
+      <Card title="Create vendor → sub-vendor" icon={<Building2 size={15} />} className="mt-5" actions={<a href="#add-vendor" className="text-xs text-brand">+ Add vendor</a>}>
+        {parents.map((v) => {
+          const subs = vendors.filter((s) => s.parent_id === v.id);
+          return (
+            <RecordEditor key={v.id} title={<Link href={`/vendors/${v.id}`} className="hover:text-brand">{v.name}</Link>} meta={[v.contact_person, v.phone, `${subs.length} sub-vendor${subs.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}>
+              <form action={saveVendorAction}>
+                <input type="hidden" name="id" value={v.id} />
+                <FormGroup title="Vendor details" first>
+                  <FormGrid cols={4}>
+                    <TextField label="Vendor name" name="name" value={v.name} required />
+                    <TextField label="Contact person" name="contact_person" value={v.contact_person} />
+                    <TextField label="Phone" name="phone" value={v.phone} />
+                    <TextField label="Email" name="email" type="email" value={v.email} />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">Save</button></FormActions>
+              </form>
+              <FormGroup title={`Sub-vendors under ${v.name}`}>
+                {subs.map((s) => (
+                  <RecordEditor key={s.id} title={<Link href={`/vendors/${s.id}`} className="hover:text-brand">{s.name}</Link>} meta={[s.contact_person, s.phone].filter(Boolean).join(" · ")}>
+                    <form action={saveVendorAction}>
+                      <input type="hidden" name="id" value={s.id} />
+                      <input type="hidden" name="parent_id" value={v.id} />
+                      <FormGrid cols={3}>
+                        <TextField label="Sub-vendor name" name="name" value={s.name} required />
+                        <TextField label="Contact person" name="contact_person" value={s.contact_person} />
+                        <TextField label="Phone" name="phone" value={s.phone} />
+                      </FormGrid>
+                      <FormActions><button className="btn-primary">Save</button></FormActions>
+                    </form>
+                  </RecordEditor>
+                ))}
+                {!subs.length && <p className="text-xs text-muted">No sub-vendors yet.</p>}
+              </FormGroup>
+              <form action={saveVendorAction}>
                 <input type="hidden" name="parent_id" value={v.id} />
-                <I name="name" w="min-w-32 flex-1" required placeholder={`New sub-vendor under ${v.name}`} />
-                <I name="contact_person" w="w-36" placeholder="Contact person" />
-                <I name="phone" w="w-32" placeholder="Phone" />
-                <Save label="+ Add" />
-              </Row>
-            </div>
-          </div>
-        ))}
-        <Row action={saveVendorAction}>
-          <I name="name" w="min-w-36 flex-1" required placeholder="New vendor name" />
-          <I name="contact_person" w="w-36" placeholder="Contact person" />
-          <I name="phone" w="w-32" placeholder="Phone" />
-          <Save label="+ Add vendor" />
-        </Row>
+                <FormGroup title="Add sub-vendor">
+                  <FormGrid cols={3}>
+                    <TextField label="Sub-vendor name" name="name" required placeholder={`New sub-vendor under ${v.name}`} />
+                    <TextField label="Contact person" name="contact_person" />
+                    <TextField label="Phone" name="phone" />
+                  </FormGrid>
+                </FormGroup>
+                <FormActions><button className="btn-primary">+ Add</button></FormActions>
+              </form>
+            </RecordEditor>
+          );
+        })}
+        {!parents.length && <p className="text-sm text-muted">No vendors yet. Add one below.</p>}
       </Card>
+
+      <form action={saveVendorAction}>
+        <FormSection id="add-vendor" title="Add vendor" note="Add its sub-vendors afterwards from the vendor's record above" className="mt-5">
+          <FormGroup title="Vendor details" first>
+            <FormGrid cols={4}>
+              <TextField label="Vendor name" name="name" required />
+              <TextField label="Contact person" name="contact_person" />
+              <TextField label="Phone" name="phone" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">+ Add vendor</button></FormActions>
+        </FormSection>
+      </form>
     </>
   );
 }

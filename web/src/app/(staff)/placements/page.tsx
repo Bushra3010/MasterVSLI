@@ -1,5 +1,7 @@
-import { FileSpreadsheet, Plus } from "lucide-react";
+import { FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
+import { DataGrid } from "@/components/data-grid";
+import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { SHEET_COLUMNS } from "@/lib/integrations/google-sheets";
@@ -34,7 +36,7 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
 
   return (
     <>
-      <PageHeader title="Placement management" subtitle="Admin creates a drive → all eligible students see it → “Yes” responses auto-sync to Google Sheets." />
+      <PageHeader title="Placement Management 360°" subtitle="Admin creates a drive → all eligible students see it → “Yes” responses auto-sync to Google Sheets." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Open drives" value={drives.filter((d) => d.status === "open").length} tone="green" />
         <Stat label="Interested (yes)" value={yes.length} tone="blue" />
@@ -44,32 +46,43 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <div className="space-y-3 xl:col-span-2">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {drives.map((d) => {
-              const r = responses.filter((x) => x.drive_id === d.id);
-              return (
-                <Link
-                  key={d.id}
-                  href={`/placements?drive=${d.id}`}
-                  className={`rounded-xl border bg-white p-4 shadow-sm ${d.id === selected?.id ? "border-brand ring-2 ring-brand/15" : "border-line hover:border-navy"}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-navy">{d.company}</div>
-                      <div className="text-sm">{d.job_role}</div>
-                    </div>
-                    <StatusBadge status={d.status} />
-                  </div>
-                  <div className="mt-2 text-xs text-muted">{[d.location, d.drive_date && fmtDate(d.drive_date), d.interview_mode, d.ctc].filter(Boolean).join(" · ")}</div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    <Badge tone="green">{r.filter((x) => x.response === "yes").length} interested</Badge>
-                    <Badge tone="red">{r.filter((x) => x.response === "no").length} not interested</Badge>
-                    <span className="text-[11px] text-muted">Open to record answers →</span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          <Card title={`Placement drives (${drives.length})`} bodyClass="p-3">
+            <DataGrid
+              fileName="placement-drives"
+              minWidth="min-w-[56rem]"
+              empty="No drives yet — create one on the right."
+              columns={[
+                { key: "company", label: "Company" }, { key: "role", label: "Job role" }, { key: "date", label: "Drive date" },
+                { key: "loc", label: "Location" }, { key: "mode", label: "Mode" }, { key: "ctc", label: "CTC" }, { key: "status", label: "Status" },
+                { key: "yes", label: "Interested", align: "right" }, { key: "no", label: "Not interested", align: "right" }, { key: "open", label: "" },
+              ]}
+              rows={drives.map((d) => {
+                const r = responses.filter((x) => x.drive_id === d.id);
+                const y = r.filter((x) => x.response === "yes").length;
+                const n = r.filter((x) => x.response === "no").length;
+                return {
+                  key: d.id,
+                  className: d.id === selected?.id ? "!bg-[#fff4e8]" : undefined,
+                  values: [d.company, d.job_role, d.drive_date ?? "", d.location, d.interview_mode, d.ctc, d.status, y, n, ""],
+                  cells: [
+                    <Link key="c" href={`/placements/${d.id}`} className="font-medium text-navy hover:text-brand">{d.company}</Link>,
+                    d.job_role,
+                    <span key="d" className="whitespace-nowrap">{fmtDate(d.drive_date)}</span>,
+                    d.location ?? "—",
+                    d.interview_mode ?? "—",
+                    d.ctc ?? "—",
+                    <StatusBadge key="s" status={d.status} />,
+                    <Badge key="y" tone="green">{y}</Badge>,
+                    <Badge key="n" tone="red">{n}</Badge>,
+                    <span key="o" className="flex gap-2 text-xs whitespace-nowrap">
+                      <Link href={`/placements?drive=${d.id}`} aria-current={d.id === selected?.id ? "true" : undefined} className="text-brand hover:underline">Record answers</Link>
+                      <Link href={`/placements/${d.id}`} className="text-navy hover:underline">Open record →</Link>
+                    </span>,
+                  ],
+                };
+              })}
+            />
+          </Card>
 
           {selected && (
             <Card
@@ -77,9 +90,10 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
               bodyClass="p-0 overflow-x-auto"
               actions={
                 <div className="flex items-center gap-2">
+                  <Link href={`/placements/${selected.id}`} className="rounded-[6px] border border-[#dce4ed] bg-white px-2 py-0.5 text-xs text-[#20354b] hover:bg-[#eef5fc]">Open drive record</Link>
                   {(["upcoming", "open", "closed"] as const).filter((s) => s !== selected.status).map((s) => (
                     <form key={s} action={setDriveStatusAction.bind(null, selected.id, s)}>
-                      <button className="rounded bg-white/10 px-2 py-0.5 text-xs capitalize hover:bg-white/20">Mark {s}</button>
+                      <button className="rounded-[6px] border border-[#dce4ed] bg-[#eef5fc] px-2 py-0.5 text-xs text-[#20354b] capitalize hover:bg-[#e1ebf5]">Mark {s}</button>
                     </form>
                   ))}
                 </div>
@@ -137,27 +151,27 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
         </div>
 
         <div className="space-y-5">
-          <Card title="Create placement drive" icon={<Plus size={15} />}>
-            <form action={createDriveAction} className="space-y-3">
-              <div><label className="label">Company name *</label><input name="company" required className="input" placeholder="e.g. Intel" /></div>
-              <div><label className="label">Job role *</label><input name="job_role" required className="input" placeholder="Design Verification Engineer" /></div>
-              <div className="grid grid-cols-2 gap-2">
-                <div><label className="label">Location</label><input name="location" className="input" /></div>
-                <div><label className="label">Drive date</label><input name="drive_date" type="date" className="input" /></div>
-                <div>
-                  <label className="label">Interview mode</label>
-                  <select name="interview_mode" className="input"><option>Online</option><option>Offline</option><option>Hybrid</option></select>
-                </div>
-                <div><label className="label">CTC</label><input name="ctc" className="input" placeholder="6–8 LPA" /></div>
-              </div>
-              <div><label className="label">Eligibility</label><input name="eligibility" className="input" placeholder="B.Tech ECE, 2023–25, DV trained" /></div>
-              <div>
-                <label className="label">Visibility</label>
-                <select name="status" className="input"><option value="open">Open — visible to students now</option><option value="upcoming">Upcoming</option></select>
-              </div>
-              <button className="btn-primary w-full">Create drive</button>
-            </form>
-          </Card>
+          <form action={createDriveAction}>
+            <FormSection title="Create placement drive">
+              <FormGroup title="Company & role" first>
+                <FormGrid cols={2}>
+                  <TextField label="Company name" name="company" required placeholder="e.g. Intel" />
+                  <TextField label="Job role" name="job_role" required placeholder="e.g. Design Verification Engineer" />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Drive details">
+                <FormGrid cols={2}>
+                  <TextField label="Location" name="location" />
+                  <TextField label="Drive date" name="drive_date" type="date" />
+                  <SelectField label="Interview mode" name="interview_mode" options={["Online", "Offline", "Hybrid"]} />
+                  <TextField label="CTC" name="ctc" placeholder="e.g. 6–8 LPA" />
+                  <TextField label="Eligibility" name="eligibility" placeholder="e.g. B.Tech ECE, 2023–25, DV trained" wide="full" />
+                  <SelectField label="Visibility" name="status" options={[["open", "Open — visible to students now"], ["upcoming", "Upcoming"]]} wide="full" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">Create drive</button></FormActions>
+            </FormSection>
+          </form>
 
           <Card title="Google Sheet columns" icon={<FileSpreadsheet size={15} />}>
             <p className="mb-2 text-xs text-muted">Each drive gets its own tab. Every “Yes” is appended with the full profile:</p>
@@ -168,19 +182,24 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
         </div>
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <Card title={`Placement agreement status (${activeStudents.filter((s) => agreed.has(s.id)).length} / ${activeStudents.length} active students)`} bodyClass="p-0 overflow-x-auto max-h-96">
-          <table className="table">
-            <thead><tr><th>Student</th><th>Placement profile</th><th>Group</th></tr></thead>
-            <tbody>
-              {activeStudents.map((s) => (
-                <tr key={s.id}>
-                  <td><Link href={`/students/${s.id}`} className="font-medium hover:text-brand">{s.full_name}</Link></td>
-                  <td>{agreed.has(s.id) || !placementTerms ? <span className="text-xs text-emerald-700">Active (terms accepted)</span> : <span className="text-xs text-red-600">Not active – terms pending</span>}</td>
-                  <td className="text-xs capitalize">{s.placement_group ?? "none"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title={`Placement agreement status (${activeStudents.filter((s) => agreed.has(s.id)).length} / ${activeStudents.length} active students)`} bodyClass="p-3">
+          <DataGrid
+            fileName="placement-agreements"
+            empty="No active students."
+            columns={[{ key: "s", label: "Student" }, { key: "p", label: "Placement profile" }, { key: "g", label: "Group" }]}
+            rows={activeStudents.map((s) => {
+              const ok = agreed.has(s.id) || !placementTerms;
+              return {
+                key: s.id,
+                values: [s.full_name, ok ? "Active (terms accepted)" : "Not active – terms pending", s.placement_group ?? "none"],
+                cells: [
+                  <Link key="n" href={`/students/${s.id}`} className="font-medium hover:text-brand">{s.full_name}</Link>,
+                  ok ? <span key="p" className="text-xs text-emerald-700">Active (terms accepted)</span> : <span key="p" className="text-xs text-red-600">Not active – terms pending</span>,
+                  <span key="g" className="text-xs capitalize">{s.placement_group ?? "none"}</span>,
+                ],
+              };
+            })}
+          />
         </Card>
         <Card title={`WhatsApp Placement Group – add requests (${groupQueue.length})`}>
           <p className="mb-2 text-xs text-muted">Students who accepted the placement terms and pressed “Join Placement Group”. Add their number to the group (the link is never shown to students), then mark them added.</p>

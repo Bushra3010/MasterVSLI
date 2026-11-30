@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GraduationCap, MessageCircle, Phone, X } from "lucide-react";
+import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Badge, Empty } from "@/components/ui";
 import { fmtDate, istDateTime, todayISO } from "@/lib/format";
 import { waNumber } from "@/lib/messaging";
@@ -11,23 +12,22 @@ export const SOURCES = ["Website", "WhatsApp", "Referral", "Instagram", "Google"
 export const srcTone = (s: string) => (s === "Website" ? "blue" : s === "WhatsApp" ? "green" : s === "Referral" ? "violet" : "slate") as "blue" | "green" | "violet" | "slate";
 export const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 export const pct = (a: number, b: number) => (b ? Math.round((1000 * a) / b) / 10 : 0);
+/** The lead's own record page (tabs: Overview, Conversation History, Add Follow-up, …). */
+export const leadHref = (id: string, tab?: string) => `/leads/${id}${tab ? `?tab=${tab}` : ""}`;
 
 /** Deadline, priority and instructions — shared by every allocation form. */
 export function AllocationFields({ counsellors, roundRobin = true, compact = false }: { counsellors: Staff[]; roundRobin?: boolean; compact?: boolean }) {
   return (
-    <div className={`grid gap-2 ${compact ? "grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-5"}`}>
-      <label className="text-[11px] text-muted">Counsellor
-        <select name="to" required className="input mt-0.5 py-1.5">
-          <option value="">Choose…</option>
-          {roundRobin && <option value="__round_robin">Round-robin (least loaded first)</option>}
-          {counsellors.map((c) => <option key={c.id} value={c.full_name}>{c.full_name}</option>)}
-        </select>
-      </label>
-      <label className="text-[11px] text-muted">Deadline<input name="deadline_date" type="date" min={todayISO()} className="input mt-0.5 py-1.5" /></label>
-      <label className="text-[11px] text-muted">Time<input name="deadline_time" type="time" defaultValue="18:00" className="input mt-0.5 py-1.5" /></label>
-      <label className="text-[11px] text-muted">Priority<select name="priority" className="input mt-0.5 py-1.5">{LEAD_PRIORITIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-      <label className={`text-[11px] text-muted ${compact ? "col-span-2" : ""}`}>Instructions<input name="instructions" maxLength={300} placeholder="e.g. Call before 1 PM, share DV fee" className="input mt-0.5 py-1.5" /></label>
-    </div>
+    <FormGrid cols={compact ? 2 : 4}>
+      <SelectField label="Counsellor" name="to" required blank="Choose…">
+        {roundRobin && <option value="__round_robin">Round-robin (least loaded first)</option>}
+        {counsellors.map((c) => <option key={c.id} value={c.full_name}>{c.full_name}</option>)}
+      </SelectField>
+      <TextField label="Deadline" name="deadline_date" type="date" min={todayISO()} />
+      <TextField label="Time" name="deadline_time" type="time" value="18:00" />
+      <SelectField label="Priority" name="priority" options={LEAD_PRIORITIES.map(([k, l]) => [k, l] as const)} />
+      <TextField label="Instructions" name="instructions" maxLength={300} placeholder="e.g. Call before 1 PM, share DV fee" wide={compact ? true : "full"} />
+    </FormGrid>
   );
 }
 
@@ -35,7 +35,7 @@ export function LeadCard({ l, href, now }: { l: Lead; href: string; now: number 
   const overdue = l.next_follow_up && Date.parse(l.next_follow_up) < now && !["enrolled", "lost"].includes(l.stage);
   return (
     <div className="rounded-[5px] border border-line bg-white p-2 text-[12px] shadow-sm">
-      <Link href={href} className="block truncate text-[13px] font-semibold text-brand hover:underline">{l.full_name}</Link>
+      <Link href={leadHref(l.id)} className="block truncate text-[13px] font-semibold text-brand hover:underline">{l.full_name}</Link>
       <div className="text-muted">{l.phone ?? "—"}</div>
       <div className="font-medium text-navy">{l.assigned_to ?? <span className="text-amber-700">Unassigned</span>}</div>
       <div className={`text-[11px] ${overdue ? "font-medium text-red-600" : "text-muted"}`}>{l.next_follow_up ? fmtDate(l.next_follow_up) : "No follow-up"}</div>
@@ -50,47 +50,53 @@ export function LeadCard({ l, href, now }: { l: Lead; href: string; now: number 
 
 export function AddLeadForm({ courses, counsellors, admin }: { courses: string[]; counsellors: Staff[]; admin: boolean }) {
   return (
-    <form id="add" action={addLeadAction} className="space-y-2 text-xs">
-      <div className="font-medium text-navy">New lead</div>
-      <input name="full_name" required placeholder="Full name *" aria-label="Full name" className="input py-1.5" />
-      <div className="grid grid-cols-2 gap-2">
-        <input name="phone" placeholder="Mobile *" aria-label="Mobile" className="input py-1.5" />
-        <input name="email" type="email" placeholder="Email" aria-label="Email" className="input py-1.5" />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <select name="source" aria-label="Source" className="input py-1.5">{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
-        <select name="course_code" aria-label="Course" className="input py-1.5"><option value="">Course?</option>{courses.map((c) => <option key={c}>{c}</option>)}</select>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <input name="city" placeholder="City" aria-label="City" className="input py-1.5" />
-        <select name="assigned_to" aria-label="Assign to" className="input py-1.5"><option value="">Assign to me</option>{counsellors.map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-      </div>
-      <input name="remarks" placeholder="Remarks" aria-label="Remarks" className="input py-1.5" />
-      {admin && <label className="flex items-center gap-1.5 text-[11px] text-muted"><input type="checkbox" name="allow_duplicate" /> Save even if the mobile number already exists</label>}
-      <p className="text-[11px] text-muted">The mobile number is checked against all leads and registered students.</p>
-      <button className="btn-primary w-full">Save lead</button>
+    <form id="add" action={addLeadAction}>
+      <FormGroup title="New lead — contact details" first>
+        <FormGrid cols={2}>
+          <TextField label="Full name" name="full_name" required wide />
+          <TextField label="Mobile *" name="phone" hint="The mobile number is checked against all leads and registered students." />
+          <TextField label="Email" name="email" type="email" />
+          <TextField label="City" name="city" />
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title="Enquiry">
+        <FormGrid cols={2}>
+          <SelectField label="Source" name="source" options={SOURCES} />
+          <SelectField label="Course" name="course_code" blank="Course?" options={courses} />
+          <SelectField label="Assign to" name="assigned_to" blank="Assign to me" options={counsellors.map((s) => s.full_name)} wide />
+          <TextField label="Remarks" name="remarks" wide />
+          {admin && <div className="sm:col-span-2"><CheckField label="Save even if the mobile number already exists" name="allow_duplicate" inline /></div>}
+        </FormGrid>
+      </FormGroup>
+      <FormActions>
+        <button className="btn-primary">Save lead</button>
+      </FormActions>
     </form>
   );
 }
 
 /** Follow-up completion: remarks and next action are mandatory (except when closing the lead). */
-export function FollowUpForm({ leadId, back, taskId }: { leadId: string; back: string; taskId?: string }) {
+export function FollowUpForm({ leadId, back, taskId, outcome }: { leadId: string; back: string; taskId?: string; outcome?: string }) {
   return (
-    <form action={followUpAction.bind(null, leadId)} className="space-y-2 rounded-[5px] border border-line bg-slate-50 p-2.5 text-xs">
+    <form action={followUpAction.bind(null, leadId)}>
       <input type="hidden" name="back" value={back} />
       {taskId && <input type="hidden" name="task_id" value={taskId} />}
-      <label className="block text-[11px] text-muted">Outcome *
-        <select name="outcome" required className="input mt-0.5 py-1.5">{FOLLOW_UP_OUTCOMES.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
-      </label>
-      <label className="block text-[11px] text-muted">Conversation remarks *
-        <textarea name="remarks" required minLength={5} rows={2} placeholder="What was discussed?" className="input mt-0.5" />
-      </label>
-      <div className="grid grid-cols-3 gap-2">
-        <label className="col-span-3 text-[11px] text-muted">Next action *<input name="next_action" placeholder="e.g. Share fee structure, confirm visit" className="input mt-0.5 py-1.5" /></label>
-        <label className="col-span-2 text-[11px] text-muted">Next date *<input name="next_date" type="date" min={todayISO()} className="input mt-0.5 py-1.5" /></label>
-        <label className="text-[11px] text-muted">Time<input name="next_time" type="time" defaultValue="11:00" className="input mt-0.5 py-1.5" /></label>
-      </div>
-      <button className="btn-primary w-full py-1.5">Complete follow-up</button>
+      <FormGroup title="Conversation" first>
+        <FormGrid cols={2}>
+          <SelectField label="Outcome" name="outcome" required value={outcome} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, o.label] as const)} wide />
+          <TextAreaField label="Conversation remarks" name="remarks" required minLength={5} placeholder="What was discussed?" />
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title="Next step">
+        <FormGrid cols={2}>
+          <TextField label="Next action *" name="next_action" placeholder="e.g. Share fee structure, confirm visit" wide />
+          <TextField label="Next date *" name="next_date" type="date" min={todayISO()} />
+          <TextField label="Time" name="next_time" type="time" value="11:00" />
+        </FormGrid>
+      </FormGroup>
+      <FormActions>
+        <button className="btn-primary">Complete follow-up</button>
+      </FormActions>
     </form>
   );
 }
@@ -107,17 +113,28 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
     <aside className="fixed inset-y-0 right-0 z-30 w-full overflow-y-auto border-l-4 border-brand bg-white shadow-2xl sm:w-[460px]" aria-label="Lead details">
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <h2 className="text-[15px] font-medium text-navy">Lead Details – {l.full_name}</h2>
-        <Link href={closeHref} aria-label="Close" className="text-muted hover:text-brand"><X size={18} /></Link>
+        <span className="flex items-center gap-3">
+          <Link href={leadHref(l.id)} className="text-xs font-medium text-brand hover:underline">Open full record →</Link>
+          <Link href={closeHref} aria-label="Close" className="text-muted hover:text-brand"><X size={18} /></Link>
+        </span>
       </div>
       <div className="space-y-4 p-4 text-[13px]">
-        <div className="flex items-start gap-3">
-          <span className="grid size-12 place-items-center rounded-full bg-brand-soft text-base font-medium text-brand">{initials(l.full_name)}</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 text-base font-medium text-navy">{l.full_name} <Badge tone={l.stage === "lost" ? "red" : l.stage === "enrolled" ? "green" : "amber"}>{stageLabel(l.stage)}</Badge>{l.archived && <Badge tone="slate">Archived</Badge>}</div>
-            <div className="text-muted">{l.phone} · {l.email}</div>
-            <div className="text-[11px] text-muted">{l.lead_no} · Source {l.source} · Counsellor <b>{l.assigned_to ?? "Unassigned"}</b>{l.priority && l.priority !== "normal" ? ` · ${l.priority} priority` : ""}</div>
-            {l.allocation_note && <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-900">Instructions: {l.allocation_note}{l.allocation_deadline ? ` · by ${istDateTime(l.allocation_deadline)}` : ""}</div>}
-          </div>
+        <div>
+          <RecordHeader
+            name={l.full_name}
+            code={l.lead_no}
+            photo={<span className="grid size-full place-items-center bg-brand-soft text-base font-medium text-brand">{initials(l.full_name)}</span>}
+            status={
+              <span className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={l.stage === "lost" ? "red" : l.stage === "enrolled" ? "green" : "amber"}>{stageLabel(l.stage)}</Badge>
+                {l.priority && l.priority !== "normal" && <Badge tone={PRIORITY_TONE[l.priority]}>{l.priority} priority</Badge>}
+                {l.archived && <Badge tone="slate">Archived</Badge>}
+              </span>
+            }
+          />
+          <div className="text-muted">{l.phone} · {l.email}</div>
+          <div className="text-[11px] text-muted">Source {l.source} · Counsellor <b>{l.assigned_to ?? "Unassigned"}</b></div>
+          {l.allocation_note && <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-900">Instructions: {l.allocation_note}{l.allocation_deadline ? ` · by ${istDateTime(l.allocation_deadline)}` : ""}</div>}
         </div>
 
         <ol className="flex items-start justify-between">
@@ -154,10 +171,9 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
         )}
 
         {!closed && (
-          <section id="follow-up" className="scroll-mt-4">
-            <h3 className="mb-2 font-medium text-navy">Complete follow-up</h3>
+          <FormSection id="follow-up" title="Complete follow-up">
             <FollowUpForm leadId={l.id} back={back} taskId={open[0]?.id} />
-          </section>
+          </FormSection>
         )}
 
         {open.length > 0 && (
@@ -168,16 +184,17 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
         )}
 
         {admin && !l.archived && (
-          <section id="allocate" className="scroll-mt-4">
-            <h3 className="mb-2 font-medium text-navy">{l.assigned_to ? "Reallocate" : "Allocate"} this lead</h3>
-            <form action={allocateAction} className="space-y-2 rounded-[5px] border border-line p-2.5 text-xs">
+          <FormSection id="allocate" title={`${l.assigned_to ? "Reallocate" : "Allocate"} this lead`}>
+            <form action={allocateAction}>
               <input type="hidden" name="mode" value="individual" />
               <input type="hidden" name="ids" value={l.id} />
               <input type="hidden" name="back" value={back} />
               <AllocationFields counsellors={counsellors} roundRobin={false} compact />
-              <button className="btn-navy w-full py-1.5">{l.assigned_to ? "Reallocate" : "Allocate"}</button>
+              <FormActions>
+                <button className="btn-primary">{l.assigned_to ? "Reallocate" : "Allocate"}</button>
+              </FormActions>
             </form>
-          </section>
+          </FormSection>
         )}
 
         <section>
@@ -201,17 +218,29 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
           </section>
         )}
 
-        <section>
-          <h3 className="mb-2 font-medium text-navy">Student &amp; course details</h3>
-          <form action={updateLeadAction.bind(null, l.id)} className="grid grid-cols-2 gap-2 text-xs">
-            {([["phone", "Mobile"], ["email", "Email"], ["city", "Location"], ["education", "Education"], ["batch_pref", "Batch preference"], ["mode_pref", "Mode"], ["fee_plan", "Fee plan"]] as const).map(([k, label]) => (
-              <label key={k} className="text-muted">{label}<input name={k} defaultValue={(l[k] as string) ?? ""} className="input mt-0.5 py-1" /></label>
-            ))}
-            <label className="text-muted">Course<select name="course_code" defaultValue={l.course_code ?? ""} className="input mt-0.5 py-1"><option value="">—</option>{courses.map((c) => <option key={c}>{c}</option>)}</select></label>
-            <label className="col-span-2 text-muted">Remarks<textarea name="remarks" defaultValue={l.remarks ?? ""} rows={2} className="input mt-0.5" /></label>
-            <button className="btn-navy col-span-2 py-1.5">Save details</button>
+        <FormSection title="Student & course details">
+          <form action={updateLeadAction.bind(null, l.id)}>
+            <FormGroup title="Contact details" first>
+              <FormGrid cols={2}>
+                {([["phone", "Mobile"], ["email", "Email"], ["city", "Location"], ["education", "Education"]] as const).map(([k, label]) => (
+                  <TextField key={k} label={label} name={k} value={(l[k] as string) ?? ""} />
+                ))}
+              </FormGrid>
+            </FormGroup>
+            <FormGroup title="Course & preferences">
+              <FormGrid cols={2}>
+                {([["batch_pref", "Batch preference"], ["mode_pref", "Mode"], ["fee_plan", "Fee plan"]] as const).map(([k, label]) => (
+                  <TextField key={k} label={label} name={k} value={(l[k] as string) ?? ""} />
+                ))}
+                <SelectField label="Course" name="course_code" value={l.course_code ?? ""} blank="—" options={courses} />
+                <TextAreaField label="Remarks" name="remarks" value={l.remarks ?? ""} />
+              </FormGrid>
+            </FormGroup>
+            <FormActions>
+              <button className="btn-primary">Save details</button>
+            </FormActions>
           </form>
-        </section>
+        </FormSection>
 
         {admin && !l.archived && (
           <form action={archiveLeadAction.bind(null, l.id)} className="flex gap-2 border-t border-line pt-3 text-xs">

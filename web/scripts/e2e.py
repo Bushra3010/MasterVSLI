@@ -1211,7 +1211,7 @@ check("archived lead restored", "saved=" in (loc or "") and "E2E Second Copy" in
 
 # counsellors: mark Imran as counsellor → can receive leads
 _, _, html = get("/leads?tab=counsellors", ADMIN)
-i = html.index('text-navy">Imran Sheikh')
+i = html.rindex('text-navy">Imran Sheikh')  # his editor sits below the table
 fm = next(x for x in forms_of(html) if x["start"] > i and "lead_capacity" in x["names"])
 s, loc, _ = submit("/leads", ADMIN, fm, {"counsellor": "on", "active": "on", "lead_capacity": "25"})
 check("counsellor settings saved", "saved=" in (loc or ""), loc)

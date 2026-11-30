@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { I, Save } from "@/components/form-bits";
+import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextField } from "@/components/form-sections";
+import { FormTabs } from "@/components/form-tabs";
 import { Kpi } from "@/components/student360";
+import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty } from "@/components/ui";
 import { company360, contributionFor, dailyReport, pipelineFor, SEQUENCE } from "@/lib/hr-drives";
 import { companyRoster, excelRecipients } from "@/lib/hr";
@@ -14,11 +16,13 @@ import {
   submissionTone,
   type Drive,
 } from "@/lib/types";
-import type { HCtx } from "./tabs";
+import { chip, type HCtx } from "./tabs";
 import { addFeedbackAction, approveSubmissionAction, closeFeedbackAction, completeTaskAction, prepareSubmissionAction, saveDriveConfigAction, syncSequenceAction } from "./actions";
 
-const hLink = (id: string) => `/hr-contacts?tab=database&id=${id}`;
+const hLink = (id: string) => `/hr-contacts/${id}`;
 const dateOf = (iso?: string | null) => (iso ? iso.slice(0, 10) : null);
+
+const hrNameOf = (c: HCtx, id?: string | null) => (id ? c.contacts.find((h) => h.id === id)?.full_name ?? "" : "");
 
 function HrOf({ c, id }: { c: HCtx; id?: string | null }) {
   const x = id ? c.contacts.find((h) => h.id === id) : undefined;
@@ -43,23 +47,33 @@ export function drives(c: HCtx) {
       </div>
 
       <Card title={`All upcoming drives (${upcoming.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Company</th><th>HR</th><th>Interview</th><th>Reminder starts</th><th>Coordinator</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {upcoming.map((d) => (
-              <tr key={d.id}>
-                <td><div className="text-[13px] font-medium text-navy">{d.company}</div><div className="text-[11px] text-muted">{d.job_role}</div></td>
-                <td className="text-xs"><HrOf c={c} id={d.hr_id} /></td>
-                <td className="text-xs">{fmtDate(d.drive_date)}</td>
-                <td className="text-xs">{fmtDate(lead(d))}</td>
-                <td className="text-xs">{d.coordinator ?? "—"}</td>
-                <td><Badge tone={confirmationTone(d.confirmation)}>{CONFIRMATIONS.find(([k]) => k === d.confirmation)?.[1] ?? "Pending"}</Badge></td>
-                <td><Link href={`/hr-contacts?tab=drives&drive=${d.id}`} className="text-xs text-brand hover:underline">Configure</Link></td>
-              </tr>
-            ))}
-            {!upcoming.length && <tr><td colSpan={7}><Empty>No upcoming drives. <Link href="/placements" className="text-brand hover:underline">Create one</Link>.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-upcoming-drives"
+            minWidth="min-w-[52rem]"
+            empty={<>No upcoming drives. <Link href="/placements" className="text-brand hover:underline">Create one</Link>.</>}
+            columns={[
+              { key: "c", label: "Company" }, { key: "h", label: "HR" }, { key: "i", label: "Interview" }, { key: "r", label: "Reminder starts" },
+              { key: "co", label: "Coordinator" }, { key: "s", label: "Status" }, { key: "a", label: "" },
+            ]}
+            rows={upcoming.map((d) => {
+              const st = CONFIRMATIONS.find(([k]) => k === d.confirmation)?.[1] ?? "Pending";
+              return {
+                key: d.id,
+                values: [`${d.company} ${d.job_role ?? ""}`, hrNameOf(c, d.hr_id), dateOf(d.drive_date), lead(d), d.coordinator, st, ""],
+                cells: [
+                  <span key="c"><div className="text-[13px] font-medium text-navy">{d.company}</div><div className="text-[11px] text-muted">{d.job_role}</div></span>,
+                  <span key="h" className="text-xs"><HrOf c={c} id={d.hr_id} /></span>,
+                  <span key="i" className="text-xs">{fmtDate(d.drive_date)}</span>,
+                  <span key="r" className="text-xs">{fmtDate(lead(d))}</span>,
+                  <span key="co" className="text-xs">{d.coordinator ?? "—"}</span>,
+                  <Badge key="s" tone={confirmationTone(d.confirmation)}>{st}</Badge>,
+                  <Link key="a" href={`/hr-contacts?tab=drives&drive=${d.id}`} className="text-xs text-brand hover:underline">Configure</Link>,
+                ],
+              };
+            })}
+          />
+        </div>
       </Card>
 
       {sel && <DriveConfig c={c} d={sel} />}
@@ -72,48 +86,79 @@ export function drives(c: HCtx) {
 function DriveConfig({ c, d }: { c: HCtx; d: Drive }) {
   const recipients = excelRecipients(c.contacts, c.history, d.company);
   return (
-    <Card title={`${d.company} — drive configuration`} bodyClass="p-3">
-      <form action={saveDriveConfigAction.bind(null, d.id)} className="grid gap-2 text-xs sm:grid-cols-3">
-        <input type="hidden" name="back" value={`/hr-contacts?tab=drives&drive=${d.id}`} />
-        <label className="text-muted">Current HR
-          <select name="hr_id" defaultValue={d.hr_id ?? ""} className="input mt-1 py-1.5">
-            <option value="">—</option>
-            {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
-          </select>
-        </label>
-        <label className="text-muted">Assigned coordinator
-          <select name="coordinator" defaultValue={d.coordinator ?? ""} className="input mt-1 py-1.5">
-            <option value="">—</option>
-            {c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}
-          </select>
-        </label>
-        <label className="text-muted">Drive status
-          <select name="confirmation" defaultValue={d.confirmation ?? "pending"} className="input mt-1 py-1.5">{CONFIRMATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
-        <label className="text-muted">Vacancies<input name="vacancies" type="number" defaultValue={d.vacancies ?? 0} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Qualification<input name="qualification" defaultValue={d.qualification ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Branches<input name="branches" defaultValue={d.branches ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Passout<input name="passout" defaultValue={d.passout ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Experience<input name="experience" defaultValue={d.experience ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Excel format<input name="excel_format" defaultValue={d.excel_format ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Interest closes<input name="interest_close_date" type="date" defaultValue={dateOf(d.interest_close_at) ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Interest close time<input name="interest_close_time" type="time" defaultValue="10:00" className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Excel due<input name="excel_due_date" type="date" defaultValue={dateOf(d.excel_due_at) ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Excel due time<input name="excel_due_time" type="time" defaultValue="12:00" className="input mt-1 py-1.5" /></label>
-        <label className="text-muted">Sending mode
-          <select name="sending_mode" defaultValue={d.sending_mode ?? "after_approval"} className="input mt-1 py-1.5"><option value="after_approval">After approval</option><option value="automatic">Automatic</option></select>
-        </label>
-        <label className="text-muted">Reminder lead time (days)<input name="reminder_lead_days" type="number" min={1} max={60} defaultValue={d.reminder_lead_days ?? 7} className="input mt-1 py-1.5" /></label>
-        <label className="text-muted sm:col-span-2">JD attachment link<input name="jd_url" defaultValue={d.jd_url ?? ""} className="input mt-1 py-1.5" /></label>
-        <label className="flex items-end gap-2 text-muted"><input type="checkbox" name="consent_required" value="1" defaultChecked={d.consent_required !== false} /> Student consent mandatory</label>
-        <div className="sm:col-span-3 flex items-center gap-3">
+    <form action={saveDriveConfigAction.bind(null, d.id)}>
+      <input type="hidden" name="back" value={`/hr-contacts?tab=drives&drive=${d.id}`} />
+      <FormSection title={`${d.company} — drive configuration`}>
+        <FormTabs
+          tabs={[
+            {
+              id: `${d.id}-contacts`,
+              label: "Contacts & Status",
+              content: (
+                <FormGroup title="Contacts & status" first>
+                  <FormGrid cols={3}>
+                    <SelectField label="Current HR" name="hr_id" value={d.hr_id ?? ""} blank>
+                      {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+                    </SelectField>
+                    <SelectField label="Assigned coordinator" name="coordinator" value={d.coordinator ?? ""} blank>
+                      {c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}
+                    </SelectField>
+                    <SelectField label="Drive status" name="confirmation" value={d.confirmation ?? "pending"} options={CONFIRMATIONS} />
+                  </FormGrid>
+                </FormGroup>
+              ),
+            },
+            {
+              id: `${d.id}-criteria`,
+              label: "Candidate Criteria",
+              content: (
+                <FormGroup title="Candidate criteria" first>
+                  <FormGrid cols={3}>
+                    <TextField label="Vacancies" name="vacancies" type="number" value={d.vacancies ?? 0} />
+                    <TextField label="Qualification" name="qualification" value={d.qualification} />
+                    <TextField label="Branches" name="branches" value={d.branches} />
+                    <TextField label="Passout" name="passout" value={d.passout} />
+                    <TextField label="Experience" name="experience" value={d.experience} />
+                  </FormGrid>
+                </FormGroup>
+              ),
+            },
+            {
+              id: `${d.id}-deadlines`,
+              label: "Deadlines & Reminders",
+              content: (
+                <FormGroup title="Deadlines & reminders" first>
+                  <FormGrid cols={4}>
+                    <TextField label="Interest closes" name="interest_close_date" type="date" value={dateOf(d.interest_close_at)} />
+                    <TextField label="Interest close time" name="interest_close_time" type="time" value="10:00" />
+                    <TextField label="Excel due" name="excel_due_date" type="date" value={dateOf(d.excel_due_at)} />
+                    <TextField label="Excel due time" name="excel_due_time" type="time" value="12:00" />
+                    <TextField label="Reminder lead time (days)" name="reminder_lead_days" type="number" min={1} max={60} value={d.reminder_lead_days ?? 7} />
+                  </FormGrid>
+                </FormGroup>
+              ),
+            },
+            {
+              id: `${d.id}-sheet`,
+              label: "Sheet & Sending",
+              content: (
+                <FormGroup title="Sheet & sending" first>
+                  <FormGrid cols={3}>
+                    <TextField label="Excel format" name="excel_format" value={d.excel_format} />
+                    <SelectField label="Sending mode" name="sending_mode" value={d.sending_mode ?? "after_approval"} options={[["after_approval", "After approval"], ["automatic", "Automatic"]]} />
+                    <CheckField label="Student consent mandatory" name="consent_required" value="1" checked={d.consent_required !== false} />
+                    <TextField label="JD attachment link" name="jd_url" value={d.jd_url} wide />
+                  </FormGrid>
+                </FormGroup>
+              ),
+            },
+          ]}
+        />
+        <FormActions note={recipients.length ? `Sheet will go to ${recipients.map((h) => h.email).join(", ")}` : `No current HR with a verified email at ${d.company}`}>
           <button className="btn-primary">Save configuration</button>
-          <span className="text-[11px] text-muted">
-            {recipients.length ? `Sheet will go to ${recipients.map((h) => h.email).join(", ")}` : `No current HR with a verified email at ${d.company}`}
-          </span>
-        </div>
-      </form>
-    </Card>
+        </FormActions>
+      </FormSection>
+    </form>
   );
 }
 
@@ -163,25 +208,31 @@ export function activities(c: HCtx) {
         <Kpi label="Pending" value={rows.filter((t) => t.status === "pending").length} tone="amber" />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Link href="/hr-contacts?tab=activities" className={`rounded-[5px] px-2.5 py-1.5 ${!only ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>All staff</Link>
-        {owners.map((o) => <Link key={o} href={`/hr-contacts?tab=activities&staff=${encodeURIComponent(o)}`} className={`rounded-[5px] px-2.5 py-1.5 ${only === o ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{o}</Link>)}
+        <Link href="/hr-contacts?tab=activities" className={chip(!only)}>All staff</Link>
+        {owners.map((o) => <Link key={o} href={`/hr-contacts?tab=activities&staff=${encodeURIComponent(o)}`} className={chip(only === o)}>{o}</Link>)}
       </div>
       <Card title={`Pending activities (${rows.filter((t) => t.status === "pending").length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Company — activity</th><th>Owner</th><th>Due</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {rows.sort((a, b) => a.due_on.localeCompare(b.due_on)).map((t) => (
-              <tr key={t.id}>
-                <td><span className="font-medium text-navy">{driveName(t.drive_id)}</span> — {t.title}</td>
-                <td className="text-xs">{t.assigned_to ?? "—"}</td>
-                <td className="text-xs"><span className={t.due_on < c.today && t.status === "pending" ? "text-red-600" : ""}>{fmtDate(t.due_on)}</span></td>
-                <td><Badge tone={t.status === "done" ? "green" : t.due_on < c.today ? "red" : "amber"}>{t.status === "done" ? "Done" : t.due_on < c.today ? "Overdue" : "Pending"}</Badge></td>
-                <td>{t.status === "pending" && <form action={completeTaskAction.bind(null, t.id)}><input type="hidden" name="back" value="/hr-contacts?tab=activities" /><button className="text-xs text-muted hover:text-brand">Mark done</button></form>}</td>
-              </tr>
-            ))}
-            {!rows.length && <tr><td colSpan={5}><Empty>Nothing allocated. Configure a drive to generate its reminder sequence.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-pending-activities"
+            empty="Nothing allocated. Configure a drive to generate its reminder sequence."
+            columns={[{ key: "c", label: "Company — activity" }, { key: "o", label: "Owner" }, { key: "d", label: "Due" }, { key: "s", label: "Status" }, { key: "a", label: "" }]}
+            rows={rows.sort((a, b) => a.due_on.localeCompare(b.due_on)).map((t) => {
+              const st = t.status === "done" ? "Done" : t.due_on < c.today ? "Overdue" : "Pending";
+              return {
+                key: t.id,
+                values: [`${driveName(t.drive_id)} — ${t.title}`, t.assigned_to, t.due_on, st, ""],
+                cells: [
+                  <span key="c"><span className="font-medium text-navy">{driveName(t.drive_id)}</span> — {t.title}</span>,
+                  <span key="o" className="text-xs">{t.assigned_to ?? "—"}</span>,
+                  <span key="d" className={`text-xs ${t.due_on < c.today && t.status === "pending" ? "text-red-600" : ""}`}>{fmtDate(t.due_on)}</span>,
+                  <Badge key="s" tone={t.status === "done" ? "green" : t.due_on < c.today ? "red" : "amber"}>{st}</Badge>,
+                  t.status === "pending" ? <form key="a" action={completeTaskAction.bind(null, t.id)}><input type="hidden" name="back" value="/hr-contacts?tab=activities" /><button className="text-xs text-muted hover:text-brand">Mark done</button></form> : null,
+                ],
+              };
+            })}
+          />
+        </div>
       </Card>
     </div>
   );
@@ -200,7 +251,7 @@ export function interest(c: HCtx) {
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2 text-xs">
         {open.map((d) => (
-          <Link key={d.id} href={`/hr-contacts?tab=interest&drive=${d.id}`} className={`rounded-[5px] px-2.5 py-1.5 ${sel?.id === d.id ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{d.company}</Link>
+          <Link key={d.id} href={`/hr-contacts?tab=interest&drive=${d.id}`} className={chip(sel?.id === d.id)}>{d.company}</Link>
         ))}
         {!open.length && <Empty>No upcoming drives.</Empty>}
       </div>
@@ -215,60 +266,71 @@ export function interest(c: HCtx) {
           </div>
 
           <Card title={`Automatically generated Excel preview — ${sel.company} (${yes.length})`} bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Student ID</th><th>Name</th><th>Course</th><th>Attendance</th><th>Consent</th></tr></thead>
-              <tbody>
-                {yes.slice(0, 25).map((r) => {
+            <div className="p-3">
+              <DataGrid
+                fileName={`excel-preview-${sel.company}`}
+                empty="No student has registered interest yet."
+                columns={[{ key: "i", label: "Student ID" }, { key: "n", label: "Name" }, { key: "c", label: "Course" }, { key: "a", label: "Attendance", align: "right" }, { key: "co", label: "Consent" }]}
+                rows={yes.slice(0, 25).map((r) => {
                   const s = student(r.student_id);
-                  return (
-                    <tr key={r.student_id}>
-                      <td className="font-mono text-xs">{s?.enrollment_no ?? r.student_id.slice(0, 8)}</td>
-                      <td className="text-[13px]">{s?.full_name ?? "—"}</td>
-                      <td className="text-xs">{s?.course_name ?? "—"}</td>
-                      <td className="text-xs">{s ? `${s.attendance_pct}%` : "—"}</td>
-                      <td><Badge tone={s?.placement_consent ? "green" : "red"}>{s?.placement_consent ? "Accepted" : "Missing"}</Badge></td>
-                    </tr>
-                  );
+                  return {
+                    key: r.student_id,
+                    values: [s?.enrollment_no ?? r.student_id.slice(0, 8), s?.full_name, s?.course_name, s ? `${s.attendance_pct}%` : "", s?.placement_consent ? "Accepted" : "Missing"],
+                    cells: [
+                      <span key="i" className="font-mono text-xs">{s?.enrollment_no ?? r.student_id.slice(0, 8)}</span>,
+                      <span key="n" className="text-[13px]">{s?.full_name ?? "—"}</span>,
+                      <span key="c" className="text-xs">{s?.course_name ?? "—"}</span>,
+                      <span key="a" className="text-xs">{s ? `${s.attendance_pct}%` : "—"}</span>,
+                      <Badge key="co" tone={s?.placement_consent ? "green" : "red"}>{s?.placement_consent ? "Accepted" : "Missing"}</Badge>,
+                    ],
+                  };
                 })}
-                {!yes.length && <tr><td colSpan={5}><Empty>No student has registered interest yet.</Empty></td></tr>}
-              </tbody>
-            </table>
+              />
+            </div>
           </Card>
 
           <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
             <Card title={`Submissions (${subs.length})`} bodyClass="p-0 overflow-x-auto">
-              <table className="table">
-                <thead><tr><th>Recipient</th><th className="text-right">Students</th><th>Scheduled</th><th>Status</th><th /></tr></thead>
-                <tbody>
-                  {subs.map((s) => (
-                    <tr key={s.id}>
-                      <td className="text-xs">{s.recipient_email}<div className="text-[11px] text-muted">{s.file_name}</div></td>
-                      <td className="text-right tabular-nums">{s.student_count}</td>
-                      <td className="text-xs">{s.scheduled_at ? istDateTime(s.scheduled_at) : "—"}</td>
-                      <td><Badge tone={submissionTone(s.status)}>{SUBMISSION_STATUSES.find(([k]) => k === s.status)?.[1] ?? s.status}</Badge></td>
-                      <td>{s.status === "awaiting_approval" && (
-                        <form action={approveSubmissionAction.bind(null, s.id)}>
-                          <input type="hidden" name="back" value={`/hr-contacts?tab=interest&drive=${sel.id}`} />
-                          <button className="text-xs text-brand hover:underline">Approve</button>
-                        </form>
-                      )}</td>
-                    </tr>
-                  ))}
-                  {!subs.length && <tr><td colSpan={5}><Empty>No sheet prepared for this drive yet.</Empty></td></tr>}
-                </tbody>
-              </table>
+              <div className="p-3">
+                <DataGrid
+                  fileName="hr-sheet-submissions"
+                  empty="No sheet prepared for this drive yet."
+                  columns={[{ key: "r", label: "Recipient" }, { key: "s", label: "Students", align: "right" }, { key: "sc", label: "Scheduled" }, { key: "st", label: "Status" }, { key: "a", label: "" }]}
+                  rows={subs.map((s) => {
+                    const st = SUBMISSION_STATUSES.find(([k]) => k === s.status)?.[1] ?? s.status;
+                    return {
+                      key: s.id,
+                      values: [`${s.recipient_email ?? ""} ${s.file_name ?? ""}`, s.student_count, s.scheduled_at, st, ""],
+                      cells: [
+                        <span key="r" className="text-xs">{s.recipient_email}<div className="text-[11px] text-muted">{s.file_name}</div></span>,
+                        s.student_count,
+                        <span key="sc" className="text-xs">{s.scheduled_at ? istDateTime(s.scheduled_at) : "—"}</span>,
+                        <Badge key="st" tone={submissionTone(s.status)}>{st}</Badge>,
+                        s.status === "awaiting_approval" ? (
+                          <form key="a" action={approveSubmissionAction.bind(null, s.id)}>
+                            <input type="hidden" name="back" value={`/hr-contacts?tab=interest&drive=${sel.id}`} />
+                            <button className="text-xs text-brand hover:underline">Approve</button>
+                          </form>
+                        ) : null,
+                      ],
+                    };
+                  })}
+                />
+              </div>
             </Card>
-            <Card title="Prepare the student sheet" bodyClass="p-3">
-              <p className="mb-2 text-[11px] text-muted">Only a current HR at {sel.company} with a verified official email can receive it.</p>
-              <form action={prepareSubmissionAction.bind(null, sel.id)} className="grid gap-2 text-xs">
-                <input type="hidden" name="back" value={`/hr-contacts?tab=interest&drive=${sel.id}`} />
-                <select name="hr_id" aria-label="Recipient" className="input py-1.5">
-                  {recipients.map((h) => <option key={h.id} value={h.id}>{h.full_name} — {h.email}</option>)}
-                  {!recipients.length && <option value="">No eligible recipient</option>}
-                </select>
-                <button className="btn-primary" disabled={!recipients.length}>Prepare sheet</button>
-              </form>
-            </Card>
+            <form action={prepareSubmissionAction.bind(null, sel.id)}>
+              <input type="hidden" name="back" value={`/hr-contacts?tab=interest&drive=${sel.id}`} />
+              <FormSection title="Prepare the student sheet">
+                <p className="mb-2 text-[11px] text-muted">Only a current HR at {sel.company} with a verified official email can receive it.</p>
+                <FormGrid cols={1}>
+                  <SelectField label="Recipient" name="hr_id">
+                    {recipients.map((h) => <option key={h.id} value={h.id}>{h.full_name} — {h.email}</option>)}
+                    {!recipients.length && <option value="">No eligible recipient</option>}
+                  </SelectField>
+                </FormGrid>
+                <FormActions><button className="btn-primary" disabled={!recipients.length}>Prepare sheet</button></FormActions>
+              </FormSection>
+            </form>
           </div>
         </>
       )}
@@ -303,27 +365,26 @@ export function placements(c: HCtx) {
       </Card>
 
       <Card title={`HR-wise lifetime contribution (${withDrives.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>HR</th><th className="text-right">Drives</th><th className="text-right">Interested</th><th className="text-right">Shared</th><th className="text-right">Shortlisted</th><th className="text-right">Attended</th><th className="text-right">Selected</th><th className="text-right">Joined</th></tr></thead>
-          <tbody>
-            {withDrives.map((h) => {
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-lifetime-contribution"
+            minWidth="min-w-[52rem]"
+            empty="No drive is linked to an HR yet. Set the HR on a drive under Drives."
+            columns={[
+              { key: "h", label: "HR" }, { key: "d", label: "Drives", align: "right" }, { key: "i", label: "Interested", align: "right" }, { key: "s", label: "Shared", align: "right" },
+              { key: "sl", label: "Shortlisted", align: "right" }, { key: "a", label: "Attended", align: "right" }, { key: "se", label: "Selected", align: "right" }, { key: "j", label: "Joined", align: "right" },
+            ]}
+            rows={withDrives.map((h) => {
               const k = contributionFor(h.id, c.drives, c.responses, c.apps);
-              return (
-                <tr key={h.id}>
-                  <td><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code}</div></td>
-                  <td className="text-right tabular-nums">{k.drives}</td>
-                  <td className="text-right tabular-nums">{k.interested}</td>
-                  <td className="text-right tabular-nums">{k.shared}</td>
-                  <td className="text-right tabular-nums">{k.shortlisted}</td>
-                  <td className="text-right tabular-nums">{k.attended}</td>
-                  <td className="text-right tabular-nums">{k.selected}</td>
-                  <td className="text-right tabular-nums">{k.joined}</td>
-                </tr>
-              );
+              const v = [k.drives, k.interested, k.shared, k.shortlisted, k.attended, k.selected, k.joined];
+              return {
+                key: h.id,
+                values: [`${h.full_name} ${h.hr_code ?? ""}`, ...v],
+                cells: [<span key="h"><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code}</div></span>, ...v],
+              };
             })}
-            {!withDrives.length && <tr><td colSpan={8}><Empty>No drive is linked to an HR yet. Set the HR on a drive under Drives.</Empty></td></tr>}
-          </tbody>
-        </table>
+          />
+        </div>
       </Card>
     </div>
   );
@@ -346,7 +407,7 @@ export function companyProfile(c: HCtx) {
             <option value="">Choose a company…</option>
             {all.sort().map((x) => <option key={x}>{x}</option>)}
           </select>
-          <Save label="Open" />
+          <button className="btn-navy py-1.5 text-xs whitespace-nowrap">Open</button>
         </form>
       </Card>
 
@@ -354,6 +415,11 @@ export function companyProfile(c: HCtx) {
 
       {q && v && (
         <>
+          <RecordHeader
+            name={q}
+            code="Company 360°"
+            status={<Badge tone={current.length ? "green" : "slate"}>{current.length ? `${current.length} current HR${current.length === 1 ? "" : "s"}` : "No current HR"}</Badge>}
+          />
           <div className="grid gap-3 sm:grid-cols-4 xl:grid-cols-8">
             <Kpi label="Current HRs" value={current.length} tone="green" />
             <Kpi label="Previous HRs" value={previous.length} />
@@ -367,21 +433,27 @@ export function companyProfile(c: HCtx) {
 
           <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
             <Card title="HRs at this company" bodyClass="p-0 overflow-x-auto">
-              <table className="table">
-                <thead><tr><th>HR name</th><th>Current company</th><th>Latest email</th><th>Owner</th><th>Status</th></tr></thead>
-                <tbody>
-                  {[...current.map((h) => [h, "Current HR"] as const), ...previous.map((h) => [h, "Previous HR"] as const)].map(([h, label]) => (
-                    <tr key={h.id}>
-                      <td><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code}</div></td>
-                      <td className="text-xs">{h.current_company ?? "—"}</td>
-                      <td className="text-xs">{h.email ?? <span className="text-red-600">missing</span>}</td>
-                      <td className="text-xs">{[h.assigned_to, h.alt_assigned_to].filter(Boolean).join(", ") || "—"}</td>
-                      <td><Badge tone={label === "Current HR" ? "green" : "slate"}>{label}</Badge></td>
-                    </tr>
-                  ))}
-                  {!current.length && !previous.length && <tr><td colSpan={5}><Empty>No HR on file for this company.</Empty></td></tr>}
-                </tbody>
-              </table>
+              <div className="p-3">
+                <DataGrid
+                  fileName={`company-hrs-${q}`}
+                  empty="No HR on file for this company."
+                  columns={[{ key: "n", label: "HR name" }, { key: "c", label: "Current company" }, { key: "e", label: "Latest email" }, { key: "o", label: "Owner" }, { key: "s", label: "Status" }]}
+                  rows={[...current.map((h) => [h, "Current HR"] as const), ...previous.map((h) => [h, "Previous HR"] as const)].map(([h, label]) => {
+                    const owner = [h.assigned_to, h.alt_assigned_to].filter(Boolean).join(", ");
+                    return {
+                      key: h.id,
+                      values: [`${h.full_name} ${h.hr_code ?? ""}`, h.current_company, h.email ?? "missing", owner, label],
+                      cells: [
+                        <span key="n"><Link href={hLink(h.id)} className="font-medium text-navy hover:text-brand">{h.full_name}</Link><div className="text-[11px] text-muted">{h.hr_code}</div></span>,
+                        <span key="c" className="text-xs">{h.current_company ?? "—"}</span>,
+                        <span key="e" className="text-xs">{h.email ?? <span className="text-red-600">missing</span>}</span>,
+                        <span key="o" className="text-xs">{owner || "—"}</span>,
+                        <Badge key="s" tone={label === "Current HR" ? "green" : "slate"}>{label}</Badge>,
+                      ],
+                    };
+                  })}
+                />
+              </div>
             </Card>
             <Card title="Placement Excel recipient" bodyClass="p-3">
               <p className="mb-3 text-xs text-muted">Only a current HR with a verified official email receives the student sheet. Previous HRs stay reachable for references, never for submissions.</p>
@@ -396,23 +468,26 @@ export function companyProfile(c: HCtx) {
           </div>
 
           <Card title={`MasterVLSI alumni working at ${q} (${v.alumni.length})`} bodyClass="p-0 overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Student</th><th>Role</th><th>Joined</th><th>Recruited through</th></tr></thead>
-              <tbody>
-                {v.alumni.map((a) => {
+            <div className="p-3">
+              <DataGrid
+                fileName={`alumni-at-${q}`}
+                empty="No alumni placed here yet. They become references for future hiring."
+                columns={[{ key: "s", label: "Student" }, { key: "r", label: "Role" }, { key: "j", label: "Joined" }, { key: "h", label: "Recruited through" }]}
+                rows={v.alumni.map((a) => {
                   const s = c.students.find((x) => x.id === a.student_id);
-                  return (
-                    <tr key={a.id}>
-                      <td><Link href={`/students/${a.student_id}`} className="font-medium text-navy hover:text-brand">{s?.full_name ?? a.student_id.slice(0, 8)}</Link></td>
-                      <td className="text-xs">{a.role ?? "—"}</td>
-                      <td className="text-xs">{fmtDate(a.doj)}</td>
-                      <td className="text-xs">{a.hr_name ?? "—"}</td>
-                    </tr>
-                  );
+                  return {
+                    key: a.id,
+                    values: [s?.full_name ?? a.student_id.slice(0, 8), a.role, a.doj, a.hr_name],
+                    cells: [
+                      <Link key="s" href={`/students/${a.student_id}`} className="font-medium text-navy hover:text-brand">{s?.full_name ?? a.student_id.slice(0, 8)}</Link>,
+                      <span key="r" className="text-xs">{a.role ?? "—"}</span>,
+                      <span key="j" className="text-xs">{fmtDate(a.doj)}</span>,
+                      <span key="h" className="text-xs">{a.hr_name ?? "—"}</span>,
+                    ],
+                  };
                 })}
-                {!v.alumni.length && <tr><td colSpan={4}><Empty>No alumni placed here yet. They become references for future hiring.</Empty></td></tr>}
-              </tbody>
-            </table>
+              />
+            </div>
           </Card>
         </>
       )}
@@ -432,40 +507,58 @@ export function feedback(c: HCtx) {
         <Kpi label="Positive" value={c.feedback.filter((f) => f.sentiment === "positive").length} tone="green" />
       </div>
       <Card title={`HR feedback and corrective action (${c.feedback.length})`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Company</th><th>HR</th><th>Feedback</th><th>Action</th><th>Owner</th><th>Due</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {c.feedback.map((f) => (
-              <tr key={f.id}>
-                <td className="text-xs">{f.company ?? "—"}</td>
-                <td className="text-xs"><HrOf c={c} id={f.hr_id} /></td>
-                <td className="text-xs"><Badge tone={sentimentTone(f.sentiment)}>{SENTIMENTS.find(([k]) => k === f.sentiment)?.[1]}</Badge> {f.feedback}</td>
-                <td className="text-xs">{f.action ?? "—"}</td>
-                <td className="text-xs">{f.assigned_to ?? "—"}</td>
-                <td className="text-xs">{fmtDate(f.due_on)}</td>
-                <td><Badge tone={f.status === "closed" ? "green" : f.status === "in_progress" ? "blue" : "amber"}>{f.status === "in_progress" ? "In progress" : f.status === "closed" ? "Closed" : "Open"}</Badge></td>
-                <td>{f.status !== "closed" && <form action={closeFeedbackAction.bind(null, f.id)}><input type="hidden" name="back" value="/hr-contacts?tab=feedback" /><button className="text-xs text-muted hover:text-brand">Close</button></form>}</td>
-              </tr>
-            ))}
-            {!c.feedback.length && <tr><td colSpan={8}><Empty>No feedback recorded yet.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="hr-feedback"
+            minWidth="min-w-[60rem]"
+            empty="No feedback recorded yet."
+            columns={[
+              { key: "c", label: "Company" }, { key: "h", label: "HR" }, { key: "f", label: "Feedback" }, { key: "a", label: "Action" },
+              { key: "o", label: "Owner" }, { key: "d", label: "Due" }, { key: "s", label: "Status" }, { key: "x", label: "" },
+            ]}
+            rows={c.feedback.map((f) => {
+              const sent = SENTIMENTS.find(([k]) => k === f.sentiment)?.[1];
+              const st = f.status === "in_progress" ? "In progress" : f.status === "closed" ? "Closed" : "Open";
+              return {
+                key: f.id,
+                values: [f.company, hrNameOf(c, f.hr_id), `${sent ?? ""} ${f.feedback}`, f.action, f.assigned_to, f.due_on, st, ""],
+                cells: [
+                  <span key="c" className="text-xs">{f.company ?? "—"}</span>,
+                  <span key="h" className="text-xs"><HrOf c={c} id={f.hr_id} /></span>,
+                  <span key="f" className="text-xs"><Badge tone={sentimentTone(f.sentiment)}>{sent}</Badge> {f.feedback}</span>,
+                  <span key="a" className="text-xs">{f.action ?? "—"}</span>,
+                  <span key="o" className="text-xs">{f.assigned_to ?? "—"}</span>,
+                  <span key="d" className="text-xs">{fmtDate(f.due_on)}</span>,
+                  <Badge key="s" tone={f.status === "closed" ? "green" : f.status === "in_progress" ? "blue" : "amber"}>{st}</Badge>,
+                  f.status !== "closed" ? <form key="x" action={closeFeedbackAction.bind(null, f.id)}><input type="hidden" name="back" value="/hr-contacts?tab=feedback" /><button className="text-xs text-muted hover:text-brand">Close</button></form> : null,
+                ],
+              };
+            })}
+          />
+        </div>
       </Card>
-      <Card title="Record feedback" bodyClass="p-3">
-        <form action={addFeedbackAction} className="grid gap-2 text-xs sm:grid-cols-3">
-          <select name="hr_id" required aria-label="HR" className="input py-1.5">
-            <option value="">HR…</option>
-            {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
-          </select>
-          <select name="drive_id" aria-label="Drive" className="input py-1.5"><option value="">Drive (optional)…</option>{c.drives.map((d) => <option key={d.id} value={d.id}>{d.company} — {fmtDate(d.drive_date)}</option>)}</select>
-          <select name="sentiment" aria-label="Sentiment" className="input py-1.5">{SENTIMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <I name="feedback" required placeholder="What the HR said *" w="sm:col-span-2" />
-          <I name="action" placeholder="Action to take" />
-          <select name="assigned_to" aria-label="Owner" className="input py-1.5"><option value="">Owner…</option>{c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}</select>
-          <I name="due_on" type="date" placeholder="Due" />
-          <div><button className="btn-primary">Record feedback</button></div>
-        </form>
-      </Card>
+      <form action={addFeedbackAction}>
+        <FormSection title="Record feedback">
+          <FormGroup title="Feedback" first>
+            <FormGrid cols={3}>
+              <SelectField label="HR" name="hr_id" required blank="HR…">
+                {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+              </SelectField>
+              <SelectField label="Drive" name="drive_id" blank="Drive (optional)…">{c.drives.map((d) => <option key={d.id} value={d.id}>{d.company} — {fmtDate(d.drive_date)}</option>)}</SelectField>
+              <SelectField label="Sentiment" name="sentiment" options={SENTIMENTS} />
+              <TextField label="What the HR said" name="feedback" required wide="full" />
+            </FormGrid>
+          </FormGroup>
+          <FormGroup title="Corrective action">
+            <FormGrid cols={3}>
+              <TextField label="Action to take" name="action" />
+              <SelectField label="Owner" name="assigned_to" blank="Owner…">{c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}</SelectField>
+              <TextField label="Due" name="due_on" type="date" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">Record feedback</button></FormActions>
+        </FormSection>
+      </form>
     </div>
   );
 }
@@ -501,7 +594,7 @@ export function reports(c: HCtx) {
       <Card title="Staff activity report" bodyClass="p-3">
         <div className="mb-3 flex flex-wrap gap-2 text-xs">
           {periods.map(([k, l]) => (
-            <Link key={k} href={`/hr-contacts?tab=reports&period=${k}`} className={`rounded-[5px] px-2.5 py-1.5 ${period === k ? "bg-brand text-white" : "bg-slate-50 text-navy hover:bg-slate-100"}`}>{l}</Link>
+            <Link key={k} href={`/hr-contacts?tab=reports&period=${k}`} className={chip(period === k)}>{l}</Link>
           ))}
         </div>
         {period === "custom" ? (
@@ -511,33 +604,29 @@ export function reports(c: HCtx) {
             <input type="date" name="from" defaultValue={from} aria-label="From" className="input w-auto py-1.5" />
             <span className="text-muted">to</span>
             <input type="date" name="to" defaultValue={to} aria-label="To" className="input w-auto py-1.5" />
-            <Save label="Show" />
+            <button className="btn-navy py-1.5 text-xs whitespace-nowrap">Show</button>
           </form>
         ) : (
           <form className="flex flex-wrap items-center gap-2 text-xs">
             <input type="hidden" name="tab" value="reports" />
             <input type="date" name="date" defaultValue={to} aria-label="Report date" className="input w-auto py-1.5" />
-            <Save label="Show a single day" />
+            <button className="btn-navy py-1.5 text-xs whitespace-nowrap">Show a single day</button>
           </form>
         )}
       </Card>
       <Card title={from === to ? `Activity on ${fmtDate(from)}` : `Activity from ${fmtDate(from)} to ${fmtDate(to)}`} bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Activity</th>{rows.map((r) => <th key={r.staff} className="text-right">{r.staff}</th>)}<th className="text-right">Total</th></tr></thead>
-          <tbody>
-            {metrics.map(([label, key]) => {
-              const total = rows.reduce((a, r) => a + Number(r[key]), 0);
-              return (
-                <tr key={label}>
-                  <td className="text-xs">{label}</td>
-                  {rows.map((r) => <td key={r.staff} className="text-right tabular-nums">{String(r[key])}</td>)}
-                  <td className="text-right font-medium tabular-nums">{total}</td>
-                </tr>
-              );
-            })}
-            {!rows.length && <tr><td colSpan={2}><Empty>No staff activity in this period.</Empty></td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName={`hr-staff-activity-${from}-${to}`}
+            empty="No staff activity in this period."
+            columns={[{ key: "_a", label: "Activity" }, ...rows.map((r) => ({ key: r.staff, label: r.staff, align: "right" as const })), { key: "_t", label: "Total", align: "right" }]}
+            rows={rows.length ? metrics.map(([label, key]) => {
+              const vals = rows.map((r) => Number(r[key]));
+              const total = vals.reduce((a, n) => a + n, 0);
+              return { key: label, values: [label, ...vals, total], cells: [<span key="l" className="text-xs">{label}</span>, ...vals, <span key="t" className="font-medium">{total}</span>] };
+            }) : []}
+          />
+        </div>
       </Card>
     </div>
   );

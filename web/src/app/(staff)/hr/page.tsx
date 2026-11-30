@@ -1,7 +1,8 @@
 import { CalendarCheck, CalendarOff, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
-import { I, Row, Save } from "@/components/form-bits";
-import { Badge, Card, PageHeader, Stat, StatusBadge } from "@/components/ui";
+import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, SelectField, TextField } from "@/components/form-sections";
+import { DataGrid } from "@/components/data-grid";
+import { Badge, Card, Empty, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { addDays, fmtDate, inr, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import type { Appraisal, Branch, StaffAttStatus } from "@/lib/types";
@@ -33,12 +34,8 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
   const [tasksAll, staffAll, att, leavesAll, payrollAll] = await Promise.all([repo.tasks(), repo.staff(), repo.staffAttendance(days[0] < date ? days[0] : date, today > date ? today : date), repo.leaveRequests(), repo.payroll(month)]);
   const staff = staffAll.filter((x) => (x.company ?? "mastervlsi") === company);
   const [branches, appraisals] = await Promise.all([repo.list<Branch>("branches"), repo.list<Appraisal>("staff_appraisals", { order: { column: "created_at", ascending: false } })]);
-  const branchSel = (v?: string | null) => (
-    <select name="branch_id" defaultValue={v ?? ""} aria-label="Branch" title="Branch: staff with a branch see only that branch's students" className="input w-36 py-1.5">
-      <option value="">All branches</option>
-      {branches.filter((b) => b.company === company).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-    </select>
-  );
+  const companyBranches = branches.filter((b) => b.company === company);
+  const companyName = company === "enrich" ? "Enrich Silicon" : "MasterVLSI";
   const ids = new Set(staff.map((x) => x.id));
   const tasks = tasksAll.filter((t) => ids.has(t.staff_id));
   const leaves = leavesAll.filter((l) => ids.has(l.staff_id));
@@ -46,6 +43,8 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
   const name = new Map(staff.map((s) => [s.id, s.full_name]));
   const mark = (staffId: string, d: string) => att.find((a) => a.staff_id === staffId && a.att_date === d)?.status;
   const todayMarks = staff.map((s) => mark(s.id, today));
+  const branchName = new Map(branches.map((b) => [b.id, b.name]));
+  const ATT_LABEL: Record<StaffAttStatus, string> = { present: "Present", half_day: "Half day", leave: "Leave", absent: "Absent" };
 
   return (
     <>
@@ -61,10 +60,10 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
         }
       />
       <Flash sp={sp} />
-      <Card title={`Add staff member — ${company === "enrich" ? "Enrich Silicon" : "MasterVLSI"}`} icon={<UserRound size={15} />} className="mb-5">
-        <div id="add-staff" className="scroll-mt-24"><AddStaffForm back={`/hr?company=${company}`} company={company} /></div>
-        {!staff.length && <p className="mt-2 text-xs text-brand">No staff yet. Add your team here; they then appear in letters, tasks, payroll, lead allocation and the calendar.</p>}
-      </Card>
+      <FormSection id="add-staff" title={`Add staff member — ${companyName}`} note="Appears in letters, tasks, payroll, lead allocation and the calendar" className="mb-5">
+        <AddStaffForm back={`/hr?company=${company}`} company={company} branches={companyBranches} />
+        {!staff.length && <p className="mt-2 text-xs text-brand">No staff yet. Add your team here.</p>}
+      </FormSection>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Staff" value={staff.length} />
         <Stat label="Present today" value={todayMarks.filter((m) => m === "present" || m === "half_day").length} tone="green" hint={`${todayMarks.filter((m) => !m).length} not marked`} />
@@ -79,7 +78,7 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
             <tbody>
               {staff.map((s) => (
                 <tr key={s.id}>
-                  <td className="whitespace-nowrap font-medium">{s.full_name}</td>
+                  <td className="whitespace-nowrap font-medium"><Link href={`/hr/staff/${s.id}`} className="hover:text-brand">{s.full_name}</Link></td>
                   {days.map((d) => {
                     const m = mark(s.id, d);
                     return <td key={d} className="px-1 text-center">{m ? <span className={`inline-block w-5 rounded ${attTone[m]}`}>{ATT[m]}</span> : <span className="text-slate-300">·</span>}</td>;
@@ -91,9 +90,9 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
         </Card>
 
         <Card title="Mark attendance">
-          <form className="mb-3 flex items-center gap-2 text-sm">
-            <input type="date" name="date" defaultValue={date} max={today} aria-label="Attendance date" className="input w-auto py-1.5" />
-            <button className="btn-ghost py-1.5 text-xs">Load</button>
+          <form className="mb-3 flex items-end gap-2">
+            <TextField label="Attendance date" name="date" type="date" value={date} max={today} />
+            <button className="btn-ghost">Load</button>
           </form>
           <form key={`${date}:${staff.map((s) => mark(s.id, date) ?? "").join(",")}`} action={markStaffAttendanceAction}>
             <input type="hidden" name="date" value={date} />
@@ -111,42 +110,51 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
       </div>
 
       <Card title={`Daily tasks (${tasks.filter((t) => !t.done).length} open)`} icon={<CalendarCheck size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <form action={addTaskAction} className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-          <select name="staff_id" required aria-label="Assign to" className="input w-auto py-1.5">
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-          </select>
-          <input name="title" required placeholder="Task, e.g. Evaluate assignment 3" aria-label="Task" className="input min-w-48 flex-1 py-1.5" />
-          <input name="due_date" type="date" defaultValue={today} aria-label="Due date" className="input w-auto py-1.5" />
-          <Save label="Assign task" />
+        <form action={addTaskAction} className="border-b border-line p-4">
+          <FormGroup title="Assign a task" first>
+            <FormGrid cols={4}>
+              <SelectField label="Assign to" name="staff_id" required options={staff.map((s) => [s.id, s.full_name] as const)} />
+              <TextField label="Task" name="title" required placeholder="e.g. Evaluate assignment 3" wide />
+              <TextField label="Due date" name="due_date" type="date" value={today} />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">Assign task</button></FormActions>
         </form>
-        <table className="table">
-          <thead><tr><th>Staff</th><th>Task</th><th>Due</th><th>Status</th></tr></thead>
-          <tbody>
-            {tasks.slice(0, 15).map((t) => (
-              <tr key={t.id}>
-                <td className="font-medium">{name.get(t.staff_id)}</td>
-                <td className={t.done ? "text-muted line-through" : ""}>{t.title}</td>
-                <td className={!t.done && t.due_date && t.due_date < today ? "text-red-600" : ""}>{fmtDate(t.due_date)}</td>
-                <td><form action={toggleTaskAction.bind(null, t.id, !t.done)}><button><Badge tone={t.done ? "green" : "amber"}>{t.done ? "Done" : "Open"}</Badge></button></form></td>
-              </tr>
-            ))}
-            {!tasks.length && <tr><td colSpan={4} className="text-center text-muted">No tasks yet.</td></tr>}
-          </tbody>
-        </table>
+        <div className="p-3">
+          <DataGrid
+            fileName="staff-tasks"
+            empty="No tasks yet."
+            columns={[{ key: "s", label: "Staff" }, { key: "t", label: "Task" }, { key: "d", label: "Due" }, { key: "st", label: "Status" }]}
+            rows={tasks.slice(0, 15).map((t) => ({
+              key: t.id,
+              values: [name.get(t.staff_id), t.title, t.due_date, t.done ? "Done" : "Open"],
+              cells: [
+                <Link key="s" href={`/hr/staff/${t.staff_id}?tab=tasks`} className="font-medium hover:text-brand">{name.get(t.staff_id)}</Link>,
+                <span key="t" className={t.done ? "text-muted line-through" : ""}>{t.title}</span>,
+                <span key="d" className={!t.done && t.due_date && t.due_date < today ? "text-red-600" : ""}>{fmtDate(t.due_date)}</span>,
+                <form key="st" action={toggleTaskAction.bind(null, t.id, !t.done)}><button><Badge tone={t.done ? "green" : "amber"}>{t.done ? "Done" : "Open"}</Badge></button></form>,
+              ],
+            }))}
+          />
+        </div>
       </Card>
 
       <Card title="Leave requests" icon={<CalendarOff size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Staff</th><th>Dates</th><th>Type</th><th>Reason</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {leaves.map((l) => (
-              <tr key={l.id}>
-                <td className="font-medium">{name.get(l.staff_id)}</td>
-                <td>{fmtDate(l.from_date)}{l.to_date !== l.from_date && ` → ${fmtDate(l.to_date)}`}</td>
-                <td className="capitalize">{l.leave_type}</td>
-                <td className="text-sm text-muted">{l.reason ?? "—"}</td>
-                <td><Badge tone={l.status === "approved" ? "green" : l.status === "rejected" ? "red" : "amber"}>{l.status}</Badge></td>
-                <td className="whitespace-nowrap text-xs">
+        <div className="p-3">
+          <DataGrid
+            fileName="leave-requests"
+            empty="No leave requests."
+            columns={[{ key: "s", label: "Staff" }, { key: "d", label: "Dates" }, { key: "t", label: "Type" }, { key: "r", label: "Reason" }, { key: "st", label: "Status" }, { key: "a", label: "" }]}
+            rows={leaves.map((l) => ({
+              key: l.id,
+              values: [name.get(l.staff_id), `${l.from_date}${l.to_date !== l.from_date ? ` → ${l.to_date}` : ""}`, l.leave_type, l.reason, l.status, ""],
+              cells: [
+                <Link key="s" href={`/hr/staff/${l.staff_id}?tab=leave`} className="font-medium hover:text-brand">{name.get(l.staff_id)}</Link>,
+                <span key="d">{fmtDate(l.from_date)}{l.to_date !== l.from_date && ` → ${fmtDate(l.to_date)}`}</span>,
+                <span key="t" className="capitalize">{l.leave_type}</span>,
+                <span key="r" className="text-sm text-muted">{l.reason ?? "—"}</span>,
+                <Badge key="st" tone={l.status === "approved" ? "green" : l.status === "rejected" ? "red" : "amber"}>{l.status}</Badge>,
+                <span key="a" className="whitespace-nowrap text-xs">
                   {l.status === "pending" && (
                     <>
                       <form action={decideLeaveAction.bind(null, l.id, "approved")} className="inline"><button className="text-emerald-700 hover:underline">Approve</button></form>
@@ -154,27 +162,23 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
                       <form action={decideLeaveAction.bind(null, l.id, "rejected")} className="inline"><button className="text-brand hover:underline">Reject</button></form>
                     </>
                   )}
-                </td>
-              </tr>
-            ))}
-            <tr>
-              <td colSpan={6}>
-                <form action={addLeaveAction} className="flex flex-wrap items-center gap-2">
-                  <select name="staff_id" required aria-label="Staff" className="input w-auto py-1.5">
-                    {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-                  </select>
-                  <input type="date" name="from_date" required defaultValue={today} aria-label="From" className="input w-auto py-1.5" />
-                  <input type="date" name="to_date" required defaultValue={today} aria-label="To" className="input w-auto py-1.5" />
-                  <select name="leave_type" aria-label="Leave type" className="input w-auto py-1.5">
-                    <option value="casual">Casual</option><option value="sick">Sick</option><option value="earned">Earned</option><option value="unpaid">Unpaid</option>
-                  </select>
-                  <input name="reason" placeholder="Reason" aria-label="Reason" className="input min-w-40 flex-1 py-1.5" />
-                  <Save label="+ Add leave" />
-                </form>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                </span>,
+              ],
+            }))}
+          />
+        </div>
+        <form action={addLeaveAction} className="border-t border-line p-4">
+          <FormGroup title="Add a leave request" first>
+            <FormGrid cols={4}>
+              <SelectField label="Staff" name="staff_id" required options={staff.map((s) => [s.id, s.full_name] as const)} />
+              <TextField label="From" name="from_date" type="date" required value={today} />
+              <TextField label="To" name="to_date" type="date" required value={today} />
+              <SelectField label="Leave type" name="leave_type" options={[["casual", "Casual"], ["sick", "Sick"], ["earned", "Earned"], ["unpaid", "Unpaid"]]} />
+              <TextField label="Reason" name="reason" wide="full" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">+ Add leave</button></FormActions>
+        </form>
       </Card>
 
       <Card
@@ -190,88 +194,137 @@ export default async function HrPage({ searchParams }: PageProps<"/hr">) {
           </form>
         }
       >
-        <table className="table">
-          <thead><tr><th>Staff</th><th>Working days</th><th>Paid days</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {payroll.map((p) => (
-              <tr key={p.id}>
-                <td className="font-medium">{name.get(p.staff_id)}</td>
-                <td>{p.working_days}</td>
-                <td>{p.paid_days}</td>
-                <td className="tabular-nums">{inr(p.gross)}</td>
-                <td className="tabular-nums text-brand">{Number(p.deductions) ? `− ${inr(p.deductions)}` : "—"}</td>
-                <td className="tabular-nums font-semibold">{inr(p.net)}</td>
-                <td><StatusBadge status={p.status} />{p.paid_at && <div className="text-[11px] text-muted">{fmtDate(p.paid_at)}</div>}</td>
-                <td className="whitespace-nowrap text-xs">
+        <div className="p-3">
+          <DataGrid
+            fileName={`payroll-${company}-${month}`}
+            minWidth="min-w-[56rem]"
+            empty={`No payroll for ${month} yet. Pick the month and press Generate. Absent days are unpaid and half days count ½.`}
+            footer={<>Gross {inr(payroll.reduce((a, p) => a + Number(p.gross), 0))} · Net {inr(payroll.reduce((a, p) => a + Number(p.net), 0))}</>}
+            columns={[
+              { key: "s", label: "Staff" }, { key: "w", label: "Working days", align: "right" }, { key: "p", label: "Paid days", align: "right" }, { key: "g", label: "Gross", align: "right" },
+              { key: "d", label: "Deductions", align: "right" }, { key: "n", label: "Net", align: "right" }, { key: "st", label: "Status" }, { key: "a", label: "" },
+            ]}
+            rows={payroll.map((p) => ({
+              key: p.id,
+              values: [name.get(p.staff_id), p.working_days, p.paid_days, Number(p.gross), Number(p.deductions), Number(p.net), p.status, ""],
+              cells: [
+                <Link key="s" href={`/hr/staff/${p.staff_id}?tab=payroll`} className="font-medium hover:text-brand">{name.get(p.staff_id)}</Link>,
+                p.working_days,
+                p.paid_days,
+                inr(p.gross),
+                <span key="d" className="text-brand">{Number(p.deductions) ? `− ${inr(p.deductions)}` : "—"}</span>,
+                <span key="n" className="font-semibold">{inr(p.net)}</span>,
+                <span key="st"><StatusBadge status={p.status} />{p.paid_at && <div className="text-[11px] text-muted">{fmtDate(p.paid_at)}</div>}</span>,
+                <span key="a" className="whitespace-nowrap text-xs">
                   {p.status === "pending" && <form action={markPayrollPaidAction.bind(null, p.id)} className="inline"><button className="text-emerald-700 hover:underline">Mark paid</button></form>}
                   {" · "}
                   <Link href={`/documents?template=payslip&subject=staff:${p.staff_id}`} className="hover:text-brand">Payslip</Link>
-                </td>
-              </tr>
-            ))}
-            {!payroll.length && <tr><td colSpan={8} className="text-center text-muted">No payroll for {month} yet. Pick the month and press Generate. Absent days are unpaid and half days count ½.</td></tr>}
-          </tbody>
-        </table>
+                </span>,
+              ],
+            }))}
+          />
+        </div>
       </Card>
 
       <Card title="Performance appraisals" icon={<UserRound size={15} />} className="mt-5" bodyClass="p-0 overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Staff</th><th>Period</th><th>Rating</th><th>Increment</th><th>New monthly</th><th>Comments</th></tr></thead>
-          <tbody>
-            {appraisals.filter((a) => ids.has(a.staff_id)).map((a) => {
+        <div className="p-3">
+          <DataGrid
+            fileName="appraisals"
+            empty="No appraisals yet."
+            columns={[{ key: "s", label: "Staff" }, { key: "p", label: "Period" }, { key: "r", label: "Rating" }, { key: "i", label: "Increment", align: "right" }, { key: "n", label: "New monthly", align: "right" }, { key: "c", label: "Comments" }]}
+            rows={appraisals.filter((a) => ids.has(a.staff_id)).map((a) => {
               const st = staff.find((x) => x.id === a.staff_id);
-              return (
-                <tr key={a.id}>
-                  <td className="font-medium">{st?.full_name}</td><td>{a.period}</td><td>{"★".repeat(a.rating)}<span className="text-slate-300">{"★".repeat(5 - a.rating)}</span></td>
-                  <td>{a.increment_pct}%</td><td className="tabular-nums">{inr(Number(st?.monthly_salary ?? 0) * (1 + Number(a.increment_pct) / 100))}</td><td className="text-xs">{a.comments}</td>
-                </tr>
-              );
+              const nm = Number(st?.monthly_salary ?? 0) * (1 + Number(a.increment_pct) / 100);
+              return {
+                key: a.id,
+                values: [st?.full_name, a.period, a.rating, `${a.increment_pct}%`, nm, a.comments],
+                cells: [
+                  <Link key="s" href={`/hr/staff/${a.staff_id}?tab=appraisals`} className="font-medium hover:text-brand">{st?.full_name}</Link>,
+                  a.period,
+                  <span key="r">{"★".repeat(a.rating)}<span className="text-slate-300">{"★".repeat(5 - a.rating)}</span></span>,
+                  `${a.increment_pct}%`,
+                  inr(nm),
+                  <span key="c" className="text-xs">{a.comments}</span>,
+                ],
+              };
             })}
-            <tr>
-              <td colSpan={6}>
-                <form action={saveRowAction.bind(null, "staff_appraisals")} className="flex flex-wrap items-center gap-2">
-                  <select name="staff_id" required aria-label="Staff" className="input w-auto py-1.5">{staff.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}</select>
-                  <I name="period" required placeholder="Period, e.g. FY 2026-27" w="w-44" />
-                  <select name="rating" aria-label="Rating" className="input w-auto py-1.5">{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} ★</option>)}</select>
-                  <I name="increment_pct" type="number" placeholder="Increment %" w="w-28" />
-                  <I name="comments" placeholder="Comments" w="min-w-48 flex-1" />
-                  <Save label="+ Add appraisal" />
-                </form>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          />
+        </div>
+        <form action={saveRowAction.bind(null, "staff_appraisals")} className="border-t border-line p-4">
+          <FormGroup title="Add an appraisal" first>
+            <FormGrid cols={4}>
+              <SelectField label="Staff" name="staff_id" required options={staff.map((x) => [x.id, x.full_name] as const)} />
+              <TextField label="Period" name="period" required placeholder="e.g. FY 2026-27" />
+              <SelectField label="Rating" name="rating" options={[5, 4, 3, 2, 1].map((r) => [String(r), `${r} ★`] as const)} />
+              <TextField label="Increment %" name="increment_pct" type="number" />
+              <TextField label="Comments" name="comments" wide="full" />
+            </FormGrid>
+          </FormGroup>
+          <FormActions><button className="btn-primary">+ Add appraisal</button></FormActions>
+        </form>
       </Card>
 
-      <Card title="Staff records" icon={<UserRound size={15} />} className="mt-5">
+      <Card title={`Staff records (${staff.length})`} icon={<UserRound size={15} />} className="mt-5" actions={<a href="#add-staff" className="text-xs text-brand">+ Add staff member</a>}>
+        <div className="mb-4">
+          <DataGrid
+            fileName={`staff-${company}`}
+            minWidth="min-w-[64rem]"
+            empty="No staff records yet."
+            footer={<>Monthly payroll {inr(staff.reduce((a, s) => a + Number(s.monthly_salary ?? 0), 0))}</>}
+            columns={[
+              { key: "n", label: "Name" }, { key: "c", label: "Employee code" }, { key: "d", label: "Designation" }, { key: "dp", label: "Department" },
+              { key: "b", label: "Branch" }, { key: "m", label: "Mobile" }, { key: "e", label: "Email" }, { key: "j", label: "Joined" },
+              { key: "s", label: "Monthly salary", align: "right" }, { key: "t", label: "Today" }, { key: "o", label: "Record" },
+            ]}
+            rows={staff.map((s) => {
+              const m = mark(s.id, today);
+              return {
+                key: s.id,
+                values: [s.full_name, s.employee_code, s.designation, s.department, s.branch_id ? branchName.get(s.branch_id) : "All branches", s.phone, s.email, s.joining_date, Number(s.monthly_salary ?? 0), m ? ATT_LABEL[m] : "Not marked", ""],
+                cells: [
+                  <Link key="n" href={`/hr/staff/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
+                  <span key="c" className="font-mono text-[11px]">{s.employee_code}</span>,
+                  s.designation ?? "—",
+                  s.department ?? "—",
+                  <span key="b" className="text-xs">{s.branch_id ? branchName.get(s.branch_id) : "All branches"}</span>,
+                  s.phone ?? "—",
+                  <span key="e" className="text-xs">{s.email ?? "—"}</span>,
+                  fmtDate(s.joining_date),
+                  inr(Number(s.monthly_salary ?? 0)),
+                  m ? <span key="t" className={`inline-block rounded px-1.5 text-[11px] ${attTone[m]}`}>{ATT_LABEL[m]}</span> : <span key="t" className="text-[11px] text-muted">Not marked</span>,
+                  <Link key="o" href={`/hr/staff/${s.id}`} className="text-[11px] text-brand underline">Open record</Link>,
+                ],
+              };
+            })}
+          />
+        </div>
+        {staff.length > 0 && <h3 className="mb-2 text-[13px] font-semibold text-navy">Quick edit</h3>}
         {staff.map((s) => (
-          <Row key={s.id} action={saveStaffAction}>
-            <input type="hidden" name="id" value={s.id} />
-            <I name="employee_code" value={s.employee_code} w="w-24" required placeholder="Emp. code" />
-            <I name="full_name" value={s.full_name} w="min-w-36 flex-1" required placeholder="Full name" />
-            <I name="designation" value={s.designation} w="w-40" placeholder="Designation" />
-            <I name="department" value={s.department} w="w-32" placeholder="Department" />
-            <I name="joining_date" type="date" value={s.joining_date} w="w-40" placeholder="Joining date" />
-            <I name="monthly_salary" type="number" value={s.monthly_salary} w="w-28" placeholder="Monthly ₹" />
-            <I name="email" type="email" value={s.email} w="w-44" placeholder="Email" />
-            <I name="phone" value={s.phone} w="w-32" placeholder="Phone" />
-            {branchSel(s.branch_id)}
-            <Save />
-          </Row>
+          <RecordEditor key={s.id} title={<Link href={`/hr/staff/${s.id}`} className="hover:text-brand hover:underline">{s.full_name}</Link>} meta={[s.employee_code, s.designation, s.department].filter(Boolean).join(" · ")} badge={<Link href={`/hr/staff/${s.id}`} className="text-[11px] text-brand underline">Open record</Link>}>
+            <form action={saveStaffAction}>
+              <input type="hidden" name="id" value={s.id} />
+              <FormGroup title="Personal information" first>
+                <FormGrid cols={4}>
+                  <TextField label="Full name" name="full_name" value={s.full_name} required wide />
+                  <TextField label="Email" name="email" type="email" value={s.email} />
+                  <TextField label="Mobile" name="phone" value={s.phone} />
+                </FormGrid>
+              </FormGroup>
+              <FormGroup title="Employment details">
+                <FormGrid cols={4}>
+                  <TextField label="Employee code" name="employee_code" value={s.employee_code} required />
+                  <TextField label="Designation" name="designation" value={s.designation} />
+                  <TextField label="Department" name="department" value={s.department} />
+                  <TextField label="Joining date" name="joining_date" type="date" value={s.joining_date} />
+                  <TextField label="Monthly salary (₹)" name="monthly_salary" type="number" value={s.monthly_salary} />
+                  <SelectField label="Branch" name="branch_id" value={s.branch_id ?? ""} blank="All branches" options={companyBranches.map((b) => [b.id, b.name] as const)} hint="Staff with a branch see only that branch's students" />
+                </FormGrid>
+              </FormGroup>
+              <FormActions><button className="btn-primary">Save</button></FormActions>
+            </form>
+          </RecordEditor>
         ))}
-        <Row action={saveStaffAction}>
-          <input type="hidden" name="company" value={company} />
-          <I name="employee_code" w="w-24" required placeholder="Emp. code" />
-          <I name="full_name" w="min-w-36 flex-1" required placeholder="Full name" />
-          <I name="designation" w="w-40" placeholder="Designation" />
-          <I name="department" w="w-32" placeholder="Department" />
-          <I name="joining_date" type="date" w="w-40" placeholder="Joining date" />
-          <I name="monthly_salary" type="number" w="w-28" placeholder="Monthly ₹" />
-          <I name="email" type="email" w="w-44" placeholder="Email" />
-          <I name="phone" w="w-32" placeholder="Phone" />
-          {branchSel()}
-          <Save label="+ Add staff" />
-        </Row>
+        {!staff.length && <Empty>No staff records yet.</Empty>}
       </Card>
     </>
   );
