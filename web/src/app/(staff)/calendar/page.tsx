@@ -303,12 +303,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               <form action="/calendar" className="ml-auto flex flex-wrap gap-1.5">
                 <input type="hidden" name="view" value={view} />
                 <input type="hidden" name="date" value={date} />
-                <select name="who" defaultValue={who} aria-label="Assignee" className="rounded border-0 bg-white/15 px-2 py-1 text-xs text-white [&>option]:text-ink">
+                <select name="who" defaultValue={who} aria-label="Assignee" className="select-on-dark rounded border-0 bg-white/15 py-1 pr-7 pl-2 text-xs text-white [&>option]:text-ink">
                   <option value="all">Everyone</option>
                   <option value="me">Assigned to me</option>
                   {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
                 </select>
-                <select name="cat" defaultValue={sp.cat ?? ""} aria-label="Category" className="rounded border-0 bg-white/15 px-2 py-1 text-xs text-white [&>option]:text-ink">
+                <select name="cat" defaultValue={sp.cat ?? ""} aria-label="Category" className="select-on-dark rounded border-0 bg-white/15 py-1 pr-7 pl-2 text-xs text-white [&>option]:text-ink">
                   <option value="">All categories</option>
                   {CATEGORY_MENU.map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
                 </select>

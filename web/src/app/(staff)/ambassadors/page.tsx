@@ -156,7 +156,7 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
                         <td className="py-1.5 pr-1 text-[#1f2a44]">{s.label}</td>
                         <td className="py-1.5 pr-1">{s.target != null || s.key === "institute_feedback" || s.key === "social_media" || s.key === "referral" ? <Stepper name={`target.${s.key}`} defaultValue={Number(s.target ?? 1)} step={s.key === "social_media" ? 1000 : 1} label={`Target for ${s.label}`} /> : <span className="text-muted">–</span>}</td>
                         <td className="py-1.5 pr-1">
-                          <select name={`type.${s.key}`} defaultValue={s.reward_type} aria-label={`Reward type for ${s.label}`} className="w-24 rounded border border-line px-1 py-0.5 text-[12px] font-semibold text-orange-600">
+                          <select name={`type.${s.key}`} defaultValue={s.reward_type} aria-label={`Reward type for ${s.label}`} className="w-24 rounded border border-line py-0.5 pr-6 pl-1 text-[12px] font-semibold text-orange-600">
                             <option value="goodie">Goodie</option>
                             <option value="amount">Amount ₹</option>
                             <option value="mentorship">Mentorship</option>
