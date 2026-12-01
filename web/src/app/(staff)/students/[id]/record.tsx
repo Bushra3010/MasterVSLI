@@ -137,7 +137,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
     repo.list<Assessment>("assessments", { eq: { student_id: id }, order: { column: "taken_on", ascending: false } }).catch(() => [] as Assessment[]),
     profileP.then((x) => (x ? loadStudent360(store, id, now, x) : null)).catch(() => null),
     repo.staff().catch(() => []),
-    store.select<{ id: string }>("leads", { eq: { student_id: id }, limit: 1 }).catch(() => [] as { id: string }[]),
+    store.select<{ id: string; lead_no?: string | null; full_name: string; student_id?: string | null; archived?: boolean }>("leads", { order: { column: "created_at", ascending: false } }).catch(() => [] as { id: string; lead_no?: string | null; full_name: string; student_id?: string | null; archived?: boolean }[]),
   ]);
   if (!p) notFound();
   const s = p.student;
@@ -238,7 +238,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         clients={clients}
         contacts={contacts}
         staffOptions={staffList.filter((m) => m.active !== false || m.id === s.counsellor_id).map((m) => [m.id, m.full_name] as [string, string])}
-        leadId={leadRows[0]?.id ?? null}
+        leadId={leadRows.find((l) => l.student_id === id)?.id ?? null}
+        leadOptions={leadRows.filter((l) => l.student_id === id || (!l.student_id && !l.archived)).map((l) => [l.id, `${l.lead_no ?? "Lead"} · ${l.full_name}`] as [string, string])}
         cancelHref={`/students/${id}`}
         slots={{
           admission: <Panel title="Automatic installment schedule">{installments}</Panel>,

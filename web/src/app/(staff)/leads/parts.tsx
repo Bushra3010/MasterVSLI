@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuickSelect } from "@/components/quick-select";
 import { GraduationCap, MessageCircle, Phone, X } from "lucide-react";
 import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Badge, Empty } from "@/components/ui";
@@ -21,10 +22,8 @@ export const leadHref = (id: string, tab?: string) => `/leads/${id}${tab ? `?tab
 export function AllocationFields({ counsellors, roundRobin = true, compact = false }: { counsellors: Staff[]; roundRobin?: boolean; compact?: boolean }) {
   return (
     <FormGrid cols={compact ? 2 : 4}>
-      <SelectField label="Counsellor" name="to" required blank="Choose…">
-        {roundRobin && <option value="__round_robin">Round-robin (least loaded first)</option>}
-        {counsellors.map((c) => <option key={c.id} value={c.full_name}>{c.full_name}</option>)}
-      </SelectField>
+      <QuickSelect label="Counsellor" name="to" required blank="Choose…" kind="counsellor" placeholder="Full name of the new person"
+        options={[...(roundRobin ? [["__round_robin", "Round-robin (least loaded first)"] as [string, string]] : []), ...counsellors.map((c) => [c.full_name, c.full_name] as [string, string])]} />
       <TextField label="Deadline" name="deadline_date" type="date" min={todayISO()} />
       <TextField label="Time" name="deadline_time" type="time" value="18:00" />
       <SelectField label="Priority" name="priority" options={LEAD_PRIORITIES.map(([k, l]) => [k, l] as const)} />
@@ -78,12 +77,10 @@ export function AddLeadForm({ counsellors, admin, me, lead, details = {}, action
         <TextField label="Qualification" name="education" value={lead?.education} />
         <TextField label="College / Company" name="org" value={details.org} />
         <SelectField label="Category" name="category" value={details.category ?? "Individual"} options={withCurrent(LEAD_CATEGORIES, details.category)} />
-        <SelectField label="Source" name="source" value={lead?.source ?? "Website"} options={withCurrent(REF_SOURCES, lead?.source)} />
+        <QuickSelect label="Source" name="source" value={lead?.source ?? "Website"} blank={false} placeholder="New source" options={withCurrent(REF_SOURCES, lead?.source).map((x) => [x, x] as [string, string])} />
         {admin || !lead ? (
-          <SelectField label="Counsellor" name="assigned_to" value={owner} disabled={!admin && Boolean(lead)}>
-            <option value="__none">Unassigned</option>
-            {counsellors.map((s) => <option key={s.id} value={s.full_name}>{s.full_name}</option>)}
-          </SelectField>
+          <QuickSelect label="Counsellor" name="assigned_to" value={owner} blank={false} kind="counsellor" placeholder="Full name of the new person"
+            options={[["__none", "Unassigned"] as [string, string], ...counsellors.map((s) => [s.full_name, s.full_name] as [string, string])]} />
         ) : <TextField label="Counsellor" name="counsellor_view" value={lead.assigned_to ?? "Unassigned"} readOnly />}
         <TextField label="Next follow-up" name="next_follow_up" type="date" value={next} />
         <SelectField label="Priority" name="priority" value={lead?.priority === "urgent" ? "urgent" : lead?.priority ?? "normal"} options={lead?.priority === "urgent" ? [...PRIORITY_OPTIONS, ["urgent", "Urgent"]] : PRIORITY_OPTIONS} />
@@ -113,7 +110,7 @@ export function FollowUpForm({ leadId, back, taskId, outcome, counsellors = [], 
       <FormGrid cols={3}>
         <TextField label="Date" name="contact_date" type="date" value={today} max={today} />
         <TextField label="Time" name="contact_time" type="time" value="10:00" />
-        <SelectField label="Contacted by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <QuickSelect label="Contacted by" name="by" value={owner ?? ""} options={counsellors.map((c) => [c.full_name, c.full_name] as [string, string])} blank={owner ? false : "Me"} kind="counsellor" placeholder="Full name of the new person" />
         <SelectField label="Method" name="method" value="Phone call" options={METHODS} />
         <SelectField label="Outcome" name="result" value="Connected" options={RESULTS} />
         <SelectField label="Stage" name="outcome" required value={outcome} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, stageLabel(o.stage)] as const)} />
@@ -135,7 +132,7 @@ export function VisitForm({ leadId, back, counsellors, owner, status }: { leadId
     <form action={visitAction.bind(null, leadId)}>
       <input type="hidden" name="back" value={back} />
       <FormGrid cols={3}>
-        <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <QuickSelect label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => [c.full_name, c.full_name] as [string, string])} blank={owner ? false : "Me"} kind="counsellor" placeholder="Full name of the new person" />
         <SelectField label="Visit status" name="visit_status" value={status} options={[["visit_scheduled", "Visit scheduled"], ["visited", "Visited"]]} />
         <TextField label="Visit date" name="visit_date" type="date" value={todayISO()} required />
         <TextAreaField label="Notes" name="notes" wide="full" />
@@ -151,7 +148,7 @@ export function FeeForm({ leadId, back, counsellors, owner, fee, plan }: { leadI
     <form action={feeAction.bind(null, leadId)}>
       <input type="hidden" name="back" value={back} />
       <FormGrid cols={4}>
-        <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+        <QuickSelect label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => [c.full_name, c.full_name] as [string, string])} blank={owner ? false : "Me"} kind="counsellor" placeholder="Full name of the new person" />
         <TextField label="Fee" name="fee" type="number" min={1} value={fee ?? 90000} required />
         <TextField label="GST %" name="gst" type="number" min={0} max={28} value={18} />
         <SelectField label="Plan" name="plan" value={plan && ["Installments", "Full payment", "Pay after placement"].includes(plan) ? plan : "Installments"} options={["Installments", "Full payment", "Pay after placement"]} />

@@ -1,10 +1,11 @@
 "use client";
 
 import { useActionState, useMemo, useState, type ReactNode } from "react";
-import { FormGrid, FormSection, ReadField, SelectField, TextField } from "@/components/form-sections";
+import { FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
 import { useRecordTabs } from "@/components/record-tabs";
 import { MasterSelect } from "@/components/master-select";
+import { QuickSelect } from "@/components/quick-select";
 import { addMonths } from "@/lib/format";
 import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
 import {
@@ -108,6 +109,7 @@ export function ProfileForm({
   contacts = [],
   staffOptions = [],
   leadId,
+  leadOptions = [],
   cancelHref,
   slots = {},
 }: {
@@ -128,6 +130,8 @@ export function ProfileForm({
   staffOptions?: [string, string][];
   /** The lead this student was converted from, if any. */
   leadId?: string | null;
+  /** Leads that can be linked, as [id, "Lead no · name"]. */
+  leadOptions?: [string, string][];
   cancelHref?: string;
   /** Read-only content shown at the end of a tab's form part (e.g. the installment schedule on Admission). No forms. */
   slots?: Partial<Record<string, ReactNode>>;
@@ -517,16 +521,19 @@ export function ProfileForm({
       <div className="space-y-4">
         <Section id="master" title="Admission & course details">
           <Grid cols={4}>
-            <ReadField label="Lead ID">{leadId ? leadId.slice(0, 8).toUpperCase() : "—"}</ReadField>
-            <S label="Lead source" name="lead_source" value={s.lead_source} options={withCurrent(["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"], s.lead_source)} />
-            <S label="Admission handled by" name="counsellor_id" value={s.counsellor_id} options={staffOptions} />
-            <div>
-              <label className="label" htmlFor="course_id">Course</label>
-              <select id="course_id" name="course_id" value={courseId} onChange={(e) => { setCourseId(e.target.value); const m = String(courses.find((c) => c.id === e.target.value)?.validity_months ?? ""); setMonths(m); recompute(m); }} className="input">
-                <option value="">Select</option>
-                {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
+            {/* Lead ID: the lead this student came from; choose one to link it (its history then shows the admission). */}
+            <S label="Lead ID" name="lead_id" value={leadId ?? ""} blank="Not from a lead" options={leadOptions} />
+            <QuickSelect label="Lead source" name="lead_source" value={s.lead_source} options={withCurrent(["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"], s.lead_source).map((x) => [x, x] as [string, string])} placeholder="New lead source" />
+            <QuickSelect label="Admission handled by" name="counsellor_id" value={s.counsellor_id} options={staffOptions} kind="staff" placeholder="Full name of the staff member" />
+            <QuickSelect
+              label="Course"
+              name="course_id"
+              value={courseId}
+              options={courses.map((c) => [c.id, c.name] as [string, string])}
+              kind="course"
+              placeholder="New course name"
+              onChange={(v) => { setCourseId(v); const m = String(courses.find((c) => c.id === v)?.validity_months ?? ""); if (m) { setMonths(m); recompute(m); } }}
+            />
             <div>
               <label className="label" htmlFor="admission_date">Joining date</label>
               <input id="admission_date" name="admission_date" type="date" value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
@@ -546,8 +553,8 @@ export function ProfileForm({
               {category === "college" && <S label="College" name="college_id" value={s.college_id} options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`])} />}
               {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} />}
               {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} />}
-              <S label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`])} />
-              <S label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name])} />
+              <QuickSelect label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`] as [string, string])} kind="branch" placeholder="New branch name" />
+              <QuickSelect key={courseId} label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name] as [string, string])} kind="batch" courseId={courseId || undefined} placeholder={courseId ? "New batch name" : "Choose the course first"} />
               <S label="Mode" name="training_mode" value={s.training_mode} blank={false} options={[["online", "Online"], ["offline", "Offline"], ["hybrid", "Hybrid"]]} />
             </Grid>
           </div>

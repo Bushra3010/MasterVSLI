@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DataGrid } from "@/components/data-grid";
+import { QuickAddPerson } from "@/components/quick-add-person";
 import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";
 import { Badge, Card, Empty, Stat } from "@/components/ui";
@@ -587,6 +588,12 @@ function counsellors(c: Ctx) {
             };
           })}
         />
+      </div>
+      <div className="border-t border-line p-4">
+        <FormGroup title="Add a counsellor" first>
+          <QuickAddPerson />
+          <p className="mt-1 text-[11px] text-muted">The new person can take leads at once. Add their email, phone and salary later in Staff &amp; HR.</p>
+        </FormGroup>
       </div>
       <div className="border-t border-line p-4">
         <FormGroup title="Counsellor settings" first>

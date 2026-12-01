@@ -8,6 +8,7 @@ import { getRepo } from "@/lib/server";
 import { getStore, requireStaff } from "@/lib/session";
 import { createStudent360Repo } from "@/lib/student360";
 import { REQUEST_TONE, requestKindLabel, type Installment } from "@/lib/types";
+import { ZoomApprovals } from "./zoom-tab";
 import { decidePaymentAction, decideRequestAction, saveInterviewAction, setInterviewStatusAction } from "./actions";
 
 export const metadata = { title: "Student desk" };
@@ -16,6 +17,7 @@ const TABS = [
   ["payments", "Payment verification"],
   ["requests", "Requests & certificates"],
   ["interviews", "Interviews"],
+  ["zoom", "Zoom approvals"],
 ] as const;
 const IV_TONE = { scheduled: "blue", attended: "green", missed: "red", cancelled: "slate" } as const;
 
@@ -47,7 +49,7 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
       <PageHeader
         title="Student Desk & Approvals 360°"
         subtitle="Verify student payments, act on requests and certificates, and schedule interviews. Students see each update in their portal."
-        tabs={<ModuleTabs label="Desk sections" items={TABS.map(([k, l]) => ({ href: `/student-desk?tab=${k}`, label: <>{l} <span className="ml-1 rounded-full bg-black/15 px-1.5 text-[11px]">{count[k]}</span></>, active: k === tab }))} />}
+        tabs={<ModuleTabs label="Desk sections" items={TABS.map(([k, l]) => ({ href: `/student-desk?tab=${k}`, label: <>{l}{count[k] !== undefined && <span className="ml-1 rounded-full bg-black/15 px-1.5 text-[11px]">{count[k]}</span>}</>, active: k === tab }))} />}
       />
       <Flash sp={sp} />
       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -58,6 +60,8 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
         <Stat label="Upcoming interviews" value={upcoming.length} tone="green" />
         <Stat label="Missed, not explained" value={explained.filter((i) => !i.explanation).length} tone="red" />
       </div>
+
+      {tab === "zoom" && <ZoomApprovals db={db} sp={sp} />}
 
       {tab === "payments" && (
         <>

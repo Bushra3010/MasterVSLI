@@ -22,6 +22,14 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
     await repo.updateStudent(id, patch);
     await repo.replaceEducation(id, education);
     if (refs) await repo.setExternalRefs(id, refs);
+    // Lead ID: link the chosen lead to this student (and unlink a lead that was linked before).
+    if (form.has("lead_id")) {
+      const db = await getStore();
+      const leadId = String(form.get("lead_id") ?? "");
+      const linked = await db.select<{ id: string }>("leads", { eq: { student_id: id } });
+      for (const l of linked) if (l.id !== leadId) await db.update("leads", { id: l.id }, { student_id: null });
+      if (leadId && !linked.some((l) => l.id === leadId)) await db.update("leads", { id: leadId }, { student_id: id });
+    }
     const collegeId = (patch.category ?? current.category) === "college" ? (patch.college_id ?? current.college_id) : null;
     if (collegeId) await createProfileRepo(await getStore()).saveCollegeContacts(collegeId, contacts);
   } catch (e) {

@@ -1,9 +1,11 @@
 "use server";
 
+import { after } from "next/server";
+import { syncAfterChange } from "@/lib/integrations/zoom-registrants";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireStaff } from "@/lib/session";
+import { getServiceStore, requireStaff } from "@/lib/session";
 import { getRepo } from "@/lib/server";
 import { syncDriveToSheet } from "@/lib/integrations/google-sheets";
 import type { Channel, DriveStatus, LetterTemplate, StudentStatus } from "@/lib/types";
@@ -103,6 +105,8 @@ export async function createStudentAction(form: FormData) {
       }
     })(),
   ]);
+  // A student who already registered on Zoom is approved now that they are in the admission list.
+  after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/students");
   redirect(`/students/${s.id}`);
 }
@@ -110,18 +114,24 @@ export async function createStudentAction(form: FormData) {
 export async function setStatusAction(id: string, status: StudentStatus, reason?: string) {
   await requireStaff();
   await (await getRepo()).setStatus(id, status, reason);
+  // Keep the Zoom class registration in step (on hold / expired → denied; active again → approved).
+  after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/", "layout");
 }
 
 export async function toggleChannelAction(id: string, channel: Channel, enabled: boolean) {
   await requireStaff();
   await (await getRepo()).setChannel(id, channel, enabled);
+  // Keep the Zoom class registration in step (on hold / expired → denied; active again → approved).
+  after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/", "layout");
 }
 
 export async function renewAction(id: string, months: number) {
   await requireStaff();
   await (await getRepo()).renew(id, months);
+  // Keep the Zoom class registration in step (on hold / expired → denied; active again → approved).
+  after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/", "layout");
 }
 

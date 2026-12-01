@@ -90,8 +90,18 @@ export function createCrmRepo(db: Store) {
         else row[c] = NUMERIC.has(c) ? Number(v) : v;
       }
       const id = values.id ? String(values.id) : "";
-      if (id) await db.update(table, { id }, row);
-      else return (await db.insert<{ id: string }>(table, [row]))[0];
+      // A column the live database doesn't have yet (migration not applied) is left out instead of failing the save.
+      for (let tries = 0; ; tries++) {
+        try {
+          if (id) return void (await db.update(table, { id }, row));
+          return (await db.insert<{ id: string }>(table, [row]))[0];
+        } catch (e) {
+          const missing = /Could not find the '(\w+)' column|column "?(\w+)"? (?:of relation "?\w+"? )?does not exist/i.exec(e instanceof Error ? e.message : String(e));
+          const col = missing?.[1] ?? missing?.[2];
+          if (!col || !(col in row) || tries > 5) throw e;
+          delete row[col];
+        }
+      }
     },
     remove: (table: TableName, id: string) => db.remove(table, { id }),
 

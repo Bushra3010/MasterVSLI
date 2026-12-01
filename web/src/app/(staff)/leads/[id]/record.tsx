@@ -1,5 +1,6 @@
 import { GraduationCap, MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
+import { QuickSelect } from "@/components/quick-select";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { DataGrid } from "@/components/data-grid";
@@ -435,7 +436,7 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
             <form action="/students/new">
               <input type="hidden" name="lead" value={l.id} />
               <FormGrid cols={3}>
-                <SelectField label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => c.full_name)} blank={owner ? undefined : "Me"} />
+                <QuickSelect label="Handled by" name="by" value={owner ?? ""} options={counsellors.map((c) => [c.full_name, c.full_name] as [string, string])} blank={owner ? false : "Me"} kind="counsellor" placeholder="Full name of the new person" />
                 <SelectField label="Student category" name="category" value={details.category === "College" ? "college" : details.category === "Corporate" ? "corporate" : "normal"} options={[["normal", "Normal"], ["college", "College"], ["corporate", "Corporate"]]} />
                 <TextField label="College / Company" name="org" value={details.org} />
                 <TextField label="University / Employee ID" name="identity" />

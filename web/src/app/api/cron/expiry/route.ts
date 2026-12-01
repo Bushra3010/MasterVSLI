@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { safeEqual } from "@/lib/integrations/crypto";
 import { deliverPendingNotifications } from "@/lib/notify";
+import { syncRegistrants, zoomRegistrationConfigured } from "@/lib/integrations/zoom-registrants";
 import { getServiceFinance, getServiceRepo } from "@/lib/server";
+import { getServiceStore } from "@/lib/session";
 
 /**
  * Daily validity job. Triggered by the Cloudflare cron worker (workers/cron) with
@@ -34,7 +36,9 @@ async function run(req: Request) {
     const fin = await getServiceFinance();
     return { rent_dues_raised: await fin.raiseDues(), recurring_bills_created: await fin.generateRecurring(undefined, "daily job") };
   })().catch((e) => ({ error: String(e) }));
-  return NextResponse.json({ ok: true, processed, delivery, alerts, reminders, finance });
+  // Zoom class registration: approve active students, deny those whose validity ended or who are on hold.
+  const zoomRegistrations = zoomRegistrationConfigured() ? await syncRegistrants(getServiceStore()).catch((e) => ({ error: String(e) })) : { skipped: "Zoom not connected" };
+  return NextResponse.json({ ok: true, processed, delivery, alerts, reminders, finance, zoomRegistrations });
 }
 
 export const GET = run;

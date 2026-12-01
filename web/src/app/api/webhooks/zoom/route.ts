@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { istDate } from "@/lib/format";
 import { hmacHex, safeEqual } from "@/lib/integrations/crypto";
 import { attendanceMeetings, norm } from "@/lib/integrations/zoom";
+import { loadMatchData, registrationMeetingId, setRegistrantStatus, verdictFor, zoomRegistrationConfigured } from "@/lib/integrations/zoom-registrants";
 import { getServiceRepo } from "@/lib/server";
+import { getServiceStore } from "@/lib/session";
 
 /**
- * Zoom → attendance. Subscribe your Zoom app to:
- *   meeting.participant_joined, meeting.participant_left
+ * Zoom → attendance and registration approval. Subscribe your Zoom app to:
+ *   meeting.participant_joined, meeting.participant_left, meeting.registration_created
  * Endpoint: https://<app>/api/webhooks/zoom   Secret: ZOOM_WEBHOOK_SECRET
  * Only meetings whose topic is in ZOOM_ATTENDANCE_MEETINGS count (comma-separated; default "Regular Meeting").
  * Participants are matched by email (student_access(zoom).external_ref, then students.email), then by an enrollment
@@ -31,6 +33,17 @@ export async function POST(req: Request) {
     if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return NextResponse.json({ error: "stale" }, { status: 401 });
   } else if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
     return NextResponse.json({ error: "ZOOM_WEBHOOK_SECRET not set" }, { status: 500 });
+  }
+
+  // A new registration for the class meeting: approve an active admitted student at once, deny on hold / expired.
+  if (body.event === "meeting.registration_created") {
+    const r = body.payload?.object?.registrant ?? {};
+    const meeting = String(body.payload?.object?.id ?? "");
+    if (!zoomRegistrationConfigured() || (registrationMeetingId() && meeting && meeting !== registrationMeetingId()) || !r.email || !r.id)
+      return NextResponse.json({ ignored: "registration not for the class meeting or Zoom not connected" });
+    const v = verdictFor(r.email, await loadMatchData(getServiceStore()));
+    if (v.action !== "manual") await setRegistrantStatus(v.action, [{ id: r.id, email: r.email }]);
+    return NextResponse.json({ registrant: r.email, action: v.action, reason: v.reason });
   }
 
   if (!["meeting.participant_joined", "meeting.participant_left"].includes(body.event)) return NextResponse.json({ ignored: body.event });

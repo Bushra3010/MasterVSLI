@@ -4,6 +4,7 @@ import { ADMISSION_COMMISSION } from "@/lib/types-incentives";
 import { useMemo, useState } from "react";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
+import { QuickSelect } from "@/components/quick-select";
 import { inr, todayISO } from "@/lib/format";
 import type {
   Branch,
@@ -72,9 +73,8 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                   </FormGroup>
                   <FormGroup title="Branch">
                     <FormGrid cols={3}>
-                      <SelectField label="Branch / domain" name="branch_id" value={branches[0]?.id ?? ""} blank="—">
-                        {branches.filter((b) => b.company === "mastervlsi").map((b) => <option key={b.id} value={b.id}>{b.name}{b.domain ? ` · ${b.domain}` : ""}</option>)}
-                      </SelectField>
+                      <QuickSelect label="Branch / domain" name="branch_id" value={branches[0]?.id ?? ""} blank="—" kind="branch" placeholder="New branch name"
+                        options={branches.filter((b) => b.company === "mastervlsi").map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`] as [string, string])} />
                     </FormGrid>
                   </FormGroup>
                 </FormSection>
@@ -121,13 +121,9 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
               <FormSection title="Course & admission">
                 <FormGroup title="Course" first>
                   <FormGrid cols={4}>
-                    <div className="sm:col-span-2">
-                      <label className="label" htmlFor="adm-course">Course *</label>
-                      <select id="adm-course" name="course_id" value={courseId} onChange={(e) => changeCourse(e.target.value)} className="input">
-                        {courses.map((c) => <option key={c.id} value={c.id}>{c.name} — {inr(c.fee)}</option>)}
-                      </select>
-                    </div>
-                    <SelectField label="Batch" name="batch_id" blank="—" options={courseBatches.map((b) => [b.id, b.name] as const)} />
+                    <QuickSelect className="sm:col-span-2" label="Course" required name="course_id" value={courseId} blank={false} kind="course" placeholder="New course name"
+                      options={courses.map((c) => [c.id, `${c.name} — ${inr(c.fee)}`] as [string, string])} onChange={changeCourse} />
+                    <QuickSelect key={courseId} label="Batch" name="batch_id" blank="—" kind="batch" courseId={courseId || undefined} placeholder="New batch name" options={courseBatches.map((b) => [b.id, b.name] as [string, string])} />
                     <SelectField label="Training mode" name="training_mode" value="hybrid" options={[["online", "Online (Zoom + recordings)"], ["offline", "Offline (biometric)"], ["hybrid", "Hybrid"]]} />
                     <TextField label="Admission date" name="admission_date" type="date" value={defaults.admission_date || todayISO()} />
                     <div>
@@ -141,9 +137,9 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                 </FormGroup>
                 <FormGroup title="Source & counsellor">
                   <FormGrid cols={4}>
-                    <SelectField label="Lead source" name="lead_source" value={defaults.source} options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])]} />
+                    <QuickSelect label="Lead source" name="lead_source" value={defaults.source} blank={false} placeholder="New lead source" options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])].map((x) => [x, x] as [string, string])} />
                     <TextField label="Referred by" name="referred_by" />
-                    <SelectField id="counsellor_id" label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" options={hrStaff.map((h) => [h.id, h.full_name] as const)} />
+                    <QuickSelect label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" kind="staff" placeholder="Full name of the staff member" options={hrStaff.map((h) => [h.id, h.full_name] as [string, string])} />
                     {defaults.lead_id ? (
                       <p className="self-end text-[11px] text-muted">Commission for this lead is credited automatically to the HR it is assigned to (Lead → Interested → Visited → Admission).</p>
                     ) : (
