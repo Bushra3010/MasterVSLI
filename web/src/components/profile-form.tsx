@@ -149,7 +149,7 @@ export function ProfileForm({
   const [working, setWorking] = useState(pr.working_status || "Fresher");
   const [courseId, setCourseId] = useState(s.course_id ?? "");
   const course = courses.find((c) => c.id === courseId);
-  const [months, setMonths] = useState(String(x.validity_months ?? course?.validity_months ?? ""));
+  const [months, setMonths] = useState(String(x.validity_months ?? course?.duration_months ?? ""));
   const comp = String(x.complementary_months ?? 0);
   const [joined, setJoined] = useState(s.admission_date);
   const [validUntil, setValidUntil] = useState(s.validity_end ?? "");
@@ -174,6 +174,8 @@ export function ProfileForm({
     if (hasData(k) && !window.confirm("Remove this qualification?")) return;
     setShown((v) => v.filter((z) => z !== k));
   };
+  const rollKey: EduKey = shown.includes("M.Tech / PG") ? "M.Tech / PG" : "B.Tech / B.E";
+  const [hrRows, setHrRows] = useState<{ role?: string; name?: string; phone?: string; email?: string }[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
   const refLevels = shown.filter((k) => LEVEL_OF[k]).map((k) => ({ level: LEVEL_OF[k], key: k }));
   const [bgvRows, setBgvRows] = useState<AcademicRefRow[]>(() =>
     x.academic_refs?.length ? x.academic_refs : [{ level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }, { level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }],
@@ -342,7 +344,7 @@ export function ProfileForm({
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[70rem]">
               <thead>
-                <tr>{["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "Location", "State", "Degree / Stream", "Branch", ...(category === "college" ? ["Roll No."] : []), ""].map((h, i) => <th key={i}>{h}</th>)}</tr>
+                <tr>{["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "Location", "State", "Degree / Stream", "Branch", ...(category === "college" ? ["Roll No.", "Semester"] : []), ""].map((h, i) => <th key={i}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {EDU_ROWS.map((r, i) => {
@@ -378,8 +380,13 @@ export function ProfileForm({
                         {i === 0 ? <span className="px-1.5 text-muted">—</span> : <input name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(ev) => setEduBranch((m) => ({ ...m, [r.key]: ev.target.value }))} list="branch-list" aria-label={`${r.label} branch`} className="input" />}
                         <Keep name={`edu.${i}.end`} value={e?.end_year} />
                       </td>
-                      {/* One Roll No. for college students, on the graduation (current college) row. */}
-                      {category === "college" && (r.key === "B.Tech / B.E" ? cell("Roll No.", "ci.roll_no", x.college_info?.roll_no, "text", undefined, "w-32") : <td className="text-muted">—</td>)}
+                      {/* College students: Roll No. and current semester on the highest of UG / PG (their current course). */}
+                      {category === "college" && (r.key === rollKey ? (
+                        <>
+                          {cell("Roll No.", "ci.roll_no", x.college_info?.roll_no, "text", undefined, "w-32")}
+                          <td className="w-20"><select name="ci.semester" defaultValue={x.college_info?.semester ?? ""} aria-label="Current semester" className="input"><option value="">—</option>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map((n) => <option key={n} value={n}>{n}</option>)}</select></td>
+                        </>
+                      ) : <><td className="text-center text-muted">NA</td><td className="text-center text-muted">NA</td></>)}
                       <td className="w-10 text-center">{i === 0 ? null : <button type="button" onClick={() => removeEdu(r.key)} aria-label={`Remove ${r.label}`} className={MINUS}>−</button>}</td>
                     </tr>
                   );
@@ -462,7 +469,7 @@ export function ProfileForm({
           <Grid cols={4}>
             <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)} onChange={setWorking} />
           </Grid>
-          <div hidden={working === "Fresher"} className="mt-4">
+          <div hidden={working === "Fresher" && category !== "corporate"} className="mt-4">
             <SUB>Employment history</SUB>
             <input type="hidden" name="emp.present" value="1" />
             <RowsGrid<EmploymentRow & Record<string, string | undefined>>
@@ -513,6 +520,23 @@ export function ProfileForm({
           {pr.relocate && <input type="hidden" name="pro.relocate" value="on" />}
           <input type="hidden" name="career_objective" value={x.career_objective ?? ""} />
         </Section>
+        {category === "corporate" && (
+          <Section id="corporate-hr" title="Corporate HR contacts">
+            <RowsGrid<{ role?: string; name?: string; phone?: string; email?: string }>
+              prefix="chr"
+              max={8}
+              rows={hrRows}
+              onChange={setHrRows}
+              minWidth="min-w-[44rem]"
+              cols={[
+                { key: "role", label: "Role", options: ["HR", "Manager"], w: "w-36" },
+                { key: "name", label: "Name" },
+                { key: "phone", label: "Mobile", type: "tel" },
+                { key: "email", label: "Email", type: "email" },
+              ]}
+            />
+          </Section>
+        )}
         {slots.professional}
       </div>
     ) },
@@ -523,16 +547,17 @@ export function ProfileForm({
           <Grid cols={4}>
             {/* Lead ID: the lead this student came from; choose one to link it (its history then shows the admission). */}
             <S label="Lead ID" name="lead_id" value={leadId ?? ""} blank="Not from a lead" options={leadOptions} />
-            <QuickSelect label="Lead source" name="lead_source" value={s.lead_source} options={withCurrent(["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"], s.lead_source).map((x) => [x, x] as [string, string])} placeholder="New lead source" />
-            <QuickSelect label="Admission handled by" name="counsellor_id" value={s.counsellor_id} options={staffOptions} kind="staff" placeholder="Full name of the staff member" />
+            <QuickSelect label="Lead source" name="lead_source" value={s.lead_source} options={withCurrent(["Website", "Google", "Instagram", "LinkedIn", "WhatsApp", "Referral", "Walk-in", "College"], s.lead_source).map((x) => [x, x] as [string, string])} placeholder="New lead source" canRemove={canRemove} />
+            <QuickSelect label="Admission handled by" name="counsellor_id" value={s.counsellor_id} options={staffOptions} kind="staff" placeholder="Full name of the staff member" canRemove={canRemove} />
             <QuickSelect
               label="Course"
               name="course_id"
               value={courseId}
               options={courses.map((c) => [c.id, c.name] as [string, string])}
               kind="course"
+              canRemove={canRemove}
               placeholder="New course name"
-              onChange={(v) => { setCourseId(v); const m = String(courses.find((c) => c.id === v)?.validity_months ?? ""); if (m) { setMonths(m); recompute(m); } }}
+              onChange={(v) => { setCourseId(v); const m = String(courses.find((c) => c.id === v)?.duration_months ?? ""); if (m) { setMonths(m); recompute(m); } }}
             />
             <div>
               <label className="label" htmlFor="admission_date">Joining date</label>
@@ -550,11 +575,11 @@ export function ProfileForm({
             <SUB>Course & batch</SUB>
             <Grid cols={4}>
               <S label="Student category" name="category" value={category} blank={false} options={[["normal", "Normal Student"], ["college", "College Student"], ["corporate", "Corporate Student"]]} onChange={(v) => setCategory(v as typeof category)} />
-              {category === "college" && <S label="College" name="college_id" value={s.college_id} options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`])} />}
+              {category === "college" && <QuickSelect label="College" name="college_id" value={s.college_id} kind="college" canRemove={canRemove} placeholder="New college name" options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />}
               {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} />}
               {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} />}
-              <QuickSelect label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`] as [string, string])} kind="branch" placeholder="New branch name" />
-              <QuickSelect key={courseId} label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name] as [string, string])} kind="batch" courseId={courseId || undefined} placeholder={courseId ? "New batch name" : "Choose the course first"} />
+              <QuickSelect label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`] as [string, string])} kind="branch" placeholder="New branch name" canRemove={canRemove} />
+              <QuickSelect key={courseId} label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name] as [string, string])} kind="batch" courseId={courseId || undefined} placeholder={courseId ? "New batch name" : "Choose the course first"} canRemove={canRemove} />
               <S label="Mode" name="training_mode" value={s.training_mode} blank={false} options={[["online", "Online"], ["offline", "Offline"], ["hybrid", "Hybrid"]]} />
             </Grid>
           </div>

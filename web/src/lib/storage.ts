@@ -16,7 +16,7 @@ export const ALLOWED_TYPES: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
 };
 
-const g = globalThis as unknown as { __mvlFiles?: Map<string, { bytes: Uint8Array; type: string }> };
+const g = globalThis as unknown as { __mvlFiles?: Map<string, { bytes: Uint8Array; type: string; at?: string }> };
 const demoFiles = () => (g.__mvlFiles ??= new Map());
 const supabaseMode = () => isSupabaseConfigured();
 
@@ -30,12 +30,12 @@ export function safeFileName(name: string) {
   return cleaned || "file";
 }
 
-export async function putFile(path: string, file: File) {
+export async function putFile(path: string, file: File, opts: { upsert?: boolean } = {}) {
   if (!supabaseMode()) {
-    demoFiles().set(path, { bytes: new Uint8Array(await file.arrayBuffer()), type: file.type });
+    demoFiles().set(path, { bytes: new Uint8Array(await file.arrayBuffer()), type: file.type, at: new Date().toISOString() });
     return;
   }
-  const { error } = await supabaseAdmin().storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+  const { error } = await supabaseAdmin().storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: opts.upsert ?? false });
   if (error) throw new Error(`Upload failed: ${error.message}`);
 }
 
@@ -52,4 +52,25 @@ export async function openFile(path: string): Promise<{ url: string } | { bytes:
   if (!supabaseMode()) return demoFiles().get(path) ?? null;
   const { data, error } = await supabaseAdmin().storage.from(BUCKET).createSignedUrl(path, 120);
   return error || !data ? null : { url: data.signedUrl };
+}
+
+/** The file's bytes, read with the service role (for files the app serves itself, e.g. branding images). */
+export async function readFile(path: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+  if (!supabaseMode()) return demoFiles().get(path) ?? null;
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET).download(path);
+  if (error || !data) return null;
+  return { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type };
+}
+
+/** Files directly inside a folder, with their last-modified time. */
+export async function listFolder(folder: string): Promise<{ name: string; updatedAt: string }[]> {
+  if (!supabaseMode()) {
+    const prefix = `${folder}/`;
+    return [...demoFiles().entries()]
+      .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
+      .map(([k, v]) => ({ name: k.slice(prefix.length), updatedAt: v.at ?? "" }));
+  }
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET).list(folder, { limit: 100 });
+  if (error || !data) return [];
+  return data.filter((f) => f.id).map((f) => ({ name: f.name, updatedAt: f.updated_at ?? f.created_at ?? "" }));
 }

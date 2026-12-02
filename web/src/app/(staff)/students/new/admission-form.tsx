@@ -11,7 +11,7 @@ import type {
   Client,
   College, Batch, Course, Vendor } from "@/lib/types";
 import { createStudentAction } from "../../actions";
-import { CollegeDetails, CompanyDetails } from "./org-details";
+import { CollegeLite, CorporateLite } from "./org-lite";
 
 export type AdmissionDefaults = {
   enquiry_id?: string; lead_id?: string; source?: string; full_name?: string; email?: string; phone?: string; city?: string; course_code?: string;
@@ -19,7 +19,7 @@ export type AdmissionDefaults = {
   category?: "normal" | "college" | "corporate"; admission_date?: string; total_fee?: number; counsellor_id?: string;
 };
 
-export function AdmissionForm({ courses, batches, vendors, defaults = {}, branches = [], colleges = [], clients = [], kacha = false, designations = [], canRemove = false, hrStaff = [], meStaffId }: {
+export function AdmissionForm({ courses, batches, vendors, defaults = {}, branches = [], colleges = [], clients = [], kacha = false, canRemove = false, hrStaff = [], meStaffId }: {
   courses: Course[]; batches: Batch[]; vendors: Vendor[]; defaults?: AdmissionDefaults;
   branches?: Branch[]; colleges?: College[]; clients?: Client[]; kacha?: boolean; designations?: string[]; canRemove?: boolean; hrStaff?: { id: string; full_name: string }[]; meStaffId?: string;
 }) {
@@ -78,8 +78,8 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     </FormGrid>
                   </FormGroup>
                 </FormSection>
-                {category === "college" && <CollegeDetails colleges={colleges} canRemove={canRemove} />}
-                {category === "corporate" && <CompanyDetails clients={clients} designations={designations} canRemove={canRemove} />}
+                {category === "college" && <CollegeLite colleges={colleges} canRemove={canRemove} />}
+                {category === "corporate" && <CorporateLite clients={clients} />}
               </div>
             ),
           },
@@ -123,7 +123,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                   <FormGrid cols={4}>
                     <QuickSelect className="sm:col-span-2" label="Course" required name="course_id" value={courseId} blank={false} kind="course" placeholder="New course name"
                       options={courses.map((c) => [c.id, `${c.name} — ${inr(c.fee)}`] as [string, string])} onChange={changeCourse} />
-                    <QuickSelect key={courseId} label="Batch" name="batch_id" blank="—" kind="batch" courseId={courseId || undefined} placeholder="New batch name" options={courseBatches.map((b) => [b.id, b.name] as [string, string])} />
+                    <QuickSelect key={courseId} label="Batch" name="batch_id" blank="—" kind="batch" courseId={courseId || undefined} placeholder="New batch name" options={courseBatches.map((b) => [b.id, b.name] as [string, string])} canRemove={canRemove} />
                     <SelectField label="Training mode" name="training_mode" value="hybrid" options={[["online", "Online (Zoom + recordings)"], ["offline", "Offline (biometric)"], ["hybrid", "Hybrid"]]} />
                     <TextField label="Admission date" name="admission_date" type="date" value={defaults.admission_date || todayISO()} />
                     <div>
@@ -132,14 +132,14 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     </div>
                   </FormGrid>
                   <p className="mt-2 text-xs text-muted">
-                    Validity: {course?.validity_months ?? "—"} months from admission. Expiry reminders go out 30, 15, 7 and 1 day before.
+                    Validity: {course?.duration_months ?? "—"} months from admission (the course duration). Expiry reminders go out 30, 15, 7 and 1 day before.
                   </p>
                 </FormGroup>
                 <FormGroup title="Source & counsellor">
                   <FormGrid cols={4}>
-                    <QuickSelect label="Lead source" name="lead_source" value={defaults.source} blank={false} placeholder="New lead source" options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])].map((x) => [x, x] as [string, string])} />
+                    <QuickSelect label="Lead source" name="lead_source" value={defaults.source} blank={false} placeholder="New lead source" options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])].map((x) => [x, x] as [string, string])} canRemove={canRemove} />
                     <TextField label="Referred by" name="referred_by" />
-                    <QuickSelect label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" kind="staff" placeholder="Full name of the staff member" options={hrStaff.map((h) => [h.id, h.full_name] as [string, string])} />
+                    <QuickSelect label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" kind="staff" placeholder="Full name of the staff member" options={hrStaff.map((h) => [h.id, h.full_name] as [string, string])} canRemove={canRemove} />
                     {defaults.lead_id ? (
                       <p className="self-end text-[11px] text-muted">Commission for this lead is credited automatically to the HR it is assigned to (Lead → Interested → Visited → Admission).</p>
                     ) : (

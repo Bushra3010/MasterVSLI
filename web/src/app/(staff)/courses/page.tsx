@@ -28,7 +28,6 @@ export default async function CoursesPage() {
       <FormGroup title="Duration & fee">
         <FormGrid cols={3}>
           <TextField label="Duration (months)" name="duration_months" type="number" value={c ? c.duration_months : 6} />
-          <TextField label="Validity (months)" name="validity_months" type="number" value={c ? c.validity_months : 12} />
           <TextField label="Fee (₹)" name="fee" type="number" value={c?.fee} required={!c} />
         </FormGrid>
       </FormGroup>
@@ -78,12 +77,12 @@ export default async function CoursesPage() {
           ]}
           rows={courses.map((c) => ({
             key: c.id,
-            values: [c.code, c.name, c.duration_months, c.validity_months, c.fee, batches.filter((b) => b.course_id === c.id).length, students.filter((s) => s.course_id === c.id && s.status === "active").length],
+            values: [c.code, c.name, c.duration_months, c.duration_months, c.fee, batches.filter((b) => b.course_id === c.id).length, students.filter((s) => s.course_id === c.id && s.status === "active").length],
             cells: [
               <Link key="c" href={`/courses/${c.id}`} className="font-medium text-navy hover:text-brand">{c.code}</Link>,
               <Link key="n" href={`/courses/${c.id}`} className="text-navy hover:text-brand">{c.name}</Link>,
               c.duration_months,
-              c.validity_months,
+              c.duration_months,
               inr(c.fee),
               batches.filter((b) => b.course_id === c.id).length,
               students.filter((s) => s.course_id === c.id && s.status === "active").length,
@@ -120,7 +119,7 @@ export default async function CoursesPage() {
       <div className="mt-5 grid gap-5 2xl:grid-cols-2">
         <Card title="Edit courses" icon={<BookOpen size={15} />}>
           {courses.map((c) => (
-            <RecordEditor key={c.id} title={<Link href={`/courses/${c.id}`} className="hover:text-brand">{`${c.code} · ${c.name}`}</Link>} meta={`${c.duration_months} months · valid ${c.validity_months}m · ${inr(c.fee)}`}>
+            <RecordEditor key={c.id} title={<Link href={`/courses/${c.id}`} className="hover:text-brand">{`${c.code} · ${c.name}`}</Link>} meta={`${c.duration_months} months · ${inr(c.fee)}`}>
               <form action={saveCourseAction}>
                 <input type="hidden" name="id" value={c.id} />
                 {courseFields(c)}

@@ -21,8 +21,11 @@ import {
 import { KIND_LABEL } from "@/lib/types-rewards";
 import { careerGapRows, employmentRows, formatExperience, monthsBetween } from "@/lib/types-profile";
 import { requestKindLabel } from "@/lib/types-student360";
-import { addNoteAction, removeApplicationAction, saveApplicationAction, saveProfileAction, verifyProfileAction } from "../profile-actions";
-import { deleteDocumentAction, recordPaymentAction, renewAction, setStatusAction, toggleChannelAction, uploadDocumentAction, verifyDocumentAction } from "../../actions";
+import { addNoteAction, removeApplicationAction, saveApplicationAction, saveProfileAction, uploadCatalogueAction, verifyProfileAction } from "../profile-actions";
+import { loadCatalogue } from "@/lib/catalogue";
+import { deleteDocumentAction, renewAction, setStatusAction, toggleChannelAction, uploadDocumentAction, verifyDocumentAction } from "../../actions";
+import { enterPaymentAction, reversePaymentAction } from "../../fee-actions";
+import { ENTRY_MODES, finalPaymentId, STAGE_LABEL, STAGE_TONE, stageOf } from "@/lib/fees";
 import { PortalLoginButton } from "./portal-login";
 
 /** The student record, laid out like ERP 360's Student Management: one tab per part of the student. */
@@ -117,7 +120,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   // and the 360° summary reuses that profile instead of reading it again.
   const profileP = repo.profile(id);
   const now = nowMs();
-  const [p, applications, notes, contacts, branches, courses, batches, colleges, clients, options, me, notifications, rewards, goodies, mods, prog, tests, d360, staffList, leadRows] = await Promise.all([
+  const [p, applications, notes, contacts, branches, courses, batches, colleges, clients, options, me, notifications, rewards, goodies, mods, prog, tests, d360, staffList, catalogue, leadRows] = await Promise.all([
     profileP,
     prof.applications(id),
     prof.notes(id),
@@ -137,6 +140,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
     repo.list<Assessment>("assessments", { eq: { student_id: id }, order: { column: "taken_on", ascending: false } }).catch(() => [] as Assessment[]),
     profileP.then((x) => (x ? loadStudent360(store, id, now, x) : null)).catch(() => null),
     repo.staff().catch(() => []),
+    profileP.then((x) => loadCatalogue(x?.student.course_id)).catch(() => null),
     store.select<{ id: string; lead_no?: string | null; full_name: string; student_id?: string | null; archived?: boolean }>("leads", { order: { column: "created_at", ascending: false } }).catch(() => [] as { id: string; lead_no?: string | null; full_name: string; student_id?: string | null; archived?: boolean }[]),
   ]);
   if (!p) notFound();
@@ -150,7 +154,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const edu = (key: string) => p.education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
   const emp = employmentRows(x, pr.company);
   const gaps = careerGapRows(x);
-  const validity = x.validity_months ?? p.course?.validity_months ?? null;
+  const validity = x.validity_months ?? p.course?.duration_months ?? null;
   const access = [...p.access].sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel));
   const offers = applications.filter((a) => a.status === "selected" || a.status === "placed");
   const wa = (on?: boolean) => (on ? <span className="ml-1 text-[11px] text-emerald-700">(WhatsApp)</span> : null);
@@ -245,16 +249,36 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
           admission: <Panel title="Automatic installment schedule">{installments}</Panel>,
           training: (
             <>
-              <Panel title="Recorded video learning progress">
-                <Register
-                  head={["Topic", "Total videos", "Completed", "Progress", "Test score", "Updated"]}
-                  rows={mods.map((m) => {
-                    const pg = prog.find((r) => r.module_id === m.id);
-                    const done = Number(pg?.videos_done ?? 0);
-                    return [m.name, m.total_videos, done, `${m.total_videos ? Math.round((100 * done) / m.total_videos) : 0}%`, pg?.test_max ? `${pg.test_score ?? 0} / ${pg.test_max}` : null, fmtDate(pg?.updated_at)];
-                  })}
-                  empty="No modules for this course yet (Learning & Assessments)."
-                />
+              <Panel title={`Recorded video learning progress — ${(() => { const t = mods.reduce((a, m) => a + Number(m.total_videos || 0), 0); const d = mods.reduce((a, m) => a + Math.min(Number(m.total_videos || 0), Number(prog.find((r) => r.module_id === m.id)?.videos_done ?? 0)), 0); return t ? Math.round((100 * d) / t) : 0; })()}% completed`}>
+                {/* Part of the profile form: Completed and the student's start / end dates save with "Save All". */}
+                <input type="hidden" name="lp.present" value="1" />
+                <div className="overflow-x-auto">
+                  <table className="grid-edit min-w-[60rem] text-[13px]">
+                    <thead><tr>{["Topic", "Recording from", "Recording to", "Total videos", "Completed", "Progress", "Student start", "Student end"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {mods.map((m) => {
+                        const done = Number(prog.find((r) => r.module_id === m.id)?.videos_done ?? 0);
+                        const cat = catalogue?.topics.find((t) => t.topic.trim().toLowerCase() === m.name.trim().toLowerCase());
+                        const dates = x.learning_dates?.[m.id];
+                        const pct = m.total_videos ? Math.round((100 * Math.min(done, m.total_videos)) / m.total_videos) : 0;
+                        return (
+                          <tr key={m.id}>
+                            <td className="px-2 py-1.5 font-medium">{m.name}</td>
+                            <td className="px-2 py-1.5 text-xs">{cat?.from ?? "—"}</td>
+                            <td className="px-2 py-1.5 text-xs">{cat?.to ?? "—"}</td>
+                            <td className="px-2 py-1.5 tabular-nums">{m.total_videos}</td>
+                            <td className="w-24"><input name={`lp.${m.id}.done`} type="number" min={0} max={m.total_videos || undefined} defaultValue={done} aria-label={`${m.name} completed`} className="input" /></td>
+                            <td className="px-2 py-1.5"><div className="flex items-center gap-1.5"><div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-[#c65d25]" style={{ width: `${pct}%` }} /></div><span className="tabular-nums text-xs">{pct}%</span></div></td>
+                            <td className="w-36"><input name={`lp.${m.id}.start`} type="date" defaultValue={dates?.start ?? ""} aria-label={`${m.name} student start`} className="input" /></td>
+                            <td className="w-36"><input name={`lp.${m.id}.end`} type="date" defaultValue={dates?.end ?? ""} aria-label={`${m.name} student end`} className="input" /></td>
+                          </tr>
+                        );
+                      })}
+                      {!mods.length && <tr><td colSpan={8} className="px-2 py-2 text-muted">No topics yet — upload the office video catalogue below.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-1 text-[11px] text-muted">{catalogue ? `Catalogue: ${catalogue.videos} videos in ${catalogue.topics.length} topics, uploaded ${fmtDate(catalogue.uploaded_at)}.` : "No catalogue uploaded for this course yet."} Progress = videos completed ÷ total videos.</p>
               </Panel>
               <Panel title="Mock tests & assessments">
                 <Register head={["Test", "Date", "Marks obtained", "Total marks"]} rows={tests.map((t) => [t.title, fmtDate(t.taken_on), t.marks, t.max_marks])} empty="No mock tests recorded." />
@@ -272,6 +296,21 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             empty="No attachment selected."
           />
           <UploadForm action={uploadDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
+        </Panel>
+      </TabPanel>
+
+      <TabPanel id="training" className="mb-4">
+        <Panel title="Office video catalogue">
+          {s.course_id ? (
+            <form action={uploadCatalogueAction.bind(null, s.course_id, s.id)} className="flex flex-wrap items-end gap-3 text-[13px]">
+              <div>
+                <label className="label" htmlFor="catalogue">Excel-exported CSV (Topic, Title, Date) for {p.course?.name ?? "this course"}</label>
+                <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" required className="input" />
+              </div>
+              <button className="btn-primary">Upload catalogue</button>
+              <span className="text-[11px] text-muted">One row per recorded video. Topics become the course&apos;s modules, with their video counts and recording dates, for every student of the course.</span>
+            </form>
+          ) : <p className="text-[13px] text-muted">Set the student&apos;s course in Admission first.</p>}
         </Panel>
       </TabPanel>
 
@@ -452,13 +491,11 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
                     <td className="px-2 py-1.5">{i.sub_vendor?.name ?? "Direct"}</td>
                     <td className="px-2 py-1.5"><StatusBadge status={i.status} /></td>
                     <td className="px-2 py-1.5">
+                      {/* Opens "Record a payment" for this installment (mode, UTR and screenshot are entered there). */}
                       {i.status !== "paid" && (
-                        <form action={recordPaymentAction} className="inline">
-                          <input type="hidden" name="installment_id" value={i.id} />
-                          <input type="hidden" name="amount" value={Number(i.amount) - Number(i.paid_amount)} />
-                          <input type="hidden" name="mode" value="UPI" />
-                          <button className="text-[12px] font-medium text-navy underline hover:text-brand" title={`Record full payment of ₹${Number(i.amount) - Number(i.paid_amount)}`}>Mark paid</button>
-                        </form>
+                        <a href={`/students/${s.id}?tab=finance&pay=${i.id}#record-payment`} className="text-[12px] font-medium text-navy underline hover:text-brand" title={`Record the payment of ₹${Number(i.amount) - Number(i.paid_amount)} for this installment`}>
+                          {me?.role === "super_admin" ? "Mark paid" : "Record payment"}
+                        </a>
                       )}
                     </td>
                   </tr>
@@ -467,10 +504,65 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-[12px] text-muted">Part payments, references and receipts: <Link href="/fees" className="text-brand underline">Fees Management</Link>.</p>
+          <p className="mt-2 text-[12px] text-muted">Every payment needs a super admin&apos;s approval: staff entries wait for it; a super admin&apos;s entry is final. All payments: <Link href="/fees" className="text-brand underline">Fees Management</Link>.</p>
+        </Panel>
+        {/* Office entry of a payment (any installment, part payments, UTR and screenshot). */}
+        <Panel title="Record a payment">
+          <div id="record-payment" className="scroll-mt-24" />
+          {typeof sp.fee === "string" && <div role="status" className="mb-3 rounded-[9px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{sp.fee}</div>}
+          {typeof sp.fee_error === "string" && <div role="alert" className="mb-3 rounded-[9px] border border-red-200 bg-red-50 p-3 text-sm text-red-800">{sp.fee_error}</div>}
+          {p.installments.some((i) => i.status !== "paid") ? (
+            <form action={enterPaymentAction.bind(null, s.id)} encType="multipart/form-data">
+              <FormGrid cols={3}>
+                <SelectField id="pay-installment" label="Installment" name="installment_id" required value={typeof sp.pay === "string" ? sp.pay : undefined}>
+                  {p.installments.filter((i) => i.status !== "paid").map((i) => <option key={i.id} value={i.id}>#{i.seq} · due {fmtDate(i.due_date)} · balance {inr(Number(i.amount) - Number(i.paid_amount))}</option>)}
+                </SelectField>
+                <TextField id="pay-amount" label="Amount ₹" name="amount" type="number" min={1} step="0.01" required value={(() => { const i = p.installments.find((x) => x.id === sp.pay && x.status !== "paid") ?? p.installments.find((x) => x.status !== "paid"); return i ? Number(i.amount) - Number(i.paid_amount) : ""; })()} />
+                <SelectField id="pay-mode" label="Mode" name="mode" options={ENTRY_MODES} />
+                <TextField id="pay-ref" label="UTR / reference" name="reference" maxLength={80} placeholder="Required unless cash" />
+                <TextField id="pay-on" label="Paid on" name="paid_on" type="date" value={todayISO()} max={todayISO()} />
+                <div><label className="label" htmlFor="pay-proof">Payment screenshot (optional)</label><input id="pay-proof" name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="input" /></div>
+                <TextField id="pay-note" label="Note" name="pay_note" maxLength={300} wide="full" />
+              </FormGrid>
+              <FormActions note={me?.role === "super_admin" ? "Your entry is the final approval: the paid amount and receipt update at once." : "Saved with your staff approval; the balance and receipt change after a super admin's final approval."}>
+                <button className="btn-primary">Record payment</button>
+              </FormActions>
+            </form>
+          ) : <p className="text-[13px] text-muted">All installments are paid.</p>}
+        </Panel>
+        {/* Every submission: from the student portal (with their screenshot) or entered by the office, with its approval stage. */}
+        <Panel title={`Payments submitted by the student or entered by the office (${(d360?.submissions ?? []).length})`}>
+          <Register
+            head={["Paid on", "Amount", "Mode · ref", "Screenshot", "Stage", ""]}
+            rows={(d360?.submissions ?? []).map((x) => [
+              fmtDate(x.paid_on), inr(Number(x.amount)), <span key="m">{x.mode}{x.reference ? ` · ${x.reference}` : ""}{x.note && <span className="block text-[11px] text-muted">{x.note}</span>}</span>,
+              x.document_id ? <a key="v" href={`/api/documents/${x.document_id}`} target="_blank" rel="noreferrer" className="text-brand underline">View</a> : "—",
+              <span key="s"><Badge tone={STAGE_TONE[stageOf(x)]}>{STAGE_LABEL[stageOf(x)]}</Badge>{x.office_note && <span className="block max-w-72 text-[11px] text-muted">{x.office_note}</span>}</span>,
+              x.status === "pending" ? <Link key="a" href="/student-desk?tab=payments" className="text-xs font-medium text-brand underline">Verify →</Link> : null,
+            ])}
+            empty="Nothing submitted yet."
+          />
         </Panel>
         <Panel title="Payments & receipts">
-          <Register head={["Date", "Amount", "Mode", "Reference", "Receipt"]} rows={p.payments.map((pay) => [fmtDate(pay.paid_at), inr(pay.amount), pay.mode, pay.reference, <Link key="r" href={`/fees/receipt/${pay.id}`} className="text-brand underline">Receipt</Link>])} empty="No payments yet." />
+          <Register
+            head={["Date", "Amount", "Mode", "Reference", "Screenshot", "Receipt", ...(me?.role === "super_admin" ? ["Reverse (super admin)"] : [])]}
+            rows={p.payments.map((pay) => {
+              const proof = d360?.submissions.find((x) => x.payment_id === pay.id)?.document_id;
+              return [
+                fmtDate(pay.paid_at), inr(pay.amount), pay.mode, pay.reference,
+                proof ? <a key="v" href={`/api/documents/${proof}`} target="_blank" rel="noreferrer" className="text-brand underline">View</a> : "—",
+                <Link key="r" href={`/fees/receipt/${pay.id}`} className="text-brand underline">{pay.id === finalPaymentId(p.fee, p.payments) ? "Tax invoice" : "Receipt"}</Link>,
+                ...(me?.role === "super_admin" ? [
+                  <form key="x" action={reversePaymentAction.bind(null, pay.id)} className="flex items-center gap-1">
+                    <input type="hidden" name="back" value={`/students/${s.id}?tab=finance`} />
+                    <input name="reason" required minLength={3} placeholder="Reason" aria-label="Reason to reverse" className="input w-32 py-1 text-xs" />
+                    <button className="btn border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">Reverse</button>
+                  </form>,
+                ] : []),
+              ];
+            })}
+            empty="No payments yet."
+          />
         </Panel>
       </TabPanel>
 

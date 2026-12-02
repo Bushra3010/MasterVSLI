@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getStore, requireStaff } from "@/lib/session";
+import { approvePayment, rejectPayment } from "@/lib/fees";
 import { createStudent360Repo } from "@/lib/student360";
 import { istToUtc, type InterviewStatus, type RequestStatus } from "@/lib/types";
 
@@ -10,15 +11,16 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const done = (tab: string, msg: string, ok = true): never => redirect(`/student-desk?tab=${tab}&${ok ? "saved" : "error"}=${encodeURIComponent(msg)}`);
 const repo = async () => createStudent360Repo(await getStore());
 
+/** Approve (staff layer, or final for a super admin) or reject a payment submission. */
 export async function decidePaymentAction(id: string, approve: boolean, form: FormData) {
   const s = await requireStaff();
-  try {
-    await (await repo()).decideSubmission(id, approve, s.name, str(form, "office_note").slice(0, 300));
-  } catch (e) {
-    done("payments", e instanceof Error ? e.message : "Could not update the payment", false);
-  }
+  const actor = { role: s.role, name: s.name };
+  const note = str(form, "office_note").slice(0, 300) || undefined;
+  const db = await getStore();
+  const res = approve ? await approvePayment(db, actor, id, note) : await rejectPayment(db, actor, id, note);
+  if (!res.ok) done("payments", res.message, false);
   revalidatePath("/", "layout");
-  done("payments", approve ? "Payment approved — the receipt is now available to the student." : "Payment rejected.");
+  done("payments", !approve ? "Payment rejected." : "final" in res && res.final ? "Payment approved — the receipt is now available to the student." : "Staff approval saved. The payment now waits for a super admin's final approval.");
 }
 
 export async function decideRequestAction(id: string, form: FormData) {

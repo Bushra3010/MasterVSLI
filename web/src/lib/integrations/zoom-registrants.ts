@@ -1,6 +1,7 @@
 import "server-only";
 import type { Store } from "../store/types";
 import type { AccessRow, Student } from "../types";
+import { integrationSettings } from "./settings";
 
 /**
  * Zoom meeting registration ↔ admissions.
@@ -17,28 +18,37 @@ export type RegistrantStatus = "pending" | "approved" | "denied";
 export interface Registrant { id: string; email: string; first_name?: string; last_name?: string; create_time?: string; status: RegistrantStatus }
 export type Verdict = { action: "approve" | "deny" | "manual"; student?: Student; reason: string };
 
-const env = (k: string) => process.env[k]?.trim() || "";
-export const zoomRegistrationConfigured = () => Boolean(env("ZOOM_ACCOUNT_ID") && env("ZOOM_CLIENT_ID") && env("ZOOM_CLIENT_SECRET") && env("ZOOM_REGISTRATION_MEETING_ID"));
+/** Zoom app credentials and the class meeting: Cloudflare variables, else what the admin saved in the ERP. */
+export async function zoomConfig() {
+  const s = await integrationSettings();
+  const c = { accountId: s.zoom_account_id ?? "", clientId: s.zoom_client_id ?? "", clientSecret: s.zoom_client_secret ?? "", meetingId: (s.zoom_meeting_id ?? "").replace(/\D/g, "") };
+  return c.accountId && c.clientId && c.clientSecret && c.meetingId ? c : null;
+}
+export const zoomRegistrationConfigured = async () => Boolean(await zoomConfig());
 /** No database configured = the local demo, where a practice list stands in for Zoom. Live without credentials = not connected. */
 const demoMode = () => !process.env.NEXT_PUBLIC_SUPABASE_URL;
-export const zoomRegistrationAvailable = () => zoomRegistrationConfigured() || demoMode();
-export const registrationMeetingId = () => env("ZOOM_REGISTRATION_MEETING_ID").replace(/\D/g, "");
+export const zoomRegistrationAvailable = async () => (await zoomRegistrationConfigured()) || demoMode();
+export const registrationMeetingId = async () => (await zoomConfig())?.meetingId ?? (await integrationSettings()).zoom_meeting_id ?? "";
 const lc = (s?: string | null) => (s ?? "").trim().toLowerCase();
 
 // ---------------------------------------------------------------- Zoom API
-let cached: { token: string; until: number } | null = null;
+let cached: { token: string; until: number; key: string } | null = null;
 async function token() {
-  if (cached && cached.until > Date.now()) return cached.token;
-  const basic = btoa(`${env("ZOOM_CLIENT_ID")}:${env("ZOOM_CLIENT_SECRET")}`);
-  const r = await fetch(`https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(env("ZOOM_ACCOUNT_ID"))}`, {
+  const c = await zoomConfig();
+  if (!c) throw new Error("Zoom is not connected yet.");
+  const key = `${c.accountId}:${c.clientId}`;
+  if (cached && cached.key === key && cached.until > Date.now()) return cached.token;
+  const basic = btoa(`${c.clientId}:${c.clientSecret}`);
+  const r = await fetch(`https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(c.accountId)}`, {
     method: "POST", headers: { authorization: `Basic ${basic}` },
   });
-  if (!r.ok) throw new Error(`Zoom sign-in failed (${r.status}). Check ZOOM_ACCOUNT_ID / ZOOM_CLIENT_ID / ZOOM_CLIENT_SECRET.`);
+  if (!r.ok) throw new Error(`Zoom sign-in failed (${r.status}). Check the Account ID, Client ID and Client Secret.`);
   const j = (await r.json()) as { access_token: string; expires_in: number };
-  cached = { token: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000 };
+  cached = { token: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000, key };
   return j.access_token;
 }
-async function zoom(path: string, init: RequestInit = {}) {
+/** Calls the Zoom API with the server-to-server app. */
+export async function zoom(path: string, init: RequestInit = {}) {
   const r = await fetch(`https://api.zoom.us/v2${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
   if (!r.ok) throw new Error(`Zoom ${init.method ?? "GET"} ${path.split("?")[0]} failed (${r.status}): ${(await r.text()).slice(0, 200)}`);
   return r.status === 204 ? null : r.json();
@@ -53,14 +63,14 @@ const demoList = (students: Student[]) =>
   ]);
 
 export async function listRegistrants(status: RegistrantStatus, demoStudents: Student[] = []): Promise<Registrant[]> {
-  if (!zoomRegistrationConfigured()) {
+  if (!(await zoomRegistrationConfigured())) {
     if (!demoMode()) throw new Error("Zoom is not connected yet.");
     return demoList(demoStudents).filter((r) => r.status === status);
   }
   const out: Registrant[] = [];
   let next = "";
   for (let page = 0; page < 20; page++) {
-    const j = (await zoom(`/meetings/${registrationMeetingId()}/registrants?status=${status}&page_size=300${next ? `&next_page_token=${next}` : ""}`)) as { registrants?: Omit<Registrant, "status">[]; next_page_token?: string };
+    const j = (await zoom(`/meetings/${await registrationMeetingId()}/registrants?status=${status}&page_size=300${next ? `&next_page_token=${next}` : ""}`)) as { registrants?: Omit<Registrant, "status">[]; next_page_token?: string };
     out.push(...(j.registrants ?? []).map((r) => ({ ...r, status })));
     next = j.next_page_token ?? "";
     if (!next) break;
@@ -71,13 +81,13 @@ export async function listRegistrants(status: RegistrantStatus, demoStudents: St
 /** Approve / deny (Zoom takes up to 30 people per call). */
 export async function setRegistrantStatus(action: "approve" | "deny", people: { id: string; email: string }[]) {
   if (!people.length) return;
-  if (!zoomRegistrationConfigured()) {
+  if (!(await zoomRegistrationConfigured())) {
     if (!demoMode()) throw new Error("Zoom is not connected yet.");
     for (const p of people) { const r = demo?.find((x) => x.id === p.id); if (r) r.status = action === "approve" ? "approved" : "denied"; }
     return;
   }
   for (let i = 0; i < people.length; i += 30)
-    await zoom(`/meetings/${registrationMeetingId()}/registrants/status`, { method: "PUT", body: JSON.stringify({ action, registrants: people.slice(i, i + 30) }) });
+    await zoom(`/meetings/${await registrationMeetingId()}/registrants/status`, { method: "PUT", body: JSON.stringify({ action, registrants: people.slice(i, i + 30) }) });
 }
 
 // ---------------------------------------------------------------- matching
@@ -116,6 +126,6 @@ export async function syncRegistrants(db: Store) {
 
 /** Best-effort sync after a student's status or Zoom access changes; never blocks the change itself. */
 export async function syncAfterChange(db: Store) {
-  if (!zoomRegistrationConfigured()) return;
+  if (!(await zoomRegistrationConfigured())) return;
   await syncRegistrants(db).catch((e) => console.error("Zoom registrant sync failed:", e));
 }

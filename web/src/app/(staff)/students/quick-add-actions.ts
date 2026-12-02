@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { getRepo } from "@/lib/server";
-import { getStore, requireStaff } from "@/lib/session";
-import type { Batch, Branch, Course, Staff } from "@/lib/types";
+import { getStore, isAdmin, requireStaff } from "@/lib/session";
+import type { Batch, Branch, College, Course, Lead, Staff, Student } from "@/lib/types";
 
 /** Result of adding a new entry to a dropdown's list from a form ("+" next to the dropdown). */
 export type QuickAddResult = { ok: boolean; value?: string; label?: string; message?: string };
 /** `counsellor` adds a staff member who takes leads (marked as a counsellor) and returns their name, as lead allocation uses names. */
-export type QuickAddKind = "course" | "batch" | "branch" | "staff" | "counsellor";
+export type QuickAddKind = "course" | "batch" | "branch" | "staff" | "counsellor" | "college";
 
 const clean = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 120);
 
@@ -33,7 +33,7 @@ export async function quickAddAction(kind: QuickAddKind, rawName: string, course
       const base = name.split(" ").map((w) => w[0]).join("").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6) || "CRS";
       let code = base;
       for (let n = 2; courses.some((c) => c.code.toUpperCase() === code); n++) code = `${base}${n}`;
-      const [row] = await db.insert<Course>("courses", [{ code, name, duration_months: 6, validity_months: 12, fee: 0 }]);
+      const [row] = await db.insert<Course>("courses", [{ code, name, duration_months: 6, validity_months: 6, fee: 0 }]);
       revalidatePath("/", "layout");
       return { ok: true, value: row?.id, label: name };
     }
@@ -42,6 +42,13 @@ export async function quickAddAction(kind: QuickAddKind, rawName: string, course
       const found = (await repo.batches()).find((b) => b.course_id === courseId && same(b.name));
       if (found) return { ok: true, value: found.id, label: found.name };
       const [row] = await db.insert<Batch>("batches", [{ course_id: courseId, name, mode: "hybrid" }]);
+      revalidatePath("/", "layout");
+      return { ok: true, value: row?.id, label: name };
+    }
+    if (kind === "college") {
+      const found = (await repo.list<College>("colleges")).find((c) => same(c.name));
+      if (found) return { ok: true, value: found.id, label: found.name };
+      const [row] = await db.insert<College>("colleges", [{ name, status: "prospect" }]);
       revalidatePath("/", "layout");
       return { ok: true, value: row?.id, label: name };
     }
@@ -70,5 +77,57 @@ export async function quickAddAction(kind: QuickAddKind, rawName: string, course
     return added ? pick(added) : { ok: false, message: "Could not add the staff member." };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not add" };
+  }
+}
+
+/**
+ * "−" next to a dropdown: removes the chosen entry from its list. Admins only.
+ * A course, batch, branch or college is deleted only when nothing uses it; a person is deactivated (never deleted), so
+ * every lead, task and record they worked on keeps their name.
+ */
+export async function quickRemoveAction(kind: QuickAddKind, value: string): Promise<QuickAddResult> {
+  const me = await requireStaff();
+  if (!isAdmin(me)) return { ok: false, message: "Only admins can remove entries from a list." };
+  if (!value) return { ok: false, message: "Choose the entry to remove." };
+  const db = await getStore();
+  const inUse = (n: number, what: string) => ({ ok: false, message: `Can't remove: ${n} ${what}${n === 1 ? "" : "s"} still use${n === 1 ? "s" : ""} it. Change ${n === 1 ? "it" : "them"} first.` });
+  try {
+    if (kind === "staff" || kind === "counsellor") {
+      const staff = await db.select<Staff>("staff");
+      const s = staff.find((x) => (kind === "counsellor" ? x.full_name === value : x.id === value));
+      if (!s) return { ok: false, message: "Person not found." };
+      await db.update<Staff>("staff", { id: s.id }, kind === "counsellor" ? { counsellor: false, active: false } : { active: false });
+      revalidatePath("/", "layout");
+      return { ok: true, value, label: `${s.full_name} deactivated (history kept).` };
+    }
+    const students = await db.select<Student>("students");
+    if (kind === "course") {
+      const [batches, leads] = await Promise.all([db.select<Batch>("batches", { eq: { course_id: value } }), db.select<Lead>("leads")]);
+      const course = (await db.select<Course>("courses", { eq: { id: value } }))[0];
+      const n = students.filter((x) => x.course_id === value).length;
+      if (n) return inUse(n, "student");
+      if (batches.length) return inUse(batches.length, "batch");
+      if (course && leads.some((l) => l.course_code === course.code)) return inUse(leads.filter((l) => l.course_code === course.code).length, "lead");
+      await db.remove("courses", { id: value });
+    } else if (kind === "batch") {
+      const n = students.filter((x) => x.batch_id === value).length;
+      if (n) return inUse(n, "student");
+      await db.remove("batches", { id: value });
+    } else if (kind === "branch") {
+      const n = students.filter((x) => x.branch_id === value).length;
+      if (n) return inUse(n, "student");
+      const staff = (await db.select<Staff>("staff")).filter((x) => (x as Staff & { branch_id?: string | null }).branch_id === value).length;
+      if (staff) return inUse(staff, "staff member");
+      await db.remove("branches", { id: value });
+    } else if (kind === "college") {
+      const n = students.filter((x) => x.college_id === value).length;
+      if (n) return inUse(n, "student");
+      await db.remove("colleges", { id: value });
+    }
+    revalidatePath("/", "layout");
+    return { ok: true, value };
+  } catch (e) {
+    // e.g. contacts, MoUs or drives still linked in the database.
+    return { ok: false, message: `Can't remove: it is still linked to other records (${e instanceof Error ? e.message.slice(0, 120) : "in use"}).` };
   }
 }

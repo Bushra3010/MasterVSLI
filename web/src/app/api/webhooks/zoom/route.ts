@@ -39,7 +39,8 @@ export async function POST(req: Request) {
   if (body.event === "meeting.registration_created") {
     const r = body.payload?.object?.registrant ?? {};
     const meeting = String(body.payload?.object?.id ?? "");
-    if (!zoomRegistrationConfigured() || (registrationMeetingId() && meeting && meeting !== registrationMeetingId()) || !r.email || !r.id)
+    const classMeeting = await registrationMeetingId();
+    if (!(await zoomRegistrationConfigured()) || (classMeeting && meeting && meeting !== classMeeting) || !r.email || !r.id)
       return NextResponse.json({ ignored: "registration not for the class meeting or Zoom not connected" });
     const v = verdictFor(r.email, await loadMatchData(getServiceStore()));
     if (v.action !== "manual") await setRegistrantStatus(v.action, [{ id: r.id, email: r.email }]);
@@ -50,7 +51,8 @@ export async function POST(req: Request) {
 
   const obj = body.payload?.object ?? {};
   // Attendance is taken only from the class meeting(s), e.g. "Regular Meeting".
-  if (!attendanceMeetings().includes(norm(obj.topic))) return NextResponse.json({ ignored: `meeting "${obj.topic ?? ""}" is not an attendance meeting` });
+  const isClassMeeting = String(obj.id ?? "").replace(/\D/g, "") === (await registrationMeetingId());
+  if (!isClassMeeting && !attendanceMeetings().includes(norm(obj.topic))) return NextResponse.json({ ignored: `meeting "${obj.topic ?? ""}" is not an attendance meeting` });
   const p = obj.participant ?? {};
   const email: string | undefined = p.email || undefined;
   const display: string = p.user_name ?? "";

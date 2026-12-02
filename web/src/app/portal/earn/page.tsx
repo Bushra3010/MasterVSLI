@@ -10,7 +10,7 @@ import { MENTOR_DOMAINS, rewardText, SOCIAL_PLATFORMS } from "@/lib/types-reward
 import { CheckField, FormActions, FormGrid, FormGroup, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { PageHeader } from "@/components/ui";
 import { EarnTabs } from "./tabs";
-import { applyMentorshipAction, reportIncidentAction, submitFeedbackAction, submitReferralAction, submitSocialAction } from "../actions";
+import { applyMentorshipAction, reportIncidentAction, submitFeedbackAction, submitReferralAction, submitSocialAction, submitVideoReviewAction } from "../actions";
 
 export const metadata = { title: "Earn & Rewards" };
 
@@ -245,7 +245,21 @@ export default async function EarnPage({ searchParams }: { searchParams: Promise
                     <FormActions>
                       <button disabled={!open("google_review")} className={submitBtn}>Submit Google review</button>
                     </FormActions>
-                    <ul className="space-y-1 pt-1">{rows.filter((r) => r.kind === "review").slice(0, 4).map((r) => <li key={r.id} className="flex justify-between text-xs"><span>{fmtDate(r.created_at)}</span>{statusPill(r)}</li>)}</ul>
+                    <ul className="space-y-1 pt-1">{rows.filter((r) => r.kind === "review").slice(0, 4).map((r) => <li key={r.id} className="flex justify-between text-xs"><span>{fmtDate(r.created_at)}{r.data?.variant === "google_video" ? " · Google + video" : ""}</span>{statusPill(r)}</li>)}</ul>
+                  </form>
+                )}
+                {tab === "review" && (
+                  <form id="video-review" action={submitVideoReviewAction} className="mt-4 scroll-mt-20 rounded-[8px] border border-orange-200 bg-orange-50/60 p-3 text-sm">
+                    <div className="mb-2 flex items-center gap-2 font-semibold text-[#1f2a44]"><Gift size={18} className="text-orange-400" /> Google review + video review → collect goodies</div>
+                    <p className="mb-3 text-[13px] text-[#475569]">Give your feedback on Google and record a short video review of your experience. Share both links — once the office verifies them, your goodies are ready to collect at the office.</p>
+                    <FormGrid cols={1}>
+                      <TextField label="Google review link" name="proof_url" type="url" required placeholder="https://g.co/kgs/…" />
+                      <TextField label="Video review link" name="video_url" type="url" required placeholder="YouTube, Instagram or Google Drive link" />
+                      <TextField label="Note (optional)" name="text" maxLength={300} />
+                    </FormGrid>
+                    <FormActions>
+                      <button disabled={!open("google_review")} className={submitBtn}>Submit for goodies</button>
+                    </FormActions>
                   </form>
                 )}
               </div>

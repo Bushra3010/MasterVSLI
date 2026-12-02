@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+import { safeEqual } from "@/lib/integrations/crypto";
+import { importTeamViewerAttendance, importZoomAttendance } from "@/lib/integrations/attendance-import";
+import { integrationSettings } from "@/lib/integrations/settings";
+import { syncRegistrants, zoomRegistrationConfigured } from "@/lib/integrations/zoom-registrants";
+import { getServiceRepo } from "@/lib/server";
+import { getServiceStore } from "@/lib/session";
+
+/**
+ * Every 10 minutes (Cloudflare cron worker, Authorization: Bearer $CRON_SECRET):
+ * Zoom registrants approved / denied against admissions, then Zoom and TeamViewer attendance pulled in.
+ */
+async function run(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !safeEqual(req.headers.get("authorization") ?? "", `Bearer ${secret}`)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const db = getServiceStore();
+  const repo = getServiceRepo();
+  const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
+  const zoomOn = await zoomRegistrationConfigured();
+  const tvOn = Boolean((await integrationSettings()).teamviewer_token);
+  const [registrants, zoomAttendance, teamviewer] = await Promise.all([
+    zoomOn ? syncRegistrants(db).catch(err) : { skipped: "Zoom not connected" },
+    zoomOn ? importZoomAttendance(db, repo, 1).catch(err) : { skipped: "Zoom not connected" },
+    tvOn ? importTeamViewerAttendance(db, repo, 1).catch(err) : { skipped: "TeamViewer not connected" },
+  ]);
+  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer });
+}
+export const GET = run;
+export const POST = run;

@@ -4,9 +4,13 @@ import { Badge, Card, ModuleTabs, PageHeader, Stat, StatusBadge } from "@/compon
 import { fmtDate, inr, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import { getSession, isSuperAdmin } from "@/lib/session";
+import { Flash } from "@/components/student360";
+import { finalPaymentId, STAGE_LABEL, STAGE_TONE, stageOf } from "@/lib/fees";
+import type { PaymentSubmission } from "@/lib/types";
 import { feeDues } from "@/lib/reminders";
 import { ReminderForm } from "./reminder-form";
 import { recordPaymentAction } from "../actions";
+import { reversePaymentAction } from "../fee-actions";
 import { cancelPaymentRequestAction, confirmPaymentRequestAction } from "../module-actions";
 
 export const metadata = { title: "Fees management" };
@@ -17,12 +21,26 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
   const superAdmin = isSuperAdmin(await getSession());
   const account = sp.account === "kacha" && superAdmin ? "kacha" : "paka";
   const repo = await getRepo();
-  const [{ vendors, allocations, installments, payments, students }, requests, dues] = await Promise.all([repo.ledger(account), repo.paymentRequests(), feeDues(repo, "all")]);
+  const [{ vendors, allocations, installments, payments, students }, requests, dues, subs] = await Promise.all([
+    repo.ledger(account), repo.paymentRequests(), feeDues(repo, "all"),
+    repo.list<PaymentSubmission>("payment_submissions", { order: { column: "created_at", ascending: false } }).catch(() => [] as PaymentSubmission[]),
+  ]);
   const openRequests = requests.filter((r) => r.status === "created");
   const student = new Map(students.map((s) => [s.id, s]));
   const vendor = new Map(vendors.map((v) => [v.id, v]));
   const allocVendor = new Map(allocations.map((a) => [a.id, a.vendor_id]));
   const today = todayISO();
+  const instIds = new Set(installments.map((i) => i.id));
+  const awaiting = subs.filter((x) => x.status === "pending" && (!x.installment_id || instIds.has(x.installment_id)));
+  const proofOf = new Map(subs.filter((x) => x.payment_id && x.document_id).map((x) => [x.payment_id!, x.document_id!]));
+  // The payment that cleared a student's balance is billed as the GST tax invoice; the others get payment receipts.
+  const invoiceIds = new Set(
+    [...new Set(payments.map((p) => p.student_id))].map((sid) => {
+      const own = installments.filter((i) => i.student_id === sid);
+      const balance = own.reduce((a, i) => a + Number(i.amount) - Number(i.paid_amount), 0);
+      return own.length ? finalPaymentId({ balance }, payments.filter((p) => p.student_id === sid)) : null;
+    }).filter(Boolean) as string[],
+  );
 
   const total = installments.reduce((a, i) => a + Number(i.amount), 0);
   const paid = installments.reduce((a, i) => a + Number(i.paid_amount), 0);
@@ -67,6 +85,7 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
           />
         }
       />
+      <Flash sp={sp} />
       <p className={`mb-4 rounded-[9px] border px-3 py-2 text-xs ${account === "kacha" ? "border-orange-200 bg-orange-50 text-orange-800" : "border-[#dce4ed] bg-white text-muted"}`}>
         {account === "kacha" ? "Vendor / sub-vendor / partner accounts: visible only to super admins." : superAdmin ? "Official MasterVLSI account (GST invoice / official receipt)." : "Official MasterVLSI account."}
       </p>
@@ -155,7 +174,7 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
                     <input type="hidden" name="installment_id" value={i.id} />
                     <input name="amount" type="number" defaultValue={Number(i.amount) - Number(i.paid_amount)} aria-label="Amount received" className="input w-24 py-1" />
                     <select name="mode" aria-label="Payment mode" className="input w-auto py-1">
-                      <option>UPI</option><option>Bank Transfer</option><option>Card</option><option>Cash</option>
+                      <option>UPI</option><option>Bank Transfer</option><option>Card</option><option>Cash</option><option>Cheque</option>
                     </select>
                     <input name="reference" placeholder="Txn ref" aria-label="Transaction reference" className="input w-28 py-1" />
                     <button className="btn-primary py-1">Save</button>
@@ -230,6 +249,27 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
         </div>
       </Card>
 
+      <Card title={<>Payments awaiting approval <Badge tone="amber">{awaiting.length}</Badge></>} className="mt-5" bodyClass="p-3" actions={<Link href="/student-desk?tab=payments" className="text-xs font-medium text-brand underline">Approve in Student Desk →</Link>}>
+        <DataGrid
+          fileName="fee-payments-awaiting"
+          empty="Nothing waiting for approval."
+          footer={<>Awaiting {inr(awaiting.reduce((t, x) => t + Number(x.amount), 0))}</>}
+          columns={[{ key: "date", label: "Paid on" }, { key: "student", label: "Student" }, { key: "amount", label: "Amount", align: "right" }, { key: "mode", label: "Mode · reference" }, { key: "proof", label: "Screenshot" }, { key: "stage", label: "Stage" }]}
+          rows={awaiting.map((x) => ({
+            key: x.id,
+            values: [x.paid_on, student.get(x.student_id)?.full_name, Number(x.amount), `${x.mode} ${x.reference ?? ""}`, x.document_id ? "View" : "", STAGE_LABEL[stageOf(x)]],
+            cells: [
+              <span key="d" className="whitespace-nowrap">{fmtDate(x.paid_on)}</span>,
+              <Link key="s" href={`/students/${x.student_id}?tab=finance`} className="font-medium hover:text-brand">{student.get(x.student_id)?.full_name ?? "—"}</Link>,
+              inr(x.amount),
+              <span key="m" className="text-xs">{x.mode}{x.reference ? <span className="font-mono text-muted"> · {x.reference}</span> : ""}</span>,
+              x.document_id ? <a key="p" href={`/api/documents/${x.document_id}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand underline">View</a> : <span key="p" className="text-xs text-muted">—</span>,
+              <Badge key="st" tone={STAGE_TONE[stageOf(x)]}>{STAGE_LABEL[stageOf(x)]}</Badge>,
+            ],
+          }))}
+        />
+      </Card>
+
       <Card title="Recent payments" className="mt-5" bodyClass="p-3">
         <DataGrid
           fileName={`fee-payments-${account}`}
@@ -245,7 +285,17 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
               inr(p.amount),
               p.mode,
               <span key="r" className="font-mono text-xs text-muted">{p.reference ?? "—"}</span>,
-              <Link key="l" href={`/fees/receipt/${p.id}`} className="text-xs font-medium text-brand hover:underline">Receipt</Link>,
+              <span key="l" className="block text-xs">
+                <Link href={`/fees/receipt/${p.id}`} className="font-medium text-brand hover:underline">{invoiceIds.has(p.id) ? "Tax invoice" : "Receipt"}</Link>
+                {proofOf.get(p.id) && <> · <a href={`/api/documents/${proofOf.get(p.id)}`} target="_blank" rel="noreferrer" className="text-brand underline">Screenshot</a></>}
+                {superAdmin && (
+                  <form action={reversePaymentAction.bind(null, p.id)} className="mt-1 flex items-center gap-1">
+                    <input type="hidden" name="back" value={`/fees?account=${account}`} />
+                    <input name="reason" required minLength={3} placeholder="Reason" aria-label="Reason to reverse" className="input w-28 py-1 text-xs" />
+                    <button className="btn border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">Reverse</button>
+                  </form>
+                )}
+              </span>,
             ],
           }))}
         />

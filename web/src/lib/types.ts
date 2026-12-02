@@ -304,6 +304,7 @@ export const DOC_KINDS: Record<string, string> = {
   id_proof: "ID proof",
   address_proof: "Address proof",
   certificate: "Certificate",
+  payment_proof: "Payment screenshot",
   other: "Other",
 };
 

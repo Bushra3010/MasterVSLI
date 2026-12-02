@@ -14,7 +14,9 @@ const VIEWS: [RegistrantStatus, string][] = [["pending", "Pending Approval"], ["
  */
 export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, string | string[] | undefined> }) {
   const view = (VIEWS.find(([k]) => k === sp.view)?.[0] ?? "pending") as RegistrantStatus;
-  if (!zoomRegistrationAvailable()) return <ZoomSetup />;
+  if (!(await zoomRegistrationAvailable())) return <ZoomSetup />;
+  const connected = await zoomRegistrationConfigured();
+  const meetingId = await registrationMeetingId();
   const d = await loadMatchData(db);
   let lists: Record<RegistrantStatus, Awaited<ReturnType<typeof listRegistrants>>>;
   try {
@@ -26,7 +28,7 @@ export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, 
   const rows = lists[view];
   return (
     <Card
-      title={`Registrants for the class meeting${zoomRegistrationConfigured() ? ` · ${registrationMeetingId()}` : " · demo list (Zoom not connected)"}`}
+      title={`Registrants for the class meeting${connected ? ` · ${meetingId}` : " · demo list (Zoom not connected)"}`}
       actions={<form action={syncZoomAction}><button className="btn-primary py-1 text-xs">Sync with Zoom now</button></form>}
       bodyClass="p-3"
     >
@@ -78,13 +80,8 @@ export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, 
 function ZoomSetup() {
   return (
     <Card title="Zoom approvals — connect Zoom" bodyClass="p-4 text-[13px] space-y-2">
-      <p>To approve and deny class-meeting registrants from here, the ERP needs a Zoom <b>Server-to-Server OAuth</b> app (Zoom App Marketplace → Develop → Build app):</p>
-      <ol className="list-decimal space-y-1 pl-5">
-        <li>Create the app in the Zoom account that hosts <b>MASTERVLSI_REGULAR_CLASS_MEETING</b> and add the scopes to <b>view meeting registrants</b> and <b>update registrant status</b>.</li>
-        <li>Add these four secrets to the ERP on Cloudflare: <code>ZOOM_ACCOUNT_ID</code>, <code>ZOOM_CLIENT_ID</code>, <code>ZOOM_CLIENT_SECRET</code>, and <code>ZOOM_REGISTRATION_MEETING_ID</code> (the meeting ID, e.g. 82236222190).</li>
-        <li>In the same Zoom app (or the existing attendance app), subscribe to the event <b>meeting.registration_created</b> with the endpoint <code>/api/webhooks/zoom</code>, so new registrations are approved the moment they arrive.</li>
-      </ol>
-      <p className="text-muted">Until then nothing is sent to Zoom. Once connected: active admitted students are approved, students on hold or with validity complete are denied (also checked daily), and unknown emails wait here.</p>
+      <p>Zoom is not connected yet. An admin connects it once in <Link href="/settings#connections" className="font-medium text-brand underline">Settings → Attendance &amp; Zoom connections</Link>: create a Zoom <b>Server-to-Server OAuth</b> app in the account that hosts <b>MASTERVLSI_REGULAR_CLASS_MEETING</b>, paste its Account ID, Client ID and Client Secret, and press <b>Test Zoom</b>.</p>
+      <p className="text-muted">Once connected, every 10 minutes: registrants whose email matches an active admitted student are approved, students on hold or with validity complete are denied, and unknown emails wait here for you.</p>
     </Card>
   );
 }

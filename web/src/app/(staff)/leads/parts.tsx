@@ -22,7 +22,7 @@ export const leadHref = (id: string, tab?: string) => `/leads/${id}${tab ? `?tab
 export function AllocationFields({ counsellors, roundRobin = true, compact = false }: { counsellors: Staff[]; roundRobin?: boolean; compact?: boolean }) {
   return (
     <FormGrid cols={compact ? 2 : 4}>
-      <QuickSelect label="Counsellor" name="to" required blank="Choose…" kind="counsellor" placeholder="Full name of the new person"
+      <QuickSelect label="Counsellor" name="to" required blank="Choose…" kind="counsellor" canRemove placeholder="Full name of the new person"
         options={[...(roundRobin ? [["__round_robin", "Round-robin (least loaded first)"] as [string, string]] : []), ...counsellors.map((c) => [c.full_name, c.full_name] as [string, string])]} />
       <TextField label="Deadline" name="deadline_date" type="date" min={todayISO()} />
       <TextField label="Time" name="deadline_time" type="time" value="18:00" />
@@ -77,9 +77,9 @@ export function AddLeadForm({ counsellors, admin, me, lead, details = {}, action
         <TextField label="Qualification" name="education" value={lead?.education} />
         <TextField label="College / Company" name="org" value={details.org} />
         <SelectField label="Category" name="category" value={details.category ?? "Individual"} options={withCurrent(LEAD_CATEGORIES, details.category)} />
-        <QuickSelect label="Source" name="source" value={lead?.source ?? "Website"} blank={false} placeholder="New source" options={withCurrent(REF_SOURCES, lead?.source).map((x) => [x, x] as [string, string])} />
+        <QuickSelect canRemove={admin} label="Source" name="source" value={lead?.source ?? "Website"} blank={false} placeholder="New source" options={withCurrent(REF_SOURCES, lead?.source).map((x) => [x, x] as [string, string])} />
         {admin || !lead ? (
-          <QuickSelect label="Counsellor" name="assigned_to" value={owner} blank={false} kind="counsellor" placeholder="Full name of the new person"
+          <QuickSelect label="Counsellor" name="assigned_to" value={owner} blank={false} kind="counsellor" canRemove={admin} placeholder="Full name of the new person"
             options={[["__none", "Unassigned"] as [string, string], ...counsellors.map((s) => [s.full_name, s.full_name] as [string, string])]} />
         ) : <TextField label="Counsellor" name="counsellor_view" value={lead.assigned_to ?? "Unassigned"} readOnly />}
         <TextField label="Next follow-up" name="next_follow_up" type="date" value={next} />

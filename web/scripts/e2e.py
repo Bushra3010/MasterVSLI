@@ -486,8 +486,9 @@ for cat in ["college", "corporate"]:
     check(f"admission as {cat} student with new {cat} details", s in (302, 303, 307) and org_ids[cat] and org_ids[cat] != "new", f"status {s} loc {loc} {text(body)[:200]}")
 _, _, html = get("/students/new", ADMIN)
 f = find_form(html, must=["full_name", "course_id"])
-s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "college_name": "E2E Engineering College"})
-check("college admission requires city and state", s == 500 or "city and state" in body.lower(), f"status {s}")
+# The owner asked for college students to need only their register (roll) number and semester — no college city/state.
+s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "roll_no": "4MV22EC099", "semester": "5"})
+check("college admission needs only roll no. and semester", s in (302, 303, 307) and "/students/" in (loc or ""), f"status {s} loc {loc}")
 _, _, html = get("/hr-contacts", ADMIN)
 check("company HR contacts saved to HR master", "E2E HR One" in html and "E2E HR Two" in html)
 _, _, html = get(f"/students/{org_ids['corporate']}", ADMIN)

@@ -1,4 +1,4 @@
-import { BookOpen, Building2, GitBranch, Plug, ScrollText, UserRound } from "lucide-react";
+import { BookOpen, Building2, FileSignature, GitBranch, Plug, ScrollText, UserRound } from "lucide-react";
 import { FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { fmtDate } from "@/lib/format";
 import { getRepo } from "@/lib/server";
@@ -7,6 +7,11 @@ import { DEFAULT_GENERAL_TERMS, DEFAULT_PLACEMENT_TERMS } from "@/lib/store/seed
 import { deleteRowAction, saveCompanyProfileAction, saveRowAction, saveTermsAction } from "../crm-actions";
 import Link from "next/link";
 import { Badge, Card, PageHeader } from "@/components/ui";
+import { Flash } from "@/components/student360";
+import { BRANDING, brandingImages, type BrandingName } from "@/lib/branding";
+import { getSession, isAdmin } from "@/lib/session";
+import { removeBrandingAction, uploadBrandingAction } from "./branding-actions";
+import { Connections } from "./connections";
 
 export const metadata = { title: "Settings" };
 
@@ -27,8 +32,11 @@ const INTEGRATIONS: { name: string; use: string; env: string[]; hook?: string }[
   { name: "Supabase service role", use: "Student portal logins, webhooks", env: ["SUPABASE_SERVICE_ROLE_KEY"] },
 ];
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  const sp = await searchParams;
   const has = (k: string) => Boolean(process.env[k]);
+  const admin = isAdmin(await getSession());
+  const brand = admin ? await brandingImages() : {};
   const repo = await getRepo();
   const [branches, terms, consents, students] = await Promise.all([
     repo.list<Branch>("branches", { order: { column: "name" } }),
@@ -42,6 +50,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings & Terms" subtitle="Integration status. Courses, vendors and staff now live in their own modules." />
+      <Flash sp={sp} />
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         {[
           { href: "/courses", label: "Courses & batches", icon: BookOpen },
@@ -141,6 +150,36 @@ export default async function SettingsPage() {
           );
         })}
       </div>
+
+      {admin && <Connections />}
+
+      {admin && (
+        <div id="branding" className="mb-5 scroll-mt-20">
+          <Card title="Certificates & letters – seal and signature" icon={<FileSignature size={15} />}>
+            <p className="mb-3 text-xs text-muted">Printed at the bottom of every certificate and letter, above “Authorised Signatory”. PNG or JPG, 1 MB or smaller — a transparent PNG looks best. With no image, documents keep a blank signature line.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(Object.keys(BRANDING) as BrandingName[]).map((n) => (
+                <div key={n} className="rounded-xl border border-line p-3">
+                  <div className="mb-2 text-sm font-medium">{BRANDING[n]}</div>
+                  <div className="mb-3 grid h-32 place-items-center rounded-lg border border-dashed border-line bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px]">
+                    {brand[n] ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- uploaded image served by our own route
+                      <img src={brand[n]} alt={`${BRANDING[n]} preview`} className="max-h-28 max-w-full object-contain" />
+                    ) : (
+                      <span className="text-xs text-muted">Not uploaded</span>
+                    )}
+                  </div>
+                  <form action={uploadBrandingAction.bind(null, n)} className="flex flex-wrap items-center gap-2">
+                    <input type="file" name="file" accept="image/png,image/jpeg" required className="min-w-0 flex-1 text-xs" aria-label={`${BRANDING[n]} image file`} />
+                    <button className="btn-primary">{brand[n] ? "Replace" : "Upload"}</button>
+                    {brand[n] && <button formAction={removeBrandingAction.bind(null, n)} formNoValidate className="btn-ghost text-muted hover:text-brand">Remove</button>}
+                  </form>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
 
       <Card title="Integrations" icon={<Plug size={15} />} bodyClass="p-0 overflow-x-auto">
         <table className="table">

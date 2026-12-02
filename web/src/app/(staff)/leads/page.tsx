@@ -85,12 +85,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
         subtitle="Capture, de-duplicate, allocate and follow up every lead — with counsellor workspaces, a daily report and admission conversion."
         actions={
           <div className="flex flex-wrap gap-2">
-            <details className="relative">
-              <summary className="btn-primary cursor-pointer list-none"><Plus size={15} /> Add Lead</summary>
-              <div className="absolute right-0 z-20 mt-1 w-[30rem] max-w-[calc(100vw-2rem)] rounded-[5px] border border-line bg-white p-4 shadow-lg">
-                <AddLeadForm counsellors={counsellors} admin={admin} me={me} />
-              </div>
-            </details>
+            <Link href="/leads?tab=add" className="btn-primary"><Plus size={15} /> Add Lead</Link>
             {admin && <Link href="/leads?tab=upload" className="btn-ghost">Bulk Upload</Link>}
             {admin && <Link href="/leads?tab=allocation" className="btn-ghost">Allocate Leads</Link>}
             <Link href="/leads?tab=report" className="btn-ghost">Daily Report</Link>
@@ -99,6 +94,13 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
         tabs={<ModuleTabs label="Lead management sections" items={allowed.map(([k, l]) => ({ href: `/leads?tab=${k}`, label: l, active: k === tab }))} />}
       />
       <Flash sp={sp} />
+      {/* Quick add, below the header so nothing is clipped (the full form is on the Add Lead tab). */}
+      {tab !== "add" && (
+        <details className="mb-3 rounded-[9px] border border-[#dce4ed] bg-white shadow-sm">
+          <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-semibold text-[#23354b]">＋ Quick add a lead</summary>
+          <div className="border-t border-[#dce4ed] p-4"><AddLeadForm counsellors={counsellors} admin={admin} me={me} cols={3} /></div>
+        </details>
+      )}
       {asName && <div className="mb-3 rounded-[5px] border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">Viewing the workspace of <b>{asName}</b>.</div>}
       {await View(ctx)}
       {selected && (

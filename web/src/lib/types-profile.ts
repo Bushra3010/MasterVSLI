@@ -8,6 +8,8 @@ export interface StudentExtra {
   native_state?: string;
   /** Branch per education level (key = EDU_ROWS key), e.g. { "B.Tech / B.E": "ECE" }. */
   edu_branch?: Record<string, string>;
+  /** Recorded-video learning: when the student started / finished each topic (key = course module id). */
+  learning_dates?: Record<string, { start?: string; end?: string }>;
   alt_whatsapp?: boolean;
   admin_contact?: string;
   current_same?: boolean;
@@ -29,9 +31,11 @@ export interface StudentExtra {
   /** Every career gap. Replaces the single `career_gap` entry. */
   career_gaps?: CareerGapRow[];
   /** College students: Roll No. (shown in the education grid) and key contacts. */
-  college_info?: { roll_no?: string; department?: string; hod?: string; tpo?: string; faculty?: string };
+  college_info?: { roll_no?: string; semester?: string; department?: string; hod?: string; tpo?: string; faculty?: string };
   /** Corporate students: employee, HR and reporting manager; billing is office-only. */
   corporate?: { employee_id?: string; department?: string; hr_name?: string; hr_contact?: string; manager_name?: string; manager_contact?: string; billing?: string };
+  /** Corporate students: the company's HR contacts (Professional tab). */
+  corporate_hr?: { role?: string; name?: string; phone?: string; email?: string }[];
   /** Family members' email IDs (ERP 360 family grid). */
   family_email?: { father?: string; mother?: string; spouse?: string };
   /** Academic references for background verification (BGV). */

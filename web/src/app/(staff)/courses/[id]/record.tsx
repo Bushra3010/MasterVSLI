@@ -91,7 +91,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         tabs={<RecordTabStrip label="Course sections" />}
       />
       <RecordHeader name={c.name} code={c.code} status={<Badge tone="blue">{c.duration_months} months</Badge>}>
-        <span className="text-[12px] text-[#475569]">Fee <b>{inr(c.fee)}</b> · valid {c.validity_months} months</span>
+        <span className="text-[12px] text-[#475569]">Fee <b>{inr(c.fee)}</b> · valid {c.duration_months} months (= duration)</span>
         <span className="text-[12px] text-[#475569]"><b>{active.length}</b> active / {students.length} students</span>
         <TabLink to="details" className="btn-ghost py-1 text-xs">Edit</TabLink>
         <TabLink to="batches" className="btn-ghost py-1 text-xs">+ Batch</TabLink>
@@ -119,7 +119,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         <Block title="Course details" to="details">
           <FieldTable rows={[
             ["Code", c.code], ["Course name", c.name],
-            ["Duration", `${c.duration_months} months`], ["Validity", `${c.validity_months} months`],
+            ["Duration", `${c.duration_months} months`], ["Validity", `${c.duration_months} months (= duration)`],
             ["Fee", inr(c.fee)], ["Batches", batches.length],
           ]} />
         </Block>
@@ -133,7 +133,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
           <Register head={["#", "Module", "Videos"]} rows={mods.map((m) => [m.seq, m.name, m.total_videos])} empty="No video modules yet." min="24rem" />
         </Block>
         <Block title="Fees & validity" to="fees">
-          <FieldTable rows={[["Course fee", inr(c.fee)], ["Validity", `${c.validity_months} months`], ["Collected", inr(paid)], ["Pending", inr(balance)], ["Expiring in 30 days", expiring.length], ["Expired", expired.length]]} />
+          <FieldTable rows={[["Course fee", inr(c.fee)], ["Validity", `${c.duration_months} months (= duration)`], ["Collected", inr(paid)], ["Pending", inr(balance)], ["Expiring in 30 days", expiring.length], ["Expired", expired.length]]} />
         </Block>
       </TabPanel>
 
@@ -151,7 +151,6 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
             <FormGroup title="Duration & fee">
               <FormGrid cols={3}>
                 <TextField label="Duration (months)" name="duration_months" type="number" value={c.duration_months} />
-                <TextField label="Validity (months)" name="validity_months" type="number" value={c.validity_months} />
                 <TextField label="Fee (₹)" name="fee" type="number" value={c.fee} />
               </FormGrid>
             </FormGroup>
@@ -290,7 +289,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         <Block title="Fees & validity" to="details">
           <FieldTable rows={[
             ["Course fee", inr(c.fee)], ["Duration", `${c.duration_months} months`],
-            ["Validity", `${c.validity_months} months from admission`], ["Students", students.length],
+            ["Validity", `${c.duration_months} months from admission (= duration)`], ["Students", students.length],
             ["Fees collected", inr(paid)], ["Fees pending", inr(balance)],
             ["Expiring in 30 days", expiring.length], ["Expired", expired.length],
           ]} />

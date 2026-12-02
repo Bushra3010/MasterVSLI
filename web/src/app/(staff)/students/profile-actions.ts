@@ -7,6 +7,7 @@ import { getRepo } from "@/lib/server";
 import { getStore, requireStaff } from "@/lib/session";
 import type { ApplicationStatus, MasterCategory, Student } from "@/lib/types";
 import { todayISO } from "@/lib/format";
+import { freezeIfPlaced } from "@/lib/placement-freeze";
 
 export type ProfileResult = { ok: boolean; message: string } | null;
 const CATEGORIES: MasterCategory[] = ["board", "university", "stream", "contact_position", "validity_months", "designation"];
@@ -22,6 +23,17 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
     await repo.updateStudent(id, patch);
     await repo.replaceEducation(id, education);
     if (refs) await repo.setExternalRefs(id, refs);
+    // Recorded-video learning: videos completed per topic (never more than the topic has).
+    if (form.has("lp.present")) {
+      const db = await getStore();
+      const mods = await db.select<{ id: string; total_videos: number }>("course_modules");
+      const rows = [...form.keys()].map((k) => k.match(/^lp\.([\w-]+)\.done$/)?.[1]).filter(Boolean).map((mid) => {
+        const total = Number(mods.find((m) => m.id === mid)?.total_videos ?? 0);
+        const done = Math.max(0, Math.min(total || Infinity, Math.round(Number(form.get(`lp.${mid}.done`)) || 0)));
+        return { student_id: id, module_id: mid!, videos_done: done, updated_at: new Date().toISOString() };
+      });
+      if (rows.length) await db.upsert("module_progress", rows, "student_id,module_id");
+    }
     // Lead ID: link the chosen lead to this student (and unlink a lead that was linked before).
     if (form.has("lead_id")) {
       const db = await getStore();
@@ -32,6 +44,8 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
     }
     const collegeId = (patch.category ?? current.category) === "college" ? (patch.college_id ?? current.college_id) : null;
     if (collegeId) await createProfileRepo(await getStore()).saveCollegeContacts(collegeId, contacts);
+    // A placed student's placement is frozen, whatever the eligibility box says.
+    await freezeIfPlaced(await getStore(), id);
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not save" };
   }
@@ -78,6 +92,8 @@ export async function saveApplicationAction(studentId: string, form: FormData) {
     hr_email: g("hr_email") || null,
     job_location: g("job_location") || null,
   });
+  // Placed → placement frozen (no further drives).
+  await freezeIfPlaced(await getStore(), studentId);
   revalidatePath(`/students/${studentId}`);
 }
 
@@ -140,4 +156,32 @@ export async function removeOrgAction(kind: "college" | "client", id: string): P
   await db.remove(kind === "college" ? "colleges" : "clients", { id });
   revalidatePath("/", "layout");
   return { ok: true, message: "Removed." };
+}
+
+/** Upload the office video catalogue (CSV: Topic, Title, Date) for a course; topics become course modules with their video counts. */
+export async function uploadCatalogueAction(courseId: string, studentId: string, form: FormData) {
+  await requireStaff();
+  const back = (k: "saved" | "error", m: string): never => redirect(`/students/${studentId}?tab=training&${k}=${encodeURIComponent(m)}`);
+  const file = form.get("catalogue");
+  if (!(file instanceof File) || !file.size) back("error", "Choose the catalogue CSV file.");
+  if ((file as File).size > 2 * 1024 * 1024) back("error", "The CSV must be 2 MB or smaller.");
+  const { parseCatalogue, saveCatalogue } = await import("@/lib/catalogue");
+  let msg = "";
+  try {
+    const c = parseCatalogue(await (file as File).text());
+    await saveCatalogue(courseId, c);
+    const db = await getStore();
+    const mods = await db.select<{ id: string; name: string; seq: number; total_videos: number }>("course_modules", { eq: { course_id: courseId } });
+    let seq = Math.max(0, ...mods.map((m) => m.seq));
+    for (const t of c.topics) {
+      const m = mods.find((x) => x.name.trim().toLowerCase() === t.topic.toLowerCase());
+      if (m) { if (m.total_videos !== t.total) await db.update("course_modules", { id: m.id }, { total_videos: t.total }); }
+      else await db.insert("course_modules", [{ course_id: courseId, seq: ++seq, name: t.topic, total_videos: t.total }]);
+    }
+    msg = `Catalogue uploaded: ${c.videos} videos in ${c.topics.length} topics.`;
+  } catch (e) {
+    back("error", e instanceof Error ? e.message : "Could not read the catalogue");
+  }
+  revalidatePath("/", "layout");
+  back("saved", msg);
 }

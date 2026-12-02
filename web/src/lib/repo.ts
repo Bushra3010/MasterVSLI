@@ -211,7 +211,8 @@ export function createRepo(db: Store) {
           batch_id: input.batch_id || null,
           training_mode: input.training_mode,
           admission_date: input.admission_date,
-          validity_end: course ? addMonths(input.admission_date, course.validity_months) : null,
+          // Validity equals the course duration (e.g. a 4-month course is valid for 4 months).
+          validity_end: course ? addMonths(input.admission_date, course.duration_months) : null,
           total_fee: input.total_fee,
           payment_plan: "Installments",
           lead_source: input.lead_source || null,

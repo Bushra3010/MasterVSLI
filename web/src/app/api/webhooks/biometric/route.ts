@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { istDate } from "@/lib/format";
 import { z } from "zod";
 import { checkApiKey } from "@/lib/integrations/crypto";
 import { getServiceRepo } from "@/lib/server";
@@ -24,28 +23,9 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
-  const results = [];
-  for (const p of parsed.data.punches.sort((a, b) => a.timestamp.localeCompare(b.timestamp))) {
-    const student = await repo.findByRef("biometric", p.user_code);
-    if (!student) {
-      results.push({ user_code: p.user_code, ok: false, reason: "unknown user" });
-      continue;
-    }
-    const day = istDate(p.timestamp);
-    const existing = (await repo.attendance(day, day)).find(
-      (r) => r.student_id === student.id && r.source === "biometric" && r.external_ref === p.device_id,
-    );
-    const checkIn = existing?.check_in ?? p.timestamp;
-    const res = await repo.recordAttendance({
-      student_id: student.id,
-      source: "biometric",
-      session_date: day,
-      check_in: checkIn,
-      check_out: existing ? p.timestamp : undefined,
-      duration_minutes: existing ? Math.max(0, Math.round((Date.parse(p.timestamp) - Date.parse(checkIn)) / 60000)) : 0,
-      external_ref: p.device_id,
-    });
-    results.push({ user_code: p.user_code, ...res });
-  }
+  const { recordPunches } = await import("@/lib/integrations/attendance-import");
+  const { getServiceStore } = await import("@/lib/session");
+  const r = await recordPunches(getServiceStore(), repo, parsed.data.punches);
+  const results = r.results;
   return NextResponse.json({ results });
 }

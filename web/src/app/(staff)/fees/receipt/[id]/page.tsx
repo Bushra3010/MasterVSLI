@@ -8,5 +8,5 @@ export default async function StaffReceiptPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const data = await loadReceipt(await getRepo(), id);
   if (!data) notFound();
-  return <Receipt data={data} />;
+  return <Receipt data={data} internal />;
 }

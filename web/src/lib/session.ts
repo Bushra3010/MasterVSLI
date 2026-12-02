@@ -25,6 +25,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
     const v = (await cookies()).get(DEMO_COOKIE)?.value;
     if (!v) return null;
     if (v === "admin") return { role: "super_admin", name: "Demo Admin", demo: true };
+    // Demo only (no Supabase): a staff login, to try the staff layer of fee approvals.
+    if (v === "staff") return { role: "staff", name: "Demo Staff", demo: true };
     if (v.startsWith("college:")) {
       const collegeId = v.slice(8);
       const [c] = await new DemoStore().select<{ name: string }>("colleges", { eq: { id: collegeId } });

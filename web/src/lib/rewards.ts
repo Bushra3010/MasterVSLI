@@ -57,6 +57,10 @@ export function createRewardsRepo(db: Store) {
         if (st.active && st.reward_type === "goodie")
           for (const r of ok.filter((x) => x.kind === k)) want.push({ source: st.key, ref: r.id, reason: k === "mentor" ? "Mentorship approved" : "Incident report verified" });
       }
+      // Google review + video review → a goodie for each verified pair.
+      if (set("google_review").active)
+        for (const r of ok.filter((x) => x.kind === "review" && (x as { data?: Record<string, unknown> | null }).data?.variant === "google_video"))
+          want.push({ source: "google_review", ref: r.id, reason: "Google review + video review verified" });
       const fresh = want.filter((w) => !have.some((g) => g.source === w.source && g.ref === w.ref));
       if (fresh.length) await db.insert<Goodie>("reward_goodies", fresh.map((w) => ({ ...w, student_id: studentId, status: "earned" as const, earned_at: new Date().toISOString() })));
       return fresh.length;

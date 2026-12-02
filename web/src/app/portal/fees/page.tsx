@@ -6,12 +6,20 @@ import { fmtDate, inr, todayISO } from "@/lib/format";
 import { requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
 import { PAYMENT_MODES } from "@/lib/types";
+import { finalPaymentId, stageOf } from "@/lib/fees";
 import { PayNow } from "../pay-now";
 import { submitPaymentAction } from "../actions-360";
 
 export const metadata = { title: "Fees & payments" };
 
-const SUB_TONE = { pending: "amber", approved: "green", rejected: "red" } as const;
+/** What the student sees at each approval stage. */
+const STAGE_TEXT = {
+  awaiting: ["Pending verification", "amber"],
+  reversed: ["Pending verification (rechecking)", "amber"],
+  staff_approved: ["Pending verification — staff approved, awaiting final approval", "blue"],
+  approved: ["Approved", "green"],
+  rejected: ["Rejected", "red"],
+} as const;
 
 export default async function PortalFees({ searchParams }: PageProps<"/portal/fees">) {
   const sp = await searchParams;
@@ -22,6 +30,8 @@ export default async function PortalFees({ searchParams }: PageProps<"/portal/fe
   const open = p.installments.filter((i) => i.status !== "paid");
   const waiting = new Set(submissions.filter((x) => x.status === "pending").map((x) => x.installment_id));
   const today = todayISO();
+  const invoiceId = finalPaymentId(p.fee, p.payments);
+  const proofOf = new Map(submissions.filter((x) => x.payment_id && x.document_id).map((x) => [x.payment_id!, x.document_id!]));
 
   return (
     <>
@@ -83,25 +93,26 @@ export default async function PortalFees({ searchParams }: PageProps<"/portal/fe
 
         <Card title={`My submissions (${submissions.length})`} bodyClass="p-0 overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Paid on</th><th>Amount</th><th>Mode · ref</th><th>Office verification</th></tr></thead>
+            <thead><tr><th>Paid on</th><th>Amount</th><th>Mode · ref</th><th>Screenshot</th><th>Office verification</th></tr></thead>
             <tbody>
               {submissions.map((x) => (
                 <tr key={x.id}>
                   <td className="whitespace-nowrap">{fmtDate(x.paid_on)}</td>
                   <td className="tabular-nums">{inr(Number(x.amount))}</td>
                   <td className="text-xs">{x.mode}{x.reference ? ` · ${x.reference}` : ""}</td>
-                  <td><Badge tone={SUB_TONE[x.status]}>{x.status === "pending" ? "Pending verification" : x.status === "approved" ? "Approved" : "Rejected"}</Badge>{x.office_note && <div className="text-[11px] text-muted">{x.office_note}</div>}</td>
+                  <td className="text-xs">{x.document_id ? <a href={`/api/documents/${x.document_id}`} target="_blank" rel="noreferrer" className="text-brand underline">View</a> : "—"}</td>
+                  <td><Badge tone={STAGE_TEXT[stageOf(x)][1]}>{STAGE_TEXT[stageOf(x)][0]}</Badge>{x.office_note && <div className="text-[11px] text-muted">{x.office_note}</div>}</td>
                 </tr>
               ))}
-              {!submissions.length && <tr><td colSpan={4} className="text-center text-muted">Nothing submitted yet.</td></tr>}
+              {!submissions.length && <tr><td colSpan={5} className="text-center text-muted">Nothing submitted yet.</td></tr>}
             </tbody>
           </table>
         </Card>
       </div>
 
-      <Card title={`Receipts (${p.payments.length})`} className="mt-5" bodyClass="p-0 overflow-x-auto">
+      <Card title={`Receipts (${p.payments.length})`} className="mt-5" bodyClass="p-0 overflow-x-auto" actions={<span className="text-xs text-muted">Each part payment gets a payment receipt; the payment that clears your fee gets the GST tax invoice.</span>}>
         <table className="table">
-          <thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Receipt</th></tr></thead>
+          <thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Screenshot</th><th>Receipt</th></tr></thead>
           <tbody>
             {p.payments.map((x) => (
               <tr key={x.id}>
@@ -109,10 +120,11 @@ export default async function PortalFees({ searchParams }: PageProps<"/portal/fe
                 <td className="tabular-nums">{inr(Number(x.amount))}</td>
                 <td>{x.mode}</td>
                 <td className="text-xs">{x.reference ?? "—"}</td>
-                <td><Link href={`/portal/receipt/${x.id}`} className="font-medium text-brand hover:underline">Receipt</Link></td>
+                <td className="text-xs">{proofOf.get(x.id) ? <a href={`/api/documents/${proofOf.get(x.id)}`} target="_blank" rel="noreferrer" className="text-brand underline">View</a> : "—"}</td>
+                <td><Link href={`/portal/receipt/${x.id}`} className="font-medium text-brand hover:underline">{x.id === invoiceId ? "Tax invoice" : "Receipt"}</Link></td>
               </tr>
             ))}
-            {!p.payments.length && <tr><td colSpan={5} className="text-center text-muted">No approved payments yet.</td></tr>}
+            {!p.payments.length && <tr><td colSpan={6} className="text-center text-muted">No approved payments yet.</td></tr>}
           </tbody>
         </table>
       </Card>

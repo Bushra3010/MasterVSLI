@@ -49,34 +49,38 @@ export async function createStudentAction(form: FormData) {
     .parse(Object.fromEntries(form));
   const repo = await getRepo();
   const field = (k: string) => String(form.get(k) ?? "").trim();
-  // College / company details: pick an existing entry (optionally edit its city/state) or add a new one to the master.
+  // College / company are optional: a college student needs only the register (roll) number and semester; a corporate
+  // student the employee ID and HR contacts. A named college / company is linked, or added to its master by name.
   const upsertOrg = async (table: "colleges" | "clients", prefix: "college" | "company", extra: Record<string, unknown>) => {
     const name = field(`${prefix}_name`);
-    if (!name) throw new Error(`Enter the ${prefix === "college" ? "college" : "company"} name`);
-    if (!field(`${prefix}_city`) || !field(`${prefix}_state`)) throw new Error(`Enter the ${prefix === "college" ? "college" : "company"} city and state`);
-    const existing = field(`${prefix}_id`) || (await repo.list<{ id: string; name: string }>(table)).find((o) => o.name.trim().toLowerCase() === name.toLowerCase())?.id;
-    if (existing) {
-      if (field(`${prefix}_edit`)) await repo.save(table, { id: existing, name, city: field(`${prefix}_city`), state: field(`${prefix}_state`) });
-      return existing;
-    }
-    return (await repo.save(table, { name, city: field(`${prefix}_city`), state: field(`${prefix}_state`), ...extra }))?.id;
+    const picked = field(`${prefix}_id`);
+    if (picked) return picked;
+    if (!name) return undefined;
+    const existing = (await repo.list<{ id: string; name: string }>(table)).find((o) => o.name.trim().toLowerCase() === name.toLowerCase())?.id;
+    if (existing) return existing;
+    return (await repo.save(table, { name, city: field(`${prefix}_city`) || undefined, state: field(`${prefix}_state`) || undefined, ...extra }))?.id;
   };
-  if (input.category === "college") input.college_id = await upsertOrg("colleges", "college", { status: "partner" });
+  const studentExtra: Record<string, unknown> = {};
+  if (input.category === "college") {
+    input.college_id = await upsertOrg("colleges", "college", { status: "partner" });
+    if (field("roll_no") || field("semester")) studentExtra.college_info = { roll_no: field("roll_no") || undefined, semester: field("semester") || undefined };
+  }
   if (input.category === "corporate") {
-    if (!field("company_designation")) throw new Error("Enter the employee designation");
     const rows = field("hr_rows").split(",").filter(Boolean);
     const hr = rows.map((k) => ({ name: field(`hr.${k}.name`), designation: field(`hr.${k}.designation`), email: field(`hr.${k}.email`), phone: field(`hr.${k}.phone`) })).filter((h) => h.name);
-    if (!hr.length) throw new Error("Add at least one HR / company contact");
-    input.client_id = await upsertOrg("clients", "company", { kind: "corporate_training", contact_person: hr[0].name, email: hr[0].email || undefined, phone: hr[0].phone || undefined });
+    input.client_id = await upsertOrg("clients", "company", { kind: "corporate_training", contact_person: hr[0]?.name, email: hr[0]?.email || undefined, phone: hr[0]?.phone || undefined });
     const company = field("company_name");
-    const known = await repo.list<{ email?: string | null; phone?: string | null; current_company?: string | null }>("hr_contacts");
-    for (const h of hr) {
-      const dup = known.some((k) => (k.current_company ?? "").toLowerCase() === company.toLowerCase() && ((h.email && k.email === h.email) || (h.phone && k.phone === h.phone)));
-      if (!dup) await repo.save("hr_contacts", { full_name: h.name, designation: h.designation, email: h.email, phone: h.phone, current_company: company, company_type: "Corporate training client", city: field("company_city") });
+    if (hr.length) {
+      // HR contacts also go to the HR master (once per company and email / mobile).
+      const known = await repo.list<{ email?: string | null; phone?: string | null; current_company?: string | null }>("hr_contacts");
+      for (const h of hr) {
+        const dup = known.some((k) => (k.current_company ?? "").toLowerCase() === company.toLowerCase() && ((h.email && k.email === h.email) || (h.phone && k.phone === h.phone)));
+        if (!dup) await repo.save("hr_contacts", { full_name: h.name, designation: h.designation, email: h.email, phone: h.phone, current_company: company || undefined, company_type: "Corporate training client", city: field("company_city") || undefined });
+      }
     }
+    studentExtra.corporate = { employee_id: field("employee_id") || undefined, hr_name: hr[0]?.name, hr_contact: hr[0]?.phone || hr[0]?.email };
+    studentExtra.corporate_hr = hr.map((h) => ({ role: h.designation || undefined, name: h.name, phone: h.phone || undefined, email: h.email || undefined }));
   }
-  if (input.category === "college" && !input.college_id) throw new Error("Pick the college for a college student");
-  if (input.category === "corporate" && !input.client_id) throw new Error("Pick the company for a corporate student");
 
   const s = await repo.createStudent({ ...input, allocations });
   // HR commission: a converted lead credits its assigned HR (stage by stage); a direct admission credits the chosen HR.
@@ -90,7 +94,8 @@ export async function createStudentAction(form: FormData) {
   // One update for the student's own columns, and the independent follow-ups run together (each is a round trip).
   const patch: Partial<import("@/lib/types").Student> = {};
   if (counsellor) patch.counsellor_id = counsellor;
-  if (input.category === "corporate" && field("company_designation")) patch.extra = { company_designation: field("company_designation") };
+  if (input.category === "corporate" && field("company_designation")) studentExtra.company_designation = field("company_designation");
+  if (Object.keys(studentExtra).length) patch.extra = studentExtra;
   await Promise.all([
     Object.keys(patch).length ? repo.updateStudent(s.id, patch) : null,
     enquiryId ? repo.setEnquiry(enquiryId, { status: "admitted", student_id: s.id }) : null,
@@ -135,13 +140,20 @@ export async function renewAction(id: string, months: number) {
   revalidatePath("/", "layout");
 }
 
+/** Fees Management quick entry. Goes through the same dual approval as every payment (see lib/fees.ts). */
 export async function recordPaymentAction(form: FormData) {
-  await requireStaff();
+  const me = await requireStaff();
+  const { enterPayment } = await import("@/lib/fees");
+  const { getStore } = await import("@/lib/session");
   const { installment_id, amount, mode, reference } = z
     .object({ installment_id: z.string(), amount: z.coerce.number().positive(), mode: z.string(), reference: z.string().optional() })
     .parse(Object.fromEntries(form));
-  await (await getRepo()).recordPayment(installment_id, amount, mode, reference);
+  const db = await getStore();
+  const [inst] = await db.select<{ student_id: string }>("installments", { eq: { id: installment_id } });
+  const res = await enterPayment(db, { role: me.role, name: me.name }, { student_id: inst?.student_id ?? "", installment_id, amount, mode, reference: reference?.trim() || null }, getServiceStore());
   revalidatePath("/", "layout");
+  const msg = !res.ok ? res.message : res.final ? "Payment recorded and approved." : "Payment entered with your staff approval; it waits for a super admin's final approval.";
+  redirect(`/fees?${res.ok ? "saved" : "error"}=${encodeURIComponent(msg)}`);
 }
 
 export async function createDriveAction(form: FormData) {
@@ -220,11 +232,11 @@ export async function saveCourseAction(form: FormData) {
       code: z.string().trim().min(1).max(12),
       name: z.string().trim().min(2),
       duration_months: z.coerce.number().int().min(1).max(60),
-      validity_months: z.coerce.number().int().min(1).max(120),
       fee: z.coerce.number().min(0),
     })
     .parse(Object.fromEntries(form));
-  await (await getRepo()).saveCourse({ ...c, code: c.code.toUpperCase(), id: idOf(form) });
+  // A course is valid for exactly its duration.
+  await (await getRepo()).saveCourse({ ...c, validity_months: c.duration_months, code: c.code.toUpperCase(), id: idOf(form) });
   revalidatePath("/", "layout");
 }
 

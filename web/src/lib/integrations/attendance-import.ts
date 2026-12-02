@@ -1,0 +1,183 @@
+import "server-only";
+import { istDate } from "../format";
+import type { createRepo } from "../repo";
+import type { Store } from "../store/types";
+import type { AccessRow, LabSystem, Student } from "../types";
+import { integrationSettings } from "./settings";
+import { zoom, zoomConfig } from "./zoom-registrants";
+
+type Repo = ReturnType<typeof createRepo>;
+const lc = (s?: string | null) => (s ?? "").trim().toLowerCase();
+const digits = (s?: string | null) => (s ?? "").replace(/\D/g, "");
+const minutes = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 60000));
+
+/** One student's sessions on one day from one source, merged: first in, last out, total minutes. */
+type Session = { student_id: string; day: string; ref: string; in: string; out: string; mins: number };
+function merge(rows: Session[]) {
+  const by = new Map<string, Session>();
+  for (const r of rows) {
+    const k = `${r.student_id}|${r.day}|${r.ref}`;
+    const m = by.get(k);
+    if (!m) by.set(k, { ...r });
+    else {
+      if (r.in < m.in) m.in = r.in;
+      if (r.out > m.out) m.out = r.out;
+      m.mins += r.mins;
+    }
+  }
+  return [...by.values()];
+}
+async function save(repo: Repo, source: "zoom" | "teamviewer" | "biometric", rows: Session[]) {
+  let saved = 0, blocked = 0;
+  for (const s of merge(rows)) {
+    const r = await repo.recordAttendance({ student_id: s.student_id, source, session_date: s.day, check_in: s.in, check_out: s.out, duration_minutes: s.mins, external_ref: s.ref });
+    if (r.ok) saved++; else blocked++;
+  }
+  return { saved, blocked };
+}
+
+// ---------------------------------------------------------------- Zoom
+/** Finds the student for a Zoom participant: Zoom email under Access, admission email, enrolment no. in the name, exact unique name. */
+export function zoomMatcher(students: Student[], access: AccessRow[]) {
+  const byRef = new Map(access.filter((a) => a.external_ref).map((a) => [lc(a.external_ref), a.student_id]));
+  const byEmail = new Map(students.filter((s) => s.email).map((s) => [lc(s.email), s.id]));
+  const byEnrol = new Map(students.map((s) => [lc(s.enrollment_no), s.id]));
+  const names = new Map<string, string[]>();
+  for (const s of students) names.set(lc(s.full_name).replace(/\s+/g, " "), [...(names.get(lc(s.full_name).replace(/\s+/g, " ")) ?? []), s.id]);
+  return (email?: string | null, name?: string | null) => {
+    const e = lc(email);
+    if (e && (byRef.get(e) || byEmail.get(e))) return byRef.get(e) ?? byEmail.get(e)!;
+    const enrol = (name ?? "").match(/\bMVL\s*-?\s*\d{5,}\b/i)?.[0].replace(/[\s-]/g, "").toLowerCase();
+    if (enrol && byEnrol.get(enrol)) return byEnrol.get(enrol)!;
+    const same = names.get(lc(name).replace(/\s+/g, " ")) ?? [];
+    return same.length === 1 ? same[0] : null;
+  };
+}
+
+/**
+ * Pulls attendance for the class meeting from Zoom's participant report (each occurrence in the last `days` days).
+ * Needs the Zoom app scope to read meeting reports (report:read:list_meeting_participants:admin).
+ */
+export async function importZoomAttendance(db: Store, repo: Repo, days = 3) {
+  const c = await zoomConfig();
+  if (!c) throw new Error("Zoom is not connected yet.");
+  const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "zoom" } })]);
+  const match = zoomMatcher(students, access);
+  const since = Date.now() - days * 864e5;
+  const inst = (await zoom(`/past_meetings/${c.meetingId}/instances`)) as { meetings?: { uuid: string; start_time: string }[] };
+  const occurrences = (inst.meetings ?? []).filter((m) => Date.parse(m.start_time) >= since);
+  const rows: Session[] = [];
+  let unknown = 0;
+  for (const m of occurrences) {
+    const uuid = m.uuid.startsWith("/") || m.uuid.includes("//") ? encodeURIComponent(encodeURIComponent(m.uuid)) : encodeURIComponent(m.uuid);
+    let next = "";
+    for (let page = 0; page < 10; page++) {
+      const j = (await zoom(`/report/meetings/${uuid}/participants?page_size=300${next ? `&next_page_token=${next}` : ""}`)) as {
+        participants?: { name?: string; user_email?: string; join_time: string; leave_time?: string; duration?: number }[]; next_page_token?: string;
+      };
+      for (const p of j.participants ?? []) {
+        const id = match(p.user_email, p.name);
+        if (!id) { unknown++; continue; }
+        const out = p.leave_time ?? p.join_time;
+        rows.push({ student_id: id, day: istDate(p.join_time), ref: m.uuid, in: p.join_time, out, mins: p.duration != null ? Math.round(p.duration / 60) : minutes(p.join_time, out) });
+      }
+      next = j.next_page_token ?? "";
+      if (!next) break;
+    }
+  }
+  return { meetings: occurrences.length, ...(await save(repo, "zoom", rows)), unknown };
+}
+
+// ---------------------------------------------------------------- TeamViewer
+async function tv(path: string, token: string) {
+  const r = await fetch(`https://webapi.teamviewer.com/api/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`TeamViewer ${path.split("?")[0]} failed (${r.status}): ${(await r.text()).slice(0, 160)}`);
+  return r.json();
+}
+/** Checks the TeamViewer token works (used by "Test connection"). */
+export async function teamviewerPing() {
+  const token = (await integrationSettings()).teamviewer_token;
+  if (!token) throw new Error("TeamViewer is not connected yet.");
+  const j = (await tv("/ping", token)) as { token_valid?: boolean };
+  if (!j.token_valid) throw new Error("TeamViewer says the script token is not valid.");
+  return true;
+}
+
+/**
+ * Lab-system attendance from TeamViewer's connection report: every connection to a lab system's TeamViewer ID counts
+ * for the student that system is assigned to (Lab systems → assign). Needs a script token with
+ * "Connection reporting: view connections" and "Computers & Contacts: view entries".
+ */
+export async function importTeamViewerAttendance(db: Store, repo: Repo, days = 2) {
+  const token = (await integrationSettings()).teamviewer_token;
+  if (!token) throw new Error("TeamViewer is not connected yet.");
+  const systems = (await db.select<LabSystem>("lab_systems")).filter((s) => s.student_id && (s.teamviewer_id || s.code));
+  // Connection reports name the device by its internal id ("d123…"); the device list maps that to the TeamViewer ID.
+  const devices = ((await tv("/devices", token)) as { devices?: { device_id: string; remotecontrol_id?: string; alias?: string }[] }).devices ?? [];
+  const sysFor = (deviceId?: string, name?: string) => {
+    const d = devices.find((x) => x.device_id === deviceId);
+    const tvId = digits(d?.remotecontrol_id);
+    return systems.find((s) => (tvId && digits(s.teamviewer_id) === tvId) || (lc(s.code) && [lc(name), lc(d?.alias)].includes(lc(s.code))));
+  };
+  const from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 19) + "Z";
+  const rows: Session[] = [];
+  let unknown = 0, offset = "";
+  for (let page = 0; page < 20; page++) {
+    const j = (await tv(`/reports/connections?from_date=${from}${offset ? `&offset_id=${offset}` : ""}`, token)) as {
+      records?: { deviceid?: string; devicename?: string; start_date: string; end_date?: string }[]; next_offset?: string;
+    };
+    for (const c of j.records ?? []) {
+      const sys = sysFor(c.deviceid, c.devicename);
+      if (!sys?.student_id || !c.end_date) { unknown++; continue; }
+      rows.push({ student_id: sys.student_id, day: istDate(c.start_date), ref: sys.code || sys.teamviewer_id || "teamviewer", in: c.start_date, out: c.end_date, mins: minutes(c.start_date, c.end_date) });
+    }
+    offset = j.next_offset ?? "";
+    if (!offset) break;
+  }
+  return { ...(await save(repo, "teamviewer", rows)), unknown };
+}
+
+// ---------------------------------------------------------------- Biometric
+export type Punch = { device_id: string; user_code: string; timestamp: string };
+/** Finds the student for a device user code: their biometric ID under Access, enrolment no., or the enrolment no.'s digits. */
+export async function biometricMatcher(db: Store) {
+  const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "biometric" } })]);
+  const byRef = new Map(access.filter((a) => a.external_ref).map((a) => [lc(a.external_ref), a.student_id]));
+  const byEnrol = new Map(students.map((s) => [lc(s.enrollment_no), s.id]));
+  const byDigits = new Map<string, string[]>();
+  for (const s of students) { const d = digits(s.enrollment_no).replace(/^0+/, ""); if (d) byDigits.set(d, [...(byDigits.get(d) ?? []), s.id]); }
+  return (code: string) => byRef.get(lc(code)) ?? byEnrol.get(lc(code)) ?? ((byDigits.get(digits(code).replace(/^0+/, "")) ?? []).length === 1 ? byDigits.get(digits(code).replace(/^0+/, ""))![0] : null);
+}
+/** First punch of the day is check-in; the last one is check-out. */
+export async function recordPunches(db: Store, repo: Repo, punches: Punch[]) {
+  const match = await biometricMatcher(db);
+  const rows: Session[] = [];
+  const unknown: string[] = [];
+  for (const p of punches) {
+    const id = match(p.user_code);
+    if (!id) { unknown.push(p.user_code); continue; }
+    rows.push({ student_id: id, day: istDate(p.timestamp), ref: p.device_id, in: p.timestamp, out: p.timestamp, mins: 0 });
+  }
+  // Merge with what is already saved for the day so later uploads extend the check-out.
+  const days = [...new Set(rows.map((r) => r.day))];
+  for (const day of days) {
+    for (const r of (await repo.attendance(day, day)).filter((a) => a.source === "biometric")) {
+      if (r.check_in && rows.some((x) => x.student_id === r.student_id && x.day === day && x.ref === (r.external_ref ?? "")))
+        rows.push({ student_id: r.student_id, day, ref: r.external_ref ?? "", in: r.check_in, out: r.check_out ?? r.check_in, mins: 0 });
+    }
+  }
+  const merged = merge(rows).map((s) => ({ ...s, mins: minutes(s.in, s.out) }));
+  let saved = 0, blocked = 0;
+  const outcome = new Map<string, { ok: boolean; reason?: string }>();
+  for (const s of merged) {
+    const r = await repo.recordAttendance({ student_id: s.student_id, source: "biometric", session_date: s.day, check_in: s.in, check_out: s.out > s.in ? s.out : undefined, duration_minutes: s.mins, external_ref: s.ref });
+    if (r.ok) saved++; else blocked++;
+    outcome.set(s.student_id, r.ok ? { ok: true } : { ok: false, reason: r.reason });
+  }
+  // Per punch, for the JSON bridge's reply.
+  const results = punches.map((p) => {
+    const id = match(p.user_code);
+    return id ? { user_code: p.user_code, ...(outcome.get(id) ?? { ok: true }) } : { user_code: p.user_code, ok: false, reason: "unknown user" };
+  });
+  return { saved, blocked, unknown, results };
+}

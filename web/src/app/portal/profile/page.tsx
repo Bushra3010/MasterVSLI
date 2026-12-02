@@ -1,11 +1,14 @@
 import { ProfileForm } from "@/components/profile-form";
 import { RecordHeader } from "@/components/form-sections";
-import { PageHeader, StatusBadge } from "@/components/ui";
+import { Card, PageHeader, StatusBadge } from "@/components/ui";
 import { createProfileRepo } from "@/lib/profile";
 import { getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
-import { saveOwnProfileAction } from "../actions";
+import { UploadForm } from "@/components/documents-card";
+import { fmtDate } from "@/lib/format";
+import { docFileName } from "@/lib/types";
+import { portalUploadAction, saveOwnProfileAction } from "../actions";
 
 export const metadata = { title: "My profile" };
 
@@ -28,6 +31,23 @@ export default async function MyProfile() {
         status={<StatusBadge status={p.student.status} />}
       />
       <ProfileForm mode="student" action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
+      {/* Address proof, as on the office's student record (Personal Information). The office verifies it. */}
+      <Card title="Address proof" className="mt-4" bodyClass="p-4">
+        <table className="grid-edit w-full text-[13px]">
+          <thead><tr><th>File</th><th>Uploaded</th><th>Verified</th></tr></thead>
+          <tbody>
+            {p.documents.filter((x) => x.kind === "address_proof").map((x) => (
+              <tr key={x.id}>
+                <td className="px-2 py-1.5"><a href={`/api/documents/${x.id}`} target="_blank" rel="noreferrer" className="font-medium text-navy hover:text-brand">{docFileName(x.storage_path)}</a></td>
+                <td className="px-2 py-1.5">{fmtDate(x.uploaded_at)}</td>
+                <td className="px-2 py-1.5">{x.verified ? "Verified" : "Pending"}</td>
+              </tr>
+            ))}
+            {!p.documents.some((x) => x.kind === "address_proof") && <tr><td colSpan={3} className="px-2 py-2 text-muted">No attachment selected.</td></tr>}
+          </tbody>
+        </table>
+        <UploadForm action={portalUploadAction} kinds={["address_proof"]} />
+      </Card>
     </>
   );
 }

@@ -185,19 +185,8 @@ export function createStudent360Repo(db: Store) {
     removeResume: (studentId: string, id: string) => db.remove("student_resumes", { id, student_id: studentId }),
 
     submissions: (studentId?: string) => db.select<PaymentSubmission>("payment_submissions", { ...(studentId ? { eq: { student_id: studentId } } : {}), order: { column: "created_at", ascending: false } }),
-    submitPayment: (row: Omit<PaymentSubmission, "id" | "status" | "created_at">) => db.insert<PaymentSubmission>("payment_submissions", [{ ...row, status: "pending" }]),
-    /** Office approval records the payment against the installment, which makes the receipt available. */
-    async decideSubmission(id: string, approve: boolean, by: string, note?: string) {
-      const [sub] = await db.select<PaymentSubmission>("payment_submissions", { eq: { id } });
-      if (!sub || sub.status !== "pending") return;
-      let payment_id: string | null = null;
-      if (approve) {
-        if (!sub.installment_id) throw new Error("Pick the installment this payment is for");
-        const p = await createRepo(db).recordPayment(sub.installment_id, Number(sub.amount), sub.mode, sub.reference ?? undefined);
-        payment_id = p?.id ?? null;
-      }
-      await db.update<PaymentSubmission>("payment_submissions", { id }, { status: approve ? "approved" : "rejected", decided_by: by, decided_at: new Date().toISOString(), office_note: note || null, payment_id });
-    },
+    submitPayment: (row: Omit<PaymentSubmission, "id" | "status" | "created_at">) => db.insert<PaymentSubmission>("payment_submissions", [{ ...row, status: "pending", created_at: new Date().toISOString() }]),
+    // Approval, rejection and reversal of submissions live in ./fees.ts (dual approval).
 
     requests: (studentId?: string) => db.select<StudentRequest>("student_requests", { ...(studentId ? { eq: { student_id: studentId } } : {}), order: { column: "created_at", ascending: false } }),
     addRequest: (row: Omit<StudentRequest, "id" | "status" | "created_at">) => db.insert<StudentRequest>("student_requests", [{ ...row, status: "open" }]),

@@ -5,11 +5,13 @@ import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, ModuleTabs, PageHeader, Stat } from "@/components/ui";
 import { fmtDate, inr, istDateTime, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
-import { getStore, requireStaff } from "@/lib/session";
+import { getStore, isSuperAdmin, requireStaff } from "@/lib/session";
+import { STAGE_LABEL, STAGE_TONE, stageOf } from "@/lib/fees";
 import { createStudent360Repo } from "@/lib/student360";
 import { REQUEST_TONE, requestKindLabel, type Installment } from "@/lib/types";
 import { ZoomApprovals } from "./zoom-tab";
 import { decidePaymentAction, decideRequestAction, saveInterviewAction, setInterviewStatusAction } from "./actions";
+import { reversePaymentAction } from "../fee-actions";
 
 export const metadata = { title: "Student desk" };
 
@@ -23,7 +25,8 @@ const IV_TONE = { scheduled: "blue", attended: "green", missed: "red", cancelled
 
 export default async function StudentDesk({ searchParams }: PageProps<"/student-desk">) {
   const sp = await searchParams;
-  await requireStaff();
+  const me = await requireStaff();
+  const superAdmin = isSuperAdmin(me);
   const tab = TABS.some(([k]) => k === sp.tab) ? (sp.tab as string) : "payments";
   const db = await getStore();
   const r360 = createStudent360Repo(db);
@@ -36,6 +39,7 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
   };
   const plain = (id: string) => { const s = name.get(id); return s ? `${s.full_name} ${s.enrollment_no}` : ""; };
   const pendingSubs = subs.filter((x) => x.status === "pending");
+  const decided = subs.filter((x) => x.status !== "pending").sort((a, b) => String(b.decided_at ?? "").localeCompare(String(a.decided_at ?? ""))).slice(0, 15);
   const openReq = requests.filter((r) => r.status === "open" || r.status === "in_progress");
   const instIds = [...new Set(pendingSubs.map((x) => x.installment_id).filter(Boolean))] as string[];
   const insts = instIds.length ? await db.select<Installment>("installments", { in: { id: instIds } }) : [];
@@ -53,7 +57,7 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
       />
       <Flash sp={sp} />
       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Payments to verify" value={pendingSubs.length} tone="amber" />
+        <Stat label="Payments to verify" value={pendingSubs.length} tone="amber" hint={`${pendingSubs.filter((x) => stageOf(x) === "staff_approved").length} awaiting super admin`} />
         <Stat label="Amount to verify" value={inr(pendingSubs.reduce((a, x) => a + Number(x.amount), 0))} tone="blue" />
         <Stat label="Open requests" value={openReq.length} tone="amber" />
         <Stat label="Certificate requests" value={openReq.filter((r) => r.kind === "certificate").length} />
@@ -65,32 +69,47 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
 
       {tab === "payments" && (
         <>
+          <p className="mb-3 rounded-[9px] border border-[#dce4ed] bg-white px-3 py-2 text-xs text-muted">
+            Two layers: staff (or admin) approve first, then a super admin gives the final approval — a super admin may also approve on their own.
+            The paid amount, balance and receipt change only at the final approval. A super admin can reverse an approved payment to recheck it.
+          </p>
           <Card title={`Waiting for verification (${pendingSubs.length})`} bodyClass="p-0 overflow-x-auto">
             <div className="p-3">
               <DataGrid
                 fileName="payments-to-verify"
-                minWidth="min-w-[60rem]"
+                minWidth="min-w-[68rem]"
                 empty="Nothing waiting. All payments verified."
                 footer={<>Pending {inr(pendingSubs.reduce((a, x) => a + Number(x.amount), 0))}</>}
                 columns={[
                   { key: "s", label: "Student" }, { key: "i", label: "Installment" }, { key: "a", label: "Amount", align: "right" }, { key: "m", label: "Mode · reference" },
-                  { key: "p", label: "Paid on" }, { key: "pr", label: "Proof" }, { key: "d", label: "Office decision" },
+                  { key: "p", label: "Paid on" }, { key: "pr", label: "Screenshot" }, { key: "st", label: "Stage" }, { key: "d", label: "Office decision" },
                 ]}
                 rows={pendingSubs.map((x) => {
                   const inst = insts.find((i) => i.id === x.installment_id);
+                  const stage = stageOf(x);
+                  const waitingForSuper = stage === "staff_approved" && !superAdmin;
                   return {
                     key: x.id,
-                    values: [plain(x.student_id), inst ? `#${inst.seq} due ${inst.due_date}` : "", Number(x.amount), `${x.mode}${x.reference ? ` · ${x.reference}` : ""} ${x.note ?? ""}`, x.paid_on, x.document_id ? "View" : "", ""],
+                    values: [plain(x.student_id), inst ? `#${inst.seq} due ${inst.due_date}` : "", Number(x.amount), `${x.mode}${x.reference ? ` · ${x.reference}` : ""} ${x.note ?? ""}`, x.paid_on, x.document_id ? "View" : "", STAGE_LABEL[stage], ""],
                     cells: [
                       who(x.student_id),
                       <span key="i" className="text-xs">{inst ? <>#{inst.seq} · due {fmtDate(inst.due_date)}<div className="text-muted">balance {inr(Number(inst.amount) - Number(inst.paid_amount))}</div></> : "—"}</span>,
                       <span key="a" className="font-medium">{inr(Number(x.amount))}</span>,
                       <span key="m" className="text-xs">{x.mode}{x.reference ? ` · ${x.reference}` : ""}{x.note && <div className="text-muted">{x.note}</div>}</span>,
                       <span key="p" className="whitespace-nowrap">{fmtDate(x.paid_on)}</span>,
-                      x.document_id ? <a key="pr" href={`/api/documents/${x.document_id}`} target="_blank" className="text-xs font-medium text-brand underline">View</a> : <span key="pr" className="text-xs text-muted">—</span>,
+                      x.document_id ? <a key="pr" href={`/api/documents/${x.document_id}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand underline">View</a> : <span key="pr" className="text-xs text-muted">—</span>,
+                      <span key="st" className="text-xs">
+                        <Badge tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</Badge>
+                        {stage === "staff_approved" && <div className="text-muted">by {x.decided_by} · {fmtDate(x.decided_at)}</div>}
+                        {x.office_note && <div className="max-w-56 text-muted">{x.office_note}</div>}
+                      </span>,
                       <form key="d" className="flex flex-wrap items-center gap-1">
                         <input name="office_note" placeholder="Note (optional)" aria-label="Office note" className="input w-36 py-1 text-xs" />
-                        <button formAction={decidePaymentAction.bind(null, x.id, true)} className="btn bg-emerald-600 px-2 py-1 text-xs text-white">Approve</button>
+                        {waitingForSuper ? (
+                          <span className="text-[11px] text-muted">Waiting for super admin</span>
+                        ) : (
+                          <button formAction={decidePaymentAction.bind(null, x.id, true)} className="btn bg-emerald-600 px-2 py-1 text-xs text-white">{superAdmin ? "Approve (final)" : "Approve (staff)"}</button>
+                        )}
                         <button formAction={decidePaymentAction.bind(null, x.id, false)} className="btn border border-red-200 px-2 py-1 text-xs text-red-700">Reject</button>
                       </form>,
                     ],
@@ -103,17 +122,33 @@ export default async function StudentDesk({ searchParams }: PageProps<"/student-
             <div className="p-3">
               <DataGrid
                 fileName="payments-decided"
+                minWidth="min-w-[60rem]"
                 empty="Nothing decided yet."
-                columns={[{ key: "s", label: "Student" }, { key: "a", label: "Amount", align: "right" }, { key: "d", label: "Decision" }, { key: "b", label: "By" }, { key: "w", label: "When" }]}
-                rows={subs.filter((x) => x.status !== "pending").slice(0, 15).map((x) => ({
+                columns={[
+                  { key: "s", label: "Student" }, { key: "a", label: "Amount", align: "right" }, { key: "r", label: "Reference" }, { key: "pr", label: "Screenshot" },
+                  { key: "d", label: "Decision" }, { key: "b", label: "By" }, { key: "w", label: "When" }, { key: "x", label: superAdmin ? "Receipt · reverse" : "Receipt" },
+                ]}
+                rows={decided.map((x) => ({
                   key: x.id,
-                  values: [plain(x.student_id), Number(x.amount), `${x.status} ${x.office_note ?? ""}`, x.decided_by, x.decided_at?.slice(0, 10)],
+                  values: [plain(x.student_id), Number(x.amount), `${x.mode} ${x.reference ?? ""}`, x.document_id ? "View" : "", `${x.status} ${x.office_note ?? ""}`, x.decided_by, x.decided_at?.slice(0, 10), ""],
                   cells: [
                     who(x.student_id),
                     inr(Number(x.amount)),
-                    <span key="d"><Badge tone={x.status === "approved" ? "green" : "red"}>{x.status}</Badge>{x.office_note && <div className="text-[11px] text-muted">{x.office_note}</div>}</span>,
+                    <span key="r" className="text-xs">{x.mode}{x.reference ? ` · ${x.reference}` : ""}</span>,
+                    x.document_id ? <a key="pr" href={`/api/documents/${x.document_id}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand underline">View</a> : <span key="pr" className="text-xs text-muted">—</span>,
+                    <span key="d"><Badge tone={x.status === "approved" ? "green" : "red"}>{x.status}</Badge>{x.office_note && <div className="max-w-64 text-[11px] text-muted">{x.office_note}</div>}</span>,
                     <span key="b" className="text-xs">{x.decided_by}</span>,
                     <span key="w" className="text-xs">{fmtDate(x.decided_at)}</span>,
+                    <span key="x" className="block text-xs">
+                      {x.payment_id && <Link href={`/fees/receipt/${x.payment_id}`} className="font-medium text-brand underline">Receipt</Link>}
+                      {superAdmin && x.status === "approved" && x.payment_id && (
+                        <form action={reversePaymentAction.bind(null, x.payment_id)} className="mt-1 flex flex-wrap items-center gap-1">
+                          <input type="hidden" name="back" value="/student-desk?tab=payments" />
+                          <input name="reason" required minLength={3} placeholder="Reason to reverse" aria-label="Reason to reverse" className="input w-36 py-1 text-xs" />
+                          <button className="btn border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">Reverse</button>
+                        </form>
+                      )}
+                    </span>,
                   ],
                 }))}
               />

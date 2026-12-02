@@ -18,6 +18,11 @@ export async function respondAction(driveId: string, response: DriveResponseValu
   const profile = await svc.profile(s.studentId);
   const placement = profile?.access.find((a) => a.channel === "placement");
   if (!profile || profile.student.status !== "active" || !placement?.enabled) redirect("/portal/drives?error=blocked");
+  // Placed students are not eligible for further drives.
+  const { placedAt } = await import("@/lib/placement-freeze");
+  const { getServiceStore } = await import("@/lib/session");
+  const apps = await getServiceStore().select<{ status: string; company: string }>("student_applications", { eq: { student_id: s.studentId } });
+  if (placedAt(profile.student, apps as never)) redirect("/portal/drives?error=placed");
   // Placement profile is active only after the student accepts the placement terms.
   const { required } = await getServiceRepo().consentFor(s.studentId, "placement");
   if (required) redirect("/portal/drives?error=terms");
@@ -150,6 +155,15 @@ export async function submitFeedbackAction(kind: "feedback" | "review", form: Fo
   if (kind === "review" && !link) earnBack("feedback", "Paste the link to your Google review.", false);
   await submitEarn(kind, "feedback", kind === "feedback" ? text : `Google review ${text ? `– ${text}` : ""}`.trim(), { text: text.slice(0, 1000) || null }, link || null);
   earnBack("feedback", kind === "feedback" ? "Feedback submitted for verification." : "Google review submitted. Thank you!");
+}
+
+/** Google review + a short video review → a goodie once the office verifies both. */
+export async function submitVideoReviewAction(form: FormData) {
+  const google = f(form, "proof_url"), video = f(form, "video_url"), text = f(form, "text");
+  if (!google) earnBack("feedback", "Paste the link to your Google review.", false);
+  if (!/^https?:\/\//.test(video)) earnBack("feedback", "Paste the link to your video review (YouTube, Instagram, Google Drive…).", false);
+  await submitEarn("review", "feedback", `Google + video review${text ? ` – ${text}` : ""}`, { variant: "google_video", video_url: video.slice(0, 500), text: text.slice(0, 300) || null }, google);
+  earnBack("feedback", "Google and video review submitted. Collect your goodies once the office verifies them!");
 }
 
 export async function submitSocialAction(form: FormData) {

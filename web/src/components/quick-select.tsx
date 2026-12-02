@@ -1,9 +1,9 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { quickAddAction, type QuickAddKind } from "@/app/(staff)/students/quick-add-actions";
+import { quickAddAction, quickRemoveAction, type QuickAddKind } from "@/app/(staff)/students/quick-add-actions";
 
 /**
  * A dropdown with "+" to add a new entry on the spot (a person, course, batch, branch …).
@@ -21,6 +21,7 @@ export function QuickSelect({
   addLabel = "Add",
   placeholder = "New name",
   required,
+  canRemove = false,
   onChange,
   className = "",
 }: {
@@ -35,6 +36,8 @@ export function QuickSelect({
   addLabel?: string;
   placeholder?: string;
   required?: boolean;
+  /** Show "−" to remove the chosen entry from the list (admins). */
+  canRemove?: boolean;
   onChange?: (v: string) => void;
   className?: string;
 }) {
@@ -70,6 +73,20 @@ export function QuickSelect({
       setAdding(false);
     });
 
+  const remove = () =>
+    start(async () => {
+      const label = list.find(([v]) => v === current)?.[1] ?? current;
+      if (!window.confirm(`Remove “${label}” from this list?`)) return;
+      if (kind) {
+        const r = await quickRemoveAction(kind, current);
+        if (!r.ok) return setMsg(r.message ?? "Could not remove");
+        setMsg(r.label ?? "");
+        router.refresh();
+      } else setMsg("");
+      setList((l) => l.filter(([v]) => v !== current));
+      pick("");
+    });
+
   return (
     <div className={className}>
       {label && <label className="label" htmlFor={id}>{label}{required ? " *" : ""}</label>}
@@ -81,6 +98,11 @@ export function QuickSelect({
         <button type="button" title={`${addLabel} new`} aria-label={`${addLabel} new ${label ?? ""}`.trim()} onClick={() => { setAdding((a) => !a); setMsg(""); }} className="grid size-9 shrink-0 place-items-center rounded-[5px] border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
           <Plus size={14} />
         </button>
+        {canRemove && current && (
+          <button type="button" disabled={pending} title="Remove from this list" aria-label={`Remove ${label ?? ""} entry`.trim()} onClick={remove} className="grid size-9 shrink-0 place-items-center rounded-[5px] border border-red-200 bg-red-50 text-red-700 hover:bg-red-100">
+            <Minus size={14} />
+          </button>
+        )}
       </div>
       {adding && (
         <div className="mt-1 flex gap-1">
@@ -96,7 +118,7 @@ export function QuickSelect({
           <button type="button" disabled={pending || !draft.trim()} onClick={add} className="btn-navy py-1.5 text-xs">{pending ? "Adding…" : addLabel}</button>
         </div>
       )}
-      {msg && <p className="mt-1 text-[11px] text-red-600">{msg}</p>}
+      {msg && <p className={`mt-1 text-[11px] ${/deactivated/.test(msg) ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
     </div>
   );
 }

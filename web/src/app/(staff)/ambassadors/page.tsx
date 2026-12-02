@@ -87,7 +87,7 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
                       <span key="d" className="whitespace-nowrap">{fmtDate(r.created_at)}</span>,
                       <Link key="s" href={`/students/${r.student_id}`} className="font-medium text-navy hover:text-brand">{name.get(r.student_id)?.full_name}</Link>,
                       KIND_LABEL[r.kind] ?? r.kind,
-                      <span key="x" className="block max-w-72 text-xs">{detailText(r)}{r.proof_url && <> · <a href={r.proof_url} target="_blank" rel="noreferrer" className="text-brand">proof</a></>}</span>,
+                      <span key="x" className="block max-w-72 text-xs">{detailText(r)}{r.proof_url && <> · <a href={r.proof_url} target="_blank" rel="noreferrer" className="text-brand">{r.data?.variant === "google_video" ? "Google review" : "proof"}</a></>}{typeof r.data?.video_url === "string" && <> · <a href={r.data.video_url} target="_blank" rel="noreferrer" className="text-brand">video review</a></>}</span>,
                       <span key="r" className="whitespace-nowrap">{reward}</span>,
                       <Badge key="st" tone={ambTone(r.status)}>{status}</Badge>,
                       <span key="a" className="text-xs whitespace-nowrap">

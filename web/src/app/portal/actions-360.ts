@@ -90,9 +90,13 @@ export async function submitPaymentAction(form: FormData) {
   if (!PAYMENT_MODES.includes(mode)) back("/portal/fees", "Choose how you paid.", false);
   if (mode !== "Cash" && reference.length < 3) back("/portal/fees", "Enter the transaction / UTR reference.", false);
   if (paid_on > todayISO()) back("/portal/fees", "The payment date can't be in the future.", false);
+  // The same UTR can't be submitted twice (refused against other submissions and recorded payments).
+  const { duplicateReference } = await import("@/lib/fees");
+  const dup = await duplicateReference(getServiceStore(), reference);
+  if (dup) back("/portal/fees", `UTR / reference "${reference}" has already been submitted. Each payment can be submitted only once; contact the office if this is a mistake.`, false);
   let document_id: string | null = null;
   try {
-    document_id = await saveFile(s.studentId, "other", form.get("proof"));
+    document_id = await saveFile(s.studentId, "payment_proof", form.get("proof"));
   } catch (e) {
     back("/portal/fees", e instanceof Error ? e.message : "Upload failed", false);
   }

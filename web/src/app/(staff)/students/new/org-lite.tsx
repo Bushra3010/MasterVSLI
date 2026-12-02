@@ -1,0 +1,66 @@
+"use client";
+
+import { useState } from "react";
+import { FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { QuickSelect } from "@/components/quick-select";
+import type { Client, College } from "@/lib/types";
+
+/** College student: only the register (roll) number and current semester are needed; the college is optional. */
+export function CollegeLite({ colleges, canRemove }: { colleges: College[]; canRemove: boolean }) {
+  return (
+    <FormSection title="College student">
+      <FormGroup title="College details" first>
+        <FormGrid cols={3}>
+          <TextField label="Register / Roll No." name="roll_no" placeholder="e.g. 4MV22EC042" />
+          <SelectField label="Current semester" name="semester" blank="Select" options={["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]} />
+          <QuickSelect label="College (optional)" name="college_id" kind="college" canRemove={canRemove} placeholder="New college name"
+            options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />
+        </FormGrid>
+        <p className="mt-1 text-[11px] text-muted">The roll number is shown in the UG / PG row of the student&apos;s Education tab.</p>
+      </FormGroup>
+    </FormSection>
+  );
+}
+
+type Hr = { role: string; name: string; phone: string; email: string };
+
+/** Corporate student: employee ID and the company's HR contacts (role, name, mobile, email). The company is optional. */
+export function CorporateLite({ clients }: { clients: Client[] }) {
+  const [rows, setRows] = useState<Hr[]>([{ role: "HR", name: "", phone: "", email: "" }]);
+  const set = (i: number, k: keyof Hr, v: string) => setRows((r) => r.map((x, n) => (n === i ? { ...x, [k]: v } : x)));
+  return (
+    <FormSection title="Corporate student">
+      <FormGroup title="Employee" first>
+        <FormGrid cols={3}>
+          <TextField label="Employee ID" name="employee_id" />
+          <div>
+            <label className="label" htmlFor="company_name">Company (optional)</label>
+            <input id="company_name" name="company_name" list="company-list" className="input" placeholder="Type or pick a company" />
+            <datalist id="company-list">{clients.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+          </div>
+        </FormGrid>
+      </FormGroup>
+      <FormGroup title="Corporate HR contacts">
+        <input type="hidden" name="hr_rows" value={rows.map((_, i) => i).join(",")} />
+        <div className="overflow-x-auto">
+          <table className="grid-edit min-w-[44rem]">
+            <thead><tr><th>Role</th><th>Name</th><th>Mobile</th><th>Email</th><th className="w-10" /></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td><input name={`hr.${i}.designation`} value={r.role} onChange={(e) => set(i, "role", e.target.value)} list="hr-role-list" aria-label={`Role ${i + 1}`} className="input" /></td>
+                  <td><input name={`hr.${i}.name`} value={r.name} onChange={(e) => set(i, "name", e.target.value)} aria-label={`HR name ${i + 1}`} className="input" /></td>
+                  <td><input name={`hr.${i}.phone`} value={r.phone} onChange={(e) => set(i, "phone", e.target.value)} aria-label={`HR mobile ${i + 1}`} className="input" /></td>
+                  <td><input name={`hr.${i}.email`} type="email" value={r.email} onChange={(e) => set(i, "email", e.target.value)} aria-label={`HR email ${i + 1}`} className="input" /></td>
+                  <td className="text-center"><button type="button" onClick={() => setRows((x) => x.filter((_, n) => n !== i))} aria-label={`Remove HR ${i + 1}`} className="rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50">−</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <datalist id="hr-role-list">{["HR", "Manager"].map((o) => <option key={o} value={o} />)}</datalist>
+        </div>
+        <button type="button" onClick={() => setRows((x) => [...x, { role: "", name: "", phone: "", email: "" }])} className="mt-2 rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]">+ Add row</button>
+      </FormGroup>
+    </FormSection>
+  );
+}

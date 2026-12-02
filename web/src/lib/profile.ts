@@ -94,8 +94,21 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ...(form.has("famemail.present") ? { family_email: group("famemail", ["father", "mother", "spouse"]) } : {}),
     ...(form.has("bgv.present") ? { academic_refs } : {}),
     ...(form.has("ptr.present") ? { prev_training } : {}),
+    // Recorded-video learning: student start / end per topic (lp.<moduleId>.start / .end).
+    ...(form.has("lp.present")
+      ? {
+          learning_dates: Object.fromEntries(
+            [...new Set([...form.keys()].map((k) => k.match(/^lp\.([\w-]+)\.(?:start|end)$/)?.[1]).filter(Boolean) as string[])]
+              .map((id) => [id, { start: g(`lp.${id}.start`) || undefined, end: g(`lp.${id}.end`) || undefined }])
+              .filter(([, d]) => (d as { start?: string; end?: string }).start || (d as { start?: string; end?: string }).end),
+          ),
+        }
+      : {}),
+    ...(form.has("chr.present")
+      ? { corporate_hr: rowsOf("chr", 8, (i) => ({ role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined }), (r) => Boolean(r.name || r.phone || r.email)) }
+      : {}),
     ...(form.has("extra.admission_remarks") ? { admission_remarks: g("extra.admission_remarks")?.slice(0, 500) || undefined } : {}),
-    ...(form.has("ci.roll_no") ? { college_info: group("ci", ["roll_no", "department", "hod", "tpo", "faculty"]) } : {}),
+    ...(form.has("ci.roll_no") ? { college_info: group("ci", ["roll_no", "semester", "department", "hod", "tpo", "faculty"]) } : {}),
     ...(form.has("co.employee_id") ? { corporate: { ...group("co", ["employee_id", "department", "hr_name", "hr_contact", "manager_name", "manager_contact"]), ...(mode === "staff" ? group("co", ["billing"]) : prev.corporate?.billing ? { billing: prev.corporate.billing } : {}) } } : {}),
   };
   if (mode === "staff") {

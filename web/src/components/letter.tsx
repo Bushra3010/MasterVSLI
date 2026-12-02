@@ -3,6 +3,7 @@ import Image from "next/image";
 import { headers } from "next/headers";
 import QRCode from "qrcode";
 import type { ReactNode } from "react";
+import { brandingImages } from "@/lib/branding";
 import { fmtDate, inr } from "@/lib/format";
 import { templateMeta } from "@/lib/letters";
 import type { Repo } from "@/lib/repo";
@@ -19,9 +20,10 @@ const INSTITUTE = {
 export async function loadLetter(repo: Repo, serial: string) {
   const letter = await repo.letter(serial);
   if (!letter) return null;
-  const [profile, staff] = await Promise.all([
+  const [profile, staff, branding] = await Promise.all([
     letter.student_id ? repo.profile(letter.student_id) : null,
     letter.staff_id ? repo.staff().then((s) => s.find((x) => x.id === letter.staff_id) ?? null) : null,
+    brandingImages(),
   ]);
   const h = await headers();
   // APP_URL (runtime, optional) pins a custom domain; otherwise use the host the request came in on.
@@ -29,7 +31,7 @@ export async function loadLetter(repo: Repo, serial: string) {
   const base = process.env.APP_URL || `${proto}://${h.get("host")}`;
   const verifyUrl = `${base}/verify/${letter.serial_no}`;
   const qr = await QRCode.toDataURL(verifyUrl, { margin: 0, width: 220, color: { dark: "#0f2a4a" } });
-  return { letter, student: profile?.student ?? null, course: profile?.course ?? null, staff, verifyUrl, qr };
+  return { letter, student: profile?.student ?? null, course: profile?.course ?? null, staff, verifyUrl, qr, branding };
 }
 
 function Body({ l, s, c, st }: { l: Letter; s: Student | null; c: Course | null; st: Staff | null }) {
@@ -67,14 +69,25 @@ export function LetterView(props: LetterProps) {
   );
 }
 
-function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl }: LetterProps) {
+function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl, branding }: LetterProps) {
   const title = templateMeta(l.template)?.title ?? l.template;
   const name = s?.full_name ?? st?.full_name ?? "—";
+  // Signature above the line, the round seal stamped over its right end — as on printed Indian certificates.
+  // With neither image uploaded this is exactly the old blank signature line.
   const Footer = (
     <div className="mt-8 flex items-end justify-between">
-      <div>
-        <div className="h-10 w-40 border-b border-slate-400" />
-        <div className="mt-1 text-xs text-muted">Authorized Signatory</div>
+      <div className="relative w-56">
+        {branding.seal && (
+          // eslint-disable-next-line @next/next/no-img-element -- uploaded seal served by /api/public/branding
+          <img src={branding.seal} alt="Company seal" className="pointer-events-none absolute bottom-3 left-32 size-24 object-contain opacity-90 mix-blend-multiply" />
+        )}
+        <div className={`flex w-44 items-end border-b border-slate-400 ${branding.signature ? "h-14" : "h-10"}`}>
+          {branding.signature && (
+            // eslint-disable-next-line @next/next/no-img-element -- uploaded signature served by /api/public/branding
+            <img src={branding.signature} alt="Authorised signature" className="relative max-h-14 max-w-full object-contain object-left-bottom mix-blend-multiply" />
+          )}
+        </div>
+        <div className="mt-1 text-xs text-muted">Authorised Signatory</div>
       </div>
       <div className="text-right">
         {/* eslint-disable-next-line @next/next/no-img-element -- data: URL QR */}
