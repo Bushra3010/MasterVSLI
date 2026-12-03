@@ -1,10 +1,12 @@
-import { FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { SHEET_COLUMNS } from "@/lib/integrations/google-sheets";
+import { driveColumns } from "@/lib/drive-columns";
+import { getSession, isAdmin } from "@/lib/session";
+import { SheetColumns } from "./sheet-columns";
 import { getRepo } from "@/lib/server";
 import type { Consent } from "@/lib/types";
 import { setPlacementGroupAction } from "../crm-actions";
@@ -24,6 +26,7 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
   const groupQueue = students.filter((s) => s.placement_group === "requested");
   const selected = drives.find((d) => d.id === sp.drive) ?? drives.find((d) => d.status === "open") ?? drives[0];
   const student = new Map(students.map((s) => [s.id, s]));
+  const [sheetCols, session] = await Promise.all([selected ? driveColumns(selected.id) : { columns: [...SHEET_COLUMNS], custom: false }, getSession()]);
   const rs = responses.filter((r) => r.drive_id === selected?.id);
   const eligible = students.filter((s) => s.status === "active" && s.placement_consent);
   const responded = new Set(rs.map((r) => r.student_id));
@@ -151,7 +154,7 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
         </div>
 
         <div className="space-y-5">
-          <form action={createDriveAction}>
+          <form id="create-drive" action={createDriveAction} className="scroll-mt-20">
             <FormSection title="Create placement drive">
               <FormGroup title="Company & role" first>
                 <FormGrid cols={2}>
@@ -173,12 +176,10 @@ export default async function PlacementsPage({ searchParams }: PageProps<"/place
             </FormSection>
           </form>
 
-          <Card title="Google Sheet columns" icon={<FileSpreadsheet size={15} />}>
-            <p className="mb-2 text-xs text-muted">Each drive gets its own tab. Every “Yes” is appended with the full profile:</p>
-            <div className="flex flex-wrap gap-1">
-              {SHEET_COLUMNS.map((c) => <Badge key={c}>{c}</Badge>)}
-            </div>
-          </Card>
+          {selected && (
+            <SheetColumns key={selected.id} drives={drives.map((d) => ({ id: d.id, company: d.company, job_role: d.job_role }))}
+              selectedId={selected.id} initial={sheetCols.columns} defaults={[...SHEET_COLUMNS]} admin={isAdmin(session)} />
+          )}
         </div>
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">

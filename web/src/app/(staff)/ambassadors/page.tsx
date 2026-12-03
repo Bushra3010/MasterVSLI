@@ -1,4 +1,4 @@
-import { BarChart3, Check, Crown, Download, Gift, Settings2, SlidersHorizontal, Target, Trophy, Wallet } from "lucide-react";
+import { BarChart3, Check, Crown, Download, Gift, GraduationCap, Hourglass, Layers, Settings2, SlidersHorizontal, Target, Trophy, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { DataGrid } from "@/components/data-grid";
 import { ambTone } from "@/components/ambassador";
@@ -16,6 +16,13 @@ import { Stepper } from "./stepper";
 
 export const metadata = { title: "Brand ambassadors" };
 
+/** The three activity groups shown as cards; each card filters the table to its activities. */
+const GROUPS = [
+  { key: "referral", title: "Activity 1", sub: "Referral", kinds: ["referral"], icon: Users, box: "border-violet-200 bg-violet-50 hover:bg-violet-100", tint: "text-violet-600" },
+  { key: "activity2", title: "Activity 2", sub: "Institute Feedback, Google Review, Like / Share / Subscribe, Incident Report & Others", kinds: ["feedback", "review", "social", "incident"], icon: Layers, box: "border-sky-200 bg-sky-50 hover:bg-sky-100", tint: "text-sky-700" },
+  { key: "mentorship", title: "Mentorship", sub: "", kinds: ["mentor"], icon: GraduationCap, box: "border-amber-200 bg-amber-50 hover:bg-amber-100", tint: "text-amber-600" },
+] as const;
+
 const FILTERS: [string, string][] = [["pending", "To review"], ["verified", "Verified"], ["credited", "Credited"], ["rejected", "Rejected"], ["all", "All"]];
 
 function detailText(r: AmbassadorActivity) {
@@ -28,6 +35,13 @@ function detailText(r: AmbassadorActivity) {
 export default async function AmbassadorsPage({ searchParams }: PageProps<"/ambassadors">) {
   const sp = await searchParams;
   const show = typeof sp.show === "string" ? sp.show : "pending";
+  const group = GROUPS.find((g) => g.key === sp.group);
+  const q = (extra: Record<string, string | undefined>) => {
+    const u = new URLSearchParams();
+    const all = { show, group: group?.key, ...extra };
+    for (const [k, v] of Object.entries(all)) if (v) u.set(k, v);
+    return `/ambassadors?${u}`;
+  };
   const saved = typeof sp.saved === "string" ? sp.saved : null;
   const [me, repo] = await Promise.all([getSession(), getRepo()]);
   const admin = isAdmin(me);
@@ -46,7 +60,7 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
     .map((id) => ({ id, ...rewardsSummary(rows.filter((r) => r.student_id === id), goodies.filter((g) => g.student_id === id), settings, month) }))
     .sort((a, b) => b.lifetime + 500 * b.goodiesEarned - (a.lifetime + 500 * a.goodiesEarned))
     .slice(0, 8);
-  const shown = rows.filter((r) => show === "all" || (show === "pending" ? r.status === "pending" || (r.status === "approved" && Number(r.reward_amount) > 0) : show === "verified" ? VERIFIED.includes(r.status) : r.status === show));
+  const shown = rows.filter((r) => !group || (group.kinds as readonly string[]).includes(r.kind)).filter((r) => show === "all" || (show === "pending" ? r.status === "pending" || (r.status === "approved" && Number(r.reward_amount) > 0) : show === "verified" ? VERIFIED.includes(r.status) : r.status === show));
   const counts = { pending: rows.filter((r) => r.status === "pending").length, verified: rows.filter((r) => VERIFIED.includes(r.status)).length, rejected: rows.filter((r) => r.status === "rejected").length };
   const credited = rows.filter((r) => r.status === "credited").reduce((a, r) => a + Number(r.reward_amount), 0);
   const claims = goodies.filter((g) => g.status === "earned");
@@ -55,20 +69,35 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
     <>
       <PageHeader title="Brand Ambassador Management 360°" subtitle="Earn & Rewards — Brand Ambassador Program. Refer • Feedback • Like • Share • Subscribe • Mentor • Report. Verify student activities, credit rewards and hand out goodies." />
       {saved && <div role="status" className="mb-4 rounded-[6px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{saved}.</div>}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)]">
         <Stat label="Ambassadors" value={board.length} icon={<Crown size={18} />} />
         <Stat label="Rewards credited" value={inr(credited)} tone="green" icon={<Wallet size={18} />} />
         <Stat label="Goodies earned" value={goodies.length} tone="amber" icon={<Gift size={18} />} hint={`${goodies.filter((g) => g.status === "collected").length} collected`} />
-        <Stat label="Activities" value={rows.length} tone="blue" hint={(["referral", "feedback", "review", "social", "mentor", "incident"] as const).map((k) => `${rows.filter((r) => r.kind === k).length} ${KIND_LABEL[k].toLowerCase()}`).join(" · ")} />
-        <Stat label="Awaiting action" value={rows.filter((r) => r.status === "pending" || r.status === "approved").length} tone="red" />
+        <Stat label="Awaiting action" value={rows.filter((r) => r.status === "pending" || r.status === "approved").length} tone="red" icon={<Hourglass size={18} />} />
+        {GROUPS.map((g) => {
+          const n = rows.filter((r) => (g.kinds as readonly string[]).includes(r.kind)).length;
+          const on = group?.key === g.key;
+          return (
+            <Link key={g.key} href={q({ group: on ? undefined : g.key })} aria-current={on ? "true" : undefined}
+              title={on ? "Show all activities" : `Show only ${g.title}${g.sub ? ` — ${g.sub}` : ""} (${n})`}
+              className={`flex items-start gap-2.5 rounded-[9px] border px-3 py-2 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${g.box} ${on ? "ring-2 ring-navy/40" : ""}`}>
+              <g.icon size={24} className={`mt-0.5 shrink-0 ${g.tint}`} />
+              <span className="min-w-0">
+                <span className="block text-[14px] leading-tight font-semibold text-[#17243b]">{g.title}</span>
+                {g.sub && <span className={`block ${g.key === "referral" ? "text-[14px] font-semibold text-[#17243b]" : "text-[11.5px] leading-snug text-[#334155]"}`}>{g.sub}</span>}
+                <span className="mt-0.5 block text-[11px] text-muted">{g.kinds.map((k) => `${rows.filter((r) => r.kind === k).length} ${KIND_LABEL[k].toLowerCase()}`).join(" · ")}</span>
+              </span>
+            </Link>
+          );
+        })}
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_25rem]">
         <div className="min-w-0 space-y-5">
           <Card
-            title="Activities & rewards"
+            title={group ? <>Activities &amp; rewards <span className="text-sm font-normal text-muted">· {group.title}{group.sub && group.key !== "activity2" ? ` (${group.sub})` : ""} · <Link href={q({ group: undefined })} className="text-brand hover:underline">show all</Link></span></> : "Activities & rewards"}
             bodyClass="p-0"
-            actions={<div className="flex gap-1 text-xs">{FILTERS.map(([f, l]) => <Link key={f} href={`/ambassadors?show=${f}`} aria-current={show === f ? "page" : undefined} className={`rounded-[6px] px-2 py-0.5 ${show === f ? "bg-[#20354b] font-medium text-white" : "bg-[#eef5fc] text-[#20354b] hover:bg-[#e1ebf5]"}`}>{l}</Link>)}</div>}
+            actions={<div className="flex gap-1 text-xs">{FILTERS.map(([f, l]) => <Link key={f} href={q({ show: f })} aria-current={show === f ? "page" : undefined} className={`rounded-[6px] px-2 py-0.5 ${show === f ? "bg-[#20354b] font-medium text-white" : "bg-[#eef5fc] text-[#20354b] hover:bg-[#e1ebf5]"}`}>{l}</Link>)}</div>}
           >
             <div className="p-3">
               <DataGrid
@@ -162,7 +191,7 @@ export default async function AmbassadorsPage({ searchParams }: PageProps<"/amba
                             <option value="mentorship">Mentorship</option>
                             <option value="none">None</option>
                           </select>
-                          <input name={`amount.${s.key}`} type="number" min={0} defaultValue={s.reward_amount} aria-label={`Reward amount for ${s.label}`} title="Amount (₹), used when the reward type is Amount" className={`mt-1 w-24 rounded border border-line px-1 py-0.5 text-[12px] ${s.reward_type === "amount" ? "" : "opacity-50"}`} />
+                          <input name={`amount.${s.key}`} type="number" min={0} defaultValue={Number(s.reward_amount) || undefined} placeholder="₹" aria-label={`Reward amount for ${s.label}`} title="Amount (₹), used when the reward type is Amount" className={`mt-1 w-24 rounded border border-line px-1 py-0.5 text-[12px] ${s.reward_type === "amount" ? "" : "opacity-50"}`} />
                         </td>
                         <td className="py-1.5">
                           <label className="relative inline-flex cursor-pointer items-center" title="On / off">

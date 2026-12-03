@@ -5,7 +5,7 @@ import { RecordHeader } from "@/components/form-sections";
 import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
 import { Badge, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDate, istDateTime } from "@/lib/format";
-import { SHEET_COLUMNS } from "@/lib/integrations/google-sheets";
+import { driveColumns } from "@/lib/drive-columns";
 import { getRepo } from "@/lib/server";
 import { getStore, requireStaff } from "@/lib/session";
 import type { DriveResponse, HrContact, StudentListItem } from "@/lib/types";
@@ -33,7 +33,7 @@ export async function DriveRecord({ id, initial }: { id: string; initial?: strin
   await requireStaff();
   const repo = await getRepo();
   const db = await getStore();
-  const [drives, rs, students, hrs] = await Promise.all([repo.drives(), repo.responses(id), repo.students(), db.select<HrContact>("hr_contacts").catch(() => [] as HrContact[])]);
+  const [drives, rs, students, hrs, { columns: sheetColumns }] = await Promise.all([repo.drives(), repo.responses(id), repo.students(), db.select<HrContact>("hr_contacts").catch(() => [] as HrContact[]), driveColumns(id)]);
   const d = drives.find((x) => x.id === id);
   if (!d) notFound();
   const byId = new Map(students.map((s) => [s.id, s]));
@@ -223,8 +223,9 @@ export async function DriveRecord({ id, initial }: { id: string; initial?: strin
           title="Google Sheet"
           actions={<div className="flex flex-wrap items-center gap-2"><a href={`/api/export/drive?drive=${d.id}`} className="btn-ghost py-1.5 text-xs">Download sheet (Excel)</a><SyncButton driveId={d.id} pending={notSynced.length} /></div>}
         >
-          <p className="mb-2 text-[12px] text-muted">Each drive gets its own tab. Every “Yes” is appended with the full profile:</p>
-          <div className="flex flex-wrap gap-1">{SHEET_COLUMNS.map((c) => <Badge key={c}>{c}</Badge>)}</div>
+          <p className="mb-2 text-[12px] text-muted">Each drive gets its own tab. Every “Yes” is appended with these columns:</p>
+          <div className="flex flex-wrap gap-1">{sheetColumns.map((c) => <Badge key={c}>{c}</Badge>)}</div>
+          <p className="mt-2 text-[11px] text-muted">Change the columns for this drive in <a href={`/placements?drive=${d.id}#sheet-columns`} className="underline">Placement Management → Google Sheet columns</a>.</p>
         </Panel>
         <Panel title={`Sync status (${yes.length - notSynced.length} / ${yes.length} synced)`}>
           <DataGrid

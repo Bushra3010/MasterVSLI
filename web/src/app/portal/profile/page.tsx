@@ -6,6 +6,7 @@ import { getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
 import { UploadForm } from "@/components/documents-card";
+import { ShowOnFormTab } from "@/components/form-tabs";
 import { fmtDate } from "@/lib/format";
 import { docFileName } from "@/lib/types";
 import { portalUploadAction, saveOwnProfileAction } from "../actions";
@@ -31,7 +32,8 @@ export default async function MyProfile() {
         status={<StatusBadge status={p.student.status} />}
       />
       <ProfileForm mode="student" action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
-      {/* Address proof, as on the office's student record (Personal Information). The office verifies it. */}
+      {/* Address proof, as on the office's student record: Personal Information tab only. The office verifies it. */}
+      <ShowOnFormTab tab="personal-tab" first>
       <Card title="Address proof" className="mt-4" bodyClass="p-4">
         <table className="grid-edit w-full text-[13px]">
           <thead><tr><th>File</th><th>Uploaded</th><th>Verified</th></tr></thead>
@@ -48,6 +50,7 @@ export default async function MyProfile() {
         </table>
         <UploadForm action={portalUploadAction} kinds={["address_proof"]} />
       </Card>
+      </ShowOnFormTab>
     </>
   );
 }

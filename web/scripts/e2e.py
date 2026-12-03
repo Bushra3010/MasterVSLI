@@ -663,7 +663,7 @@ for kind, expect in [("referral", "₹2,000")]:
     _, _, html = get("/ambassadors?show=all", ADMIN)
     row = re.search(r"E2E amb " + kind + r"[\s\S]{0,300}?(₹[\d,]+)", html)
     check(f"ambassador {kind}: blank reward uses standard {expect}", row and row[1] == expect, row and row[1])
-check("ambassador counters include all activity types", re.search(r"\d+ referral · \d+ institute feedback · \d+ google review · \d+ like / share / subscribe · \d+ mentorship · \d+ incident report", text(get("/ambassadors", ADMIN)[2])) is not None)
+check("ambassador counters include all activity types", all(re.search(p, t) for t in [text(get("/ambassadors", ADMIN)[2])] for p in [r"\d+ referral", r"\d+ institute feedback · \d+ google review · \d+ like / share / subscribe · \d+ incident report", r"\d+ mentorship"]))
 s, final, html = get(f"/students/{new_id}/report", ADMIN)
 t = text(html)
 check("per-student report renders", s == 200 and "Student Report" in t and "E2E Student" in t and "Attendance (last 90 days)" in t and "Fees" in t, f"status {s}")

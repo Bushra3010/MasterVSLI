@@ -87,16 +87,21 @@ export function createRepo(db: Store) {
       const pct = attendancePct(att);
       const today = todayISO();
       const q = filter.q?.trim().toLowerCase();
+      // One pass over the installments, not one per student: with thousands of rows the old way ran out of time.
+      const paidBy = new Map<string, number>();
+      for (const i of inst) paidBy.set(i.student_id, (paidBy.get(i.student_id) ?? 0) + Number(i.paid_amount));
+      const courseName = new Map(courses.map((c) => [c.id, c.name]));
+      const batchName = new Map(batches.map((b) => [b.id, b.name]));
       return students
         .filter((s) => !filter.status || filter.status === "all" || s.status === filter.status)
         .filter((s) => !filter.batch || s.batch_id === filter.batch)
         .filter((s) => !q || [s.full_name, s.enrollment_no, s.email, s.phone].some((v) => v?.toLowerCase().includes(q)))
         .map((s) => {
-          const paid = inst.filter((i) => i.student_id === s.id).reduce((a, i) => a + Number(i.paid_amount), 0);
+          const paid = paidBy.get(s.id) ?? 0;
           return {
             ...s,
-            course_name: courses.find((c) => c.id === s.course_id)?.name,
-            batch_name: batches.find((b) => b.id === s.batch_id)?.name,
+            course_name: s.course_id ? courseName.get(s.course_id) : undefined,
+            batch_name: s.batch_id ? batchName.get(s.batch_id) : undefined,
             attendance_pct: pct(s.id),
             paid,
             balance: Number(s.total_fee) - paid,
@@ -378,11 +383,21 @@ export function createRepo(db: Store) {
       const year = new Date().getFullYear();
       const prefix = `MV-${LETTER_CODES[template]}-${year}-`;
       const all = await db.select<Letter>("issued_letters", { eq: { template } });
-      const n = all.filter((l) => l.serial_no.startsWith(prefix)).length + 1;
-      const [l] = await db.insert<Letter>("issued_letters", [
-        { serial_no: prefix + String(n).padStart(4, "0"), template, student_id: target.student_id ?? null, staff_id: target.staff_id ?? null, data, revoked: false, issued_at: new Date().toISOString() },
-      ]);
-      return l;
+      // Next number after the highest used (not the count), so a removed letter can't cause a duplicate serial.
+      const used = all.filter((l) => l.serial_no.startsWith(prefix)).map((l) => Number(l.serial_no.slice(prefix.length)) || 0);
+      let n = Math.max(0, ...used) + 1;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const [l] = await db.insert<Letter>("issued_letters", [
+            { serial_no: prefix + String(n).padStart(4, "0"), template, student_id: target.student_id ?? null, staff_id: target.staff_id ?? null, data, revoked: false, issued_at: new Date().toISOString() },
+          ]);
+          return l;
+        } catch (e) {
+          // Two people generating at the same moment: take the next number once.
+          if (attempt < 2 && /duplicate|unique/i.test(e instanceof Error ? e.message : "")) { n++; continue; }
+          throw e;
+        }
+      }
     },
 
     // ---- profile editing --------------------------------------------------

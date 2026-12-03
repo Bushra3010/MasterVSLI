@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState, type ReactNode } from "react";
-import { FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
 import { useRecordTabs } from "@/components/record-tabs";
 import { MasterSelect } from "@/components/master-select";
@@ -175,7 +175,7 @@ export function ProfileForm({
     setShown((v) => v.filter((z) => z !== k));
   };
   const rollKey: EduKey = shown.includes("M.Tech / PG") ? "M.Tech / PG" : "B.Tech / B.E";
-  const [hrRows, setHrRows] = useState<{ role?: string; name?: string; phone?: string; email?: string }[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
+  const [hrRows, setHrRows] = useState<{ role?: string; name?: string; phone?: string; email?: string; linkedin?: string }[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
   const refLevels = shown.filter((k) => LEVEL_OF[k]).map((k) => ({ level: LEVEL_OF[k], key: k }));
   const [bgvRows, setBgvRows] = useState<AcademicRefRow[]>(() =>
     x.academic_refs?.length ? x.academic_refs : [{ level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }, { level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }],
@@ -522,17 +522,18 @@ export function ProfileForm({
         </Section>
         {category === "corporate" && (
           <Section id="corporate-hr" title="Corporate HR contacts">
-            <RowsGrid<{ role?: string; name?: string; phone?: string; email?: string }>
+            <RowsGrid<{ role?: string; name?: string; phone?: string; email?: string; linkedin?: string }>
               prefix="chr"
               max={8}
               rows={hrRows}
               onChange={setHrRows}
-              minWidth="min-w-[44rem]"
+              minWidth="min-w-[60rem]"
               cols={[
                 { key: "role", label: "Role", options: ["HR", "Manager"], w: "w-36" },
                 { key: "name", label: "Name" },
                 { key: "phone", label: "Mobile", type: "tel" },
                 { key: "email", label: "Email", type: "email" },
+                { key: "linkedin", label: "LinkedIn Profile", type: "url" },
               ]}
             />
           </Section>
@@ -591,6 +592,7 @@ export function ProfileForm({
           <Section id="corporate" title="Corporate details">
             <Grid cols={4}>
               <F label="Employee ID" name="co.employee_id" value={x.corporate?.employee_id} />
+              <TextAreaField id="co.tech_knowledge" label="Technical knowledge & major projects done" name="co.tech_knowledge" value={x.corporate?.tech_knowledge} rows={2} maxLength={2000} />
               <F label="Department" name="co.department" value={x.corporate?.department} />
               <F label="HR name" name="co.hr_name" value={x.corporate?.hr_name} />
               <F label="HR contact" name="co.hr_contact" value={x.corporate?.hr_contact} />

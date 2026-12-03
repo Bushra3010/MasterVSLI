@@ -67,7 +67,7 @@ export async function createStudentAction(form: FormData) {
   }
   if (input.category === "corporate") {
     const rows = field("hr_rows").split(",").filter(Boolean);
-    const hr = rows.map((k) => ({ name: field(`hr.${k}.name`), designation: field(`hr.${k}.designation`), email: field(`hr.${k}.email`), phone: field(`hr.${k}.phone`) })).filter((h) => h.name);
+    const hr = rows.map((k) => ({ name: field(`hr.${k}.name`), designation: field(`hr.${k}.designation`), email: field(`hr.${k}.email`), phone: field(`hr.${k}.phone`), linkedin: field(`hr.${k}.linkedin`) })).filter((h) => h.name);
     input.client_id = await upsertOrg("clients", "company", { kind: "corporate_training", contact_person: hr[0]?.name, email: hr[0]?.email || undefined, phone: hr[0]?.phone || undefined });
     const company = field("company_name");
     if (hr.length) {
@@ -75,11 +75,11 @@ export async function createStudentAction(form: FormData) {
       const known = await repo.list<{ email?: string | null; phone?: string | null; current_company?: string | null }>("hr_contacts");
       for (const h of hr) {
         const dup = known.some((k) => (k.current_company ?? "").toLowerCase() === company.toLowerCase() && ((h.email && k.email === h.email) || (h.phone && k.phone === h.phone)));
-        if (!dup) await repo.save("hr_contacts", { full_name: h.name, designation: h.designation, email: h.email, phone: h.phone, current_company: company || undefined, company_type: "Corporate training client", city: field("company_city") || undefined });
+        if (!dup) await repo.save("hr_contacts", { full_name: h.name, designation: h.designation, email: h.email, phone: h.phone, linkedin: h.linkedin || undefined, current_company: company || undefined, company_type: "Corporate training client", city: field("company_city") || undefined });
       }
     }
-    studentExtra.corporate = { employee_id: field("employee_id") || undefined, hr_name: hr[0]?.name, hr_contact: hr[0]?.phone || hr[0]?.email };
-    studentExtra.corporate_hr = hr.map((h) => ({ role: h.designation || undefined, name: h.name, phone: h.phone || undefined, email: h.email || undefined }));
+    studentExtra.corporate = { employee_id: field("employee_id") || undefined, tech_knowledge: field("tech_knowledge").slice(0, 2000) || undefined, hr_name: hr[0]?.name, hr_contact: hr[0]?.phone || hr[0]?.email };
+    studentExtra.corporate_hr = hr.map((h) => ({ role: h.designation || undefined, name: h.name, phone: h.phone || undefined, email: h.email || undefined, linkedin: h.linkedin || undefined }));
   }
 
   const s = await repo.createStudent({ ...input, allocations });
@@ -205,10 +205,21 @@ export async function issueLetterAction(form: FormData) {
       const y = Number(v.slice(0, v.indexOf("-")));
       if (y < 1990 || y > 2100) throw new Error(`Check the year in "${k}" — ${v} doesn't look right`);
     }
+  const back = (msg: string) =>
+    redirect(`/documents?template=${encodeURIComponent(template)}${subject ? `&subject=${encodeURIComponent(subject)}` : ""}&error=${encodeURIComponent(msg)}`);
+  if (!subject || subject === "staff:" || subject === "student:") back("Pick who the document is for");
   const target = subject.startsWith("staff:") ? { staff_id: subject.slice(6) } : { student_id: subject.replace(/^student:/, "") };
-  const l = await (await getRepo()).issueLetter(template, target, data);
+  // A database refusal comes back as a message on the page (and in the logs), not a crashed page.
+  let serial: string | undefined;
+  try {
+    serial = (await (await getRepo()).issueLetter(template, target, data))?.serial_no;
+  } catch (e) {
+    console.error(JSON.stringify({ at: "issue-letter", template, target, message: e instanceof Error ? e.message : String(e) }));
+    back(`Couldn't generate the document: ${e instanceof Error ? e.message : "unknown error"}`.slice(0, 300));
+  }
+  if (!serial) back("Couldn't generate the document: the database didn't return it. Please try again.");
   revalidatePath("/documents");
-  redirect(`/documents/${l.serial_no}`);
+  redirect(`/documents/${serial}`);
 }
 
 export async function runExpiryAction() {

@@ -100,10 +100,12 @@ const RESULTS = ["Connected", "Not answered", "Busy", "Message sent", "Replied",
  * ERP 360 "Add Follow-up": Date, Time, Contacted by, Method, Outcome, Stage, Next date, Next time and
  * Discussion / commitment / reason. The discussion is mandatory, and so is the next date unless the lead is closed.
  */
-export function FollowUpForm({ leadId, back, taskId, outcome, counsellors = [], owner }: { leadId: string; back: string; taskId?: string; outcome?: string; counsellors?: Staff[]; owner?: string | null }) {
+export function FollowUpForm({ leadId, back, taskId, outcome, current, counsellors = [], owner }: { leadId: string; back: string; taskId?: string; outcome?: string; current?: string | null; counsellors?: Staff[]; owner?: string | null }) {
   const today = todayISO();
+  // Start on the lead's current stage, so saving a follow-up never moves a lead back; the counsellor picks the next stage.
+  const stage = outcome ?? (FOLLOW_UP_OUTCOMES.some((o) => o.key === current) ? current! : "connected");
   return (
-    <form action={followUpAction.bind(null, leadId)}>
+    <form key={`${leadId}-${stage}`} action={followUpAction.bind(null, leadId)}>
       <input type="hidden" name="back" value={back} />
       {taskId && <input type="hidden" name="task_id" value={taskId} />}
       <input type="hidden" name="next_action" value="" />
@@ -113,7 +115,7 @@ export function FollowUpForm({ leadId, back, taskId, outcome, counsellors = [], 
         <QuickSelect label="Contacted by" name="by" value={owner ?? ""} options={counsellors.map((c) => [c.full_name, c.full_name] as [string, string])} blank={owner ? false : "Me"} kind="counsellor" placeholder="Full name of the new person" />
         <SelectField label="Method" name="method" value="Phone call" options={METHODS} />
         <SelectField label="Outcome" name="result" value="Connected" options={RESULTS} />
-        <SelectField label="Stage" name="outcome" required value={outcome} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, stageLabel(o.stage)] as const)} />
+        <SelectField label="Stage (move the lead to)" name="outcome" required value={stage} options={FOLLOW_UP_OUTCOMES.map((o) => [o.key, stageLabel(o.stage)] as const)} />
         <TextField label="Next date" name="next_date" type="date" value={today} min={today} />
         <TextField label="Next time" name="next_time" type="time" value="11:00" />
         <div />
@@ -238,8 +240,20 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
         <ol className="flex items-start justify-between">
           {order.map((s, k) => (
             <li key={s.key} className="flex flex-1 flex-col items-center text-center text-[10px]">
-              <span className={`grid size-5 place-items-center rounded-full text-white ${idx >= 0 && k < idx ? "bg-emerald-500" : k === idx ? "bg-orange-500" : "bg-slate-300"}`}>{k + 1}</span>
-              <span className={k === idx ? "font-medium text-orange-600" : "text-muted"}>{s.label}</span>
+              {/* Click a step to move the lead there (Converted happens through "Convert to Admission"). */}
+              {!closed && k !== idx && s.key !== "enrolled" ? (
+                <form action={moveLeadAction.bind(null, l.id, s.key)} className="contents">
+                  <button title={`Move to ${s.label}`} className="flex flex-col items-center rounded hover:bg-orange-50">
+                    <span className={`grid size-5 place-items-center rounded-full text-white ${idx >= 0 && k < idx ? "bg-emerald-500" : "bg-slate-300 hover:bg-orange-400"}`}>{k + 1}</span>
+                    <span className="text-muted underline decoration-dotted">{s.label}</span>
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <span className={`grid size-5 place-items-center rounded-full text-white ${idx >= 0 && k < idx ? "bg-emerald-500" : k === idx ? "bg-orange-500" : "bg-slate-300"}`}>{k + 1}</span>
+                  <span className={k === idx ? "font-medium text-orange-600" : "text-muted"}>{s.label}</span>
+                </>
+              )}
             </li>
           ))}
         </ol>
@@ -270,7 +284,7 @@ export function LeadDrawer({ l, acts, tasks, allocs, closeHref, courses, counsel
 
         {!closed && (
           <FormSection id="follow-up" title="Complete follow-up">
-            <FollowUpForm leadId={l.id} back={back} taskId={open[0]?.id} counsellors={counsellors} owner={l.assigned_to} />
+            <FollowUpForm leadId={l.id} back={back} taskId={open[0]?.id} current={l.stage} counsellors={counsellors} owner={l.assigned_to} />
           </FormSection>
         )}
 

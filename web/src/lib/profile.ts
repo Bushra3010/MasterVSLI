@@ -105,11 +105,11 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
         }
       : {}),
     ...(form.has("chr.present")
-      ? { corporate_hr: rowsOf("chr", 8, (i) => ({ role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined }), (r) => Boolean(r.name || r.phone || r.email)) }
+      ? { corporate_hr: rowsOf("chr", 8, (i) => ({ role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined, linkedin: g(`chr.${i}.linkedin`) || undefined }), (r) => Boolean(r.name || r.phone || r.email || r.linkedin)) }
       : {}),
     ...(form.has("extra.admission_remarks") ? { admission_remarks: g("extra.admission_remarks")?.slice(0, 500) || undefined } : {}),
     ...(form.has("ci.roll_no") ? { college_info: group("ci", ["roll_no", "semester", "department", "hod", "tpo", "faculty"]) } : {}),
-    ...(form.has("co.employee_id") ? { corporate: { ...group("co", ["employee_id", "department", "hr_name", "hr_contact", "manager_name", "manager_contact"]), ...(mode === "staff" ? group("co", ["billing"]) : prev.corporate?.billing ? { billing: prev.corporate.billing } : {}) } } : {}),
+    ...(form.has("co.employee_id") ? { corporate: { ...group("co", ["employee_id", "tech_knowledge", "department", "hr_name", "hr_contact", "manager_name", "manager_contact"]), ...(mode === "staff" ? group("co", ["billing"]) : prev.corporate?.billing ? { billing: prev.corporate.billing } : {}) } } : {}),
   };
   if (mode === "staff") {
     extra.admin_contact = g("extra.admin_contact") || undefined;

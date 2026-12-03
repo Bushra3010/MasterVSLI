@@ -39,6 +39,11 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Lets content outside the form follow the open tab (see ShowOnFormTab).
+  useEffect(() => {
+    if (active) window.dispatchEvent(new CustomEvent("mvl:formtab", { detail: active }));
+  }, [active]);
+
   return (
     <div ref={root}>
       <div role="tablist" className="mb-3 flex flex-wrap gap-1 rounded-[9px] bg-[#182a40] p-1.5">
@@ -64,4 +69,15 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
       ))}
     </div>
   );
+}
+
+/** Shows its children only while the given form tab is open (the first tab when none has been picked yet). */
+export function ShowOnFormTab({ tab, first = false, children }: { tab: string; first?: boolean; children: ReactNode }) {
+  const [active, setActive] = useState<string | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => setActive((e as CustomEvent<string>).detail);
+    window.addEventListener("mvl:formtab", on);
+    return () => window.removeEventListener("mvl:formtab", on);
+  }, []);
+  return (active === null ? first : active === tab) ? <>{children}</> : null;
 }

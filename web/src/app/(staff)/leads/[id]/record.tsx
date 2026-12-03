@@ -160,7 +160,7 @@ export async function LeadRecord({ id, sp, initial }: { id: string; sp: Record<s
     ) : (
       <>
         {note && <p className="mb-2 text-[12px] text-muted">{note}</p>}
-        <FollowUpForm leadId={l.id} back={back(tab)} taskId={open[0]?.id} outcome={outcome && hasOutcome(outcome) ? outcome : undefined} counsellors={counsellors} owner={owner} />
+        <FollowUpForm leadId={l.id} back={back(tab)} taskId={open[0]?.id} outcome={outcome && hasOutcome(outcome) ? outcome : undefined} current={l.stage} counsellors={counsellors} owner={owner} />
       </>
     );
 

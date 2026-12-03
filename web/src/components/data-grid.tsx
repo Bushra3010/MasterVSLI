@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 /**
  * The ERP 360 Excel-style grid: search all columns, a filter box under every heading, click a heading to sort,
@@ -40,6 +40,13 @@ export function DataGrid({ columns, rows, empty = "No records.", fileName = "exp
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const [shown, setShown] = useState<boolean[]>(() => columns.map((c) => !c.hidden));
   const [compact, setCompact] = useState(false);
+  // The Columns menu closes after a choice, on a click elsewhere, or on Escape.
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.removeAttribute("open"); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -83,12 +90,12 @@ export function DataGrid({ columns, rows, empty = "No records.", fileName = "exp
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={noSubmit} placeholder="Search all columns…" aria-label="Search all columns" className="input max-w-xs min-w-40 flex-1 py-1 text-[12px]" />
         <button type="button" onClick={() => { setQ(""); setFilters({}); setSort(null); }} className={btn}>Clear filters</button>
         <button type="button" onClick={exportCsv} className={btn}>Export visible CSV</button>
-        <details className="relative">
+        <details ref={menu} className="relative" onKeyDown={(e) => { if (e.key === "Escape") menu.current?.removeAttribute("open"); }}>
           <summary className={clsx(btn, "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>▸ Columns</summary>
           <div className="absolute right-0 z-20 mt-1 max-h-72 w-52 overflow-auto rounded-[6px] border border-[#c6d5e2] bg-white p-2 shadow-lg">
             {columns.map((c, i) => (
               <label key={c.key} className="flex items-center gap-2 py-0.5 text-[12px]">
-                <input type="checkbox" checked={shown[i]} onChange={() => setShown((s) => s.map((v, n) => (n === i ? !v : v)))} /> {c.label || "(actions)"}
+                <input type="checkbox" checked={shown[i]} onChange={() => { setShown((s) => s.map((v, n) => (n === i ? !v : v))); menu.current?.removeAttribute("open"); }} /> {c.label || "(actions)"}
               </label>
             ))}
           </div>

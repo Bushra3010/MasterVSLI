@@ -1,4 +1,5 @@
-import { driveSheetRows, SHEET_COLUMNS } from "@/lib/integrations/google-sheets";
+import { driveSheetRows } from "@/lib/integrations/google-sheets";
+import { driveColumns } from "@/lib/drive-columns";
 import { getRepo } from "@/lib/server";
 import { getSession } from "@/lib/session";
 
@@ -13,9 +14,10 @@ export async function GET(req: Request) {
   const drive = (await repo.drives()).find((d) => d.id === driveId);
   if (!drive) return new Response("Drive not found", { status: 404 });
   const yes = (await repo.responses(driveId)).filter((r) => r.response === "yes");
-  const rows = await driveSheetRows(repo, yes);
+  const { columns } = await driveColumns(driveId);
+  const rows = await driveSheetRows(repo, yes, columns);
   const stage = new Map(yes.map((r) => [r.student_id, r.stage ?? ""]));
-  const body = [[...SHEET_COLUMNS, "Stage"], ...rows.map((r, i) => [...r, stage.get(yes[i].student_id) ?? ""])].map((r) => r.map(esc).join(",")).join("\n");
+  const body = [[...columns, "Stage"], ...rows.map((r, i) => [...r, stage.get(yes[i].student_id) ?? ""])].map((r) => r.map(esc).join(",")).join("\n");
   const name = `${drive.company}_${drive.job_role}`.replace(/[^\w-]+/g, "_").slice(0, 60);
   return new Response("﻿" + body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="drive_${name}.csv"` } });
 }

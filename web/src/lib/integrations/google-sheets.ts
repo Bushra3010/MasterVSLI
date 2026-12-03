@@ -60,8 +60,11 @@ async function sheetsFetch(token: string, path: string, init: RequestInit = {}) 
 
 export type SyncResult = { ok: boolean; synced: number; mode: "google" | "simulated"; message: string };
 
-/** One sheet row per "yes" response, with the student's full placement profile. */
-export async function driveSheetRows(repo: Repo, responses: { student_id: string; updated_at?: string | null }[]) {
+/** Profile value for a column name (any case); "" for a column the coordinator fills in by hand. */
+const key = (c: string) => c.toLowerCase().replace(/[^a-z0-9%]+/g, " ").trim();
+
+/** One sheet row per "yes" response, with the chosen columns (the standard set by default). */
+export async function driveSheetRows(repo: Repo, responses: { student_id: string; updated_at?: string | null }[], columns: readonly string[] = SHEET_COLUMNS) {
   const rows: string[][] = [];
   for (const r of responses) {
     const p = await repo.profile(r.student_id);
@@ -69,13 +72,24 @@ export async function driveSheetRows(repo: Repo, responses: { student_id: string
     const s = p.student;
     const deg = [...p.education].sort((a, b) => (b.year_of_passing ?? 0) - (a.year_of_passing ?? 0))[0];
     const pr = s.professional ?? {};
-    rows.push([
+    const all = [
       s.enrollment_no, s.full_name, s.email ?? "", s.phone ?? "", s.gender ?? "",
       deg?.level ?? "", deg?.stream ?? "", deg?.institution ?? "", String(deg?.year_of_passing ?? ""), deg?.score ?? "",
       pr.working_status ?? "", pr.company ?? "", pr.total_exp ?? "", pr.relevant_exp ?? "", pr.current_ctc ?? "", pr.expected_ctc ?? "",
       pr.notice_period ?? "", pr.preferred_location ?? "", pr.relocate ? "Yes" : "No", pr.interview_mode ?? "",
       p.course?.name ?? "", p.batch?.name ?? "", String(p.attendance.pct), r.updated_at ?? "",
-    ]);
+    ];
+    const byName = new Map<string, string>(SHEET_COLUMNS.map((c, i) => [key(c), all[i]]));
+    // Common names companies use for the same data.
+    const alias: Record<string, string> = {
+      "student name": "name", "full name": "name", "candidate name": "name", "email id": "email", "mail id": "email",
+      "mobile": "phone", "mobile no": "phone", "phone no": "phone", "contact no": "phone", "enrolment no": "enrollment no",
+      "enrollment number": "enrollment no", "degree": "higher degree", "qualification": "higher degree", "branch": "stream",
+      "department": "stream", "passout year": "year of passing", "year of passout": "year of passing", "passing year": "year of passing",
+      "percentage": "score", "cgpa": "score", "marks": "score", "experience": "total exp", "notice": "notice period",
+      "location": "preferred location", "relocate": "willing to relocate", "attendance": "attendance % 30d",
+    };
+    rows.push(columns.map((c) => byName.get(key(c)) ?? byName.get(alias[key(c)] ?? "") ?? ""));
   }
   return rows;
 }
@@ -85,7 +99,9 @@ export async function syncDriveToSheet(repo: Repo, driveId: string): Promise<Syn
   if (!drive) return { ok: false, synced: 0, mode: "simulated", message: "Drive not found" };
   const pending = (await repo.responses(driveId)).filter((r) => r.response === "yes" && !r.synced_to_sheet);
   if (!pending.length) return { ok: true, synced: 0, mode: "simulated", message: "Nothing new to sync — mark students as Yes first" };
-  const rows = await driveSheetRows(repo, pending);
+  const { driveColumns } = await import("../drive-columns");
+  const { columns } = await driveColumns(driveId);
+  const rows = await driveSheetRows(repo, pending, columns);
 
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   const sheetId = drive.sheet_id || process.env.GOOGLE_SHEET_ID;
@@ -104,12 +120,12 @@ export async function syncDriveToSheet(repo: Repo, driveId: string): Promise<Syn
     method: "POST",
     body: JSON.stringify({ requests: [{ addSheet: { properties: { title: tab } } }] }),
   });
-  if (add.ok) {
-    await sheetsFetch(token, `${sheetId}/values/${encodeURIComponent(`'${tab}'!A1`)}?valueInputOption=RAW`, {
-      method: "PUT",
-      body: JSON.stringify({ values: [SHEET_COLUMNS] }),
-    });
-  }
+  void add;
+  // Header row always matches the drive's current columns (they can be changed per drive).
+  await sheetsFetch(token, `${sheetId}/values/${encodeURIComponent(`'${tab}'!A1`)}?valueInputOption=RAW`, {
+    method: "PUT",
+    body: JSON.stringify({ values: [columns] }),
+  });
   const append = await sheetsFetch(
     token,
     `${sheetId}/values/${encodeURIComponent(`'${tab}'!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,

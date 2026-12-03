@@ -403,7 +403,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             ["Validity", validity ? `${validity}${x.complementary_months ? ` + ${x.complementary_months}` : ""} months` : null], ["Training mode", titleCase(s.training_mode)],
             ["Category", s.category === "college" ? "College student (via TPO)" : s.category === "corporate" ? "Corporate student" : "Normal student (retail)"], ["Branch", branches.find((b) => b.id === s.branch_id)?.name],
             ["Lead source", s.lead_source], ["Referred by", s.referred_by],
-            ...(s.category === "corporate" ? [["Company designation", x.company_designation], ["Employee ID", x.corporate?.employee_id]] as [string, ReactNode][] : []),
+            ...(s.category === "corporate" ? [["Company designation", x.company_designation], ["Employee ID", x.corporate?.employee_id], ["Technical knowledge & projects", x.corporate?.tech_knowledge]] as [string, ReactNode][] : []),
             ...(x.admission_remarks ? [["Remarks", x.admission_remarks]] as [string, ReactNode][] : []),
           ]} />
         </Block>
