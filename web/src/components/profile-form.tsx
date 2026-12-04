@@ -3,13 +3,16 @@
 import { useActionState, useMemo, useState, type ReactNode } from "react";
 import { FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
+import { PhoneField, WhatsAppField } from "@/components/whatsapp-field";
 import { useRecordTabs } from "@/components/record-tabs";
 import { MasterSelect } from "@/components/master-select";
 import { QuickSelect } from "@/components/quick-select";
+import { Counter } from "@/components/counter-field";
 import { addMonths } from "@/lib/format";
+import { isNextSignal, SAVE_FAILED, submitKeeping } from "@/lib/keep-form";
 import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
 import {
-  careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, INDIAN_STATES, SECONDARY_LEVELS,
+  careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, INDIAN_STATES, SCHOOL_BOARDS, SECONDARY_LEVELS,
   type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow,
 } from "@/lib/types-profile";
 
@@ -21,7 +24,7 @@ const Grid = FormGrid;
 const F = ({ value, ...p }: { label: string; name: string; value?: string | number | null; type?: string; placeholder?: string; wide?: boolean; required?: boolean }) => (
   <TextField id={p.name} value={value} {...p} />
 );
-const S = ({ onChange, options, blank = "Select", ...p }: { label: string; name: string; value?: string | null; options: (string | [string, string])[]; onChange?: (v: string) => void; blank?: string | false }) => (
+const S = ({ onChange, options, blank = "Select", ...p }: { label: string; name: string; value?: string | null; options: (string | [string, string])[]; onChange?: (v: string) => void; blank?: string | false; required?: boolean }) => (
   <SelectField id={p.name} blank={blank} options={options} onValue={onChange} {...p} />
 );
 /** Keeps a saved value the visible form no longer shows, so saving never clears it. */
@@ -30,7 +33,8 @@ const Keep = ({ name, value }: { name: string; value?: string | number | null })
 const withCurrent = (list: readonly string[], v?: string | null) => (v && !list.includes(v) ? [...list, v] : [...list]);
 
 const OCCUPATIONS = ["Employed", "Business", "Farmer", "Homemaker", "Retired", "Other"];
-const BRANCHES = ["ECE", "EEE", "CSE", "Mechanical", "Civil"];
+/** Branch choices; any other branch (Instrumentation, Control, …) is typed in under "Others". */
+const BRANCHES = ["ECE", "CSE", "EEE"];
 const DESIGNATIONS = ["Professor", "HOD", "Assistant Professor", "Associate Professor", "Project Guide", "Lecturer"];
 const BTN = "rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]";
 const MINUS = "rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50";
@@ -78,6 +82,53 @@ function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols, 
   );
 }
 
+const YEAR_MIN = 1900;
+const YEAR_MAX = new Date().getFullYear();
+/** Marks the passing year invalid (the browser then blocks saving and says why) unless it is after the start year. */
+function checkYears(form: HTMLFormElement | null, i: number, label: string) {
+  const start = form?.elements.namedItem(`edu.${i}.start`) as HTMLInputElement | null;
+  const pass = form?.elements.namedItem(`edu.${i}.year`) as HTMLInputElement | null;
+  if (!start || !pass) return;
+  const a = Number(start.value), b = Number(pass.value);
+  pass.setCustomValidity(start.value && pass.value && b <= a ? `${label}: passing year must be after the start year (${a}).` : "");
+}
+
+/** Dropdown of fixed choices plus "Others", which opens a box to type a value that is not listed (boards, degrees). */
+const OTHERS = "__others";
+function OtherSelect({ name, value, choices, label, placeholder, required }: { name: string; value?: string | null; choices: readonly string[]; label: string; placeholder: string; required?: boolean }) {
+  // "B.E" or "mtech" picks the listed "B.E." / "M.Tech"; anything else opens as Others with the saved text.
+  const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const match = value ? choices.find((c) => norm(c) === norm(value)) : "";
+  const listed = !value || match !== undefined;
+  const [pick, setPick] = useState(listed ? match ?? "" : OTHERS);
+  return (
+    <div className="flex flex-col gap-1">
+      <select name={pick === OTHERS ? undefined : name} value={pick} onChange={(e) => setPick(e.target.value)} aria-label={label} required={required} className="input">
+        <option value="">Select</option>
+        {choices.map((b) => <option key={b} value={b}>{b}</option>)}
+        <option value={OTHERS}>Others</option>
+      </select>
+      {pick === OTHERS && <input name={name} defaultValue={listed ? "" : value ?? ""} placeholder={placeholder} aria-label={`${label} (other)`} maxLength={80} required className="input" />}
+    </div>
+  );
+}
+
+/** Branch: ECE, CSE, EEE, or "Others" with the branch typed in. Controlled, so the BGV rows can use it. */
+function BranchSelect({ name, value, onChange, label, required }: { name: string; value: string; onChange: (v: string) => void; label: string; required?: boolean }) {
+  const [other, setOther] = useState(Boolean(value) && !BRANCHES.includes(value));
+  return (
+    <div className="flex flex-col gap-1">
+      <select name={other ? undefined : name} value={other ? OTHERS : value} aria-label={label} required={required} className="input"
+        onChange={(e) => { const v = e.target.value; setOther(v === OTHERS); onChange(v === OTHERS ? "" : v); }}>
+        <option value="">Select</option>
+        {BRANCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+        <option value={OTHERS}>Others</option>
+      </select>
+      {other && <input name={name} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Type the branch" aria-label={`${label} (other)`} maxLength={60} required className="input" />}
+    </div>
+  );
+}
+
 const SUB = ({ children }: { children: ReactNode }) => <h3 className="mb-2 text-[14px] font-bold text-[#23354b]">{children}</h3>;
 
 /** Tab ids shared with the student record page (students/[id]). */
@@ -87,11 +138,14 @@ export const PROFILE_TAB_LABEL: Record<string, string> = {
 };
 
 type EduKey = (typeof EDU_ROWS)[number]["key"];
-const OPTIONAL_ROWS: EduKey[] = ["12th / Diploma", "B.Tech / B.E", "M.Tech / PG", "PhD"];
+/** 10th, 12th / PUC and UG are always there; only PG and PhD can be added or removed. */
+const OPTIONAL_ROWS: EduKey[] = ["M.Tech / PG", "PhD"];
 const ADD_LABEL: Record<string, string> = { "12th / Diploma": "12th / PUC / Diploma", "B.Tech / B.E": "UG", "M.Tech / PG": "PG", PhD: "PhD" };
 /** Degree / stream suggestions per row (10th, 12th / PUC / Diploma, UG, PG, PhD), as in ERP 360. */
-const STREAMS = [[], ["Science", "Commerce", "Arts", "Diploma"], ["B.E.", "B.Tech", "B.Sc", "BCA", "B.Com", "BA"], ["M.E.", "M.Tech", "M.Sc", "MCA", "MBA", "MA"], ["PhD"]];
+/** Degree / stream choices per education row (10th has none); anything else is typed in under "Others". */
+const STREAMS = [[], ["Science (PCM)", "Science (PCB)", "Commerce", "Arts", "Diploma"], ["B.E.", "B.Tech", "B.Sc", "BCA", "B.Com", "BA"], ["M.E.", "M.Tech", "MS", "M.Sc", "MCA", "MBA", "MA"], ["PhD"]];
 const LEVEL_OF: Record<string, string> = { "B.Tech / B.E": "UG", "M.Tech / PG": "PG", PhD: "PhD" };
+const REFS_PER_LEVEL = 2;
 
 export function ProfileForm({
   mode,
@@ -112,6 +166,7 @@ export function ProfileForm({
   leadOptions = [],
   cancelHref,
   slots = {},
+  planCount = "",
 }: {
   mode: "staff" | "student";
   action: (prev: Result, form: FormData) => Promise<Result>;
@@ -135,11 +190,24 @@ export function ProfileForm({
   cancelHref?: string;
   /** Read-only content shown at the end of a tab's form part (e.g. the installment schedule on Admission). No forms. */
   slots?: Partial<Record<string, ReactNode>>;
+  /** Installments per fee part in the student's schedule, used when the saved plan is an old text value. */
+  planCount?: string;
 }) {
   void cancelHref;
   const staff = mode === "staff";
   const tabs = useRecordTabs();
-  const [state, run, pending] = useActionState(action, null);
+  // A slow or failed save shows a message on the form instead of the error page, so nothing typed is lost.
+  // The form posts to the server action (works without JavaScript). With JavaScript, onSubmit sends it instead,
+  // without React's form reset, and a slow or failed save shows a message here rather than the error page.
+  const [served, run, posting] = useActionState(action, null);
+  const [local, setLocal] = useState<Result>(null);
+  const [sending, setSending] = useState(false);
+  const state = local ?? served;
+  const pending = posting || sending;
+  const keep = (e: React.FormEvent<HTMLFormElement>) => submitKeeping(e, async (fd) => {
+    setSending(true);
+    try { setLocal(await action(state, fd)); } catch (err) { if (isNextSignal(err)) throw err; setLocal({ ok: false, message: SAVE_FAILED }); } finally { setSending(false); }
+  });
   const x = s.extra ?? {};
   const pr = s.professional ?? {};
   const [sameAddress, setSameAddress] = useState(x.current_same ?? true);
@@ -152,9 +220,13 @@ export function ProfileForm({
   const [months, setMonths] = useState(String(x.validity_months ?? course?.duration_months ?? ""));
   const comp = String(x.complementary_months ?? 0);
   const [joined, setJoined] = useState(s.admission_date);
-  const [validUntil, setValidUntil] = useState(s.validity_end ?? "");
+  // Training expiry = joining date + validity months (+ complementary months). It is worked out, never typed;
+  // a renewal ("Renew +N months") moves it on, and it is recalculated when the joining date or validity changes.
+  const calcExpiry = (m: string, j?: string | null) => (Number(m) > 0 && j ? addMonths(j, Number(m) + Number(comp || 0)) : "");
+  const [validUntil, setValidUntil] = useState(s.validity_end || calcExpiry(months, s.admission_date));
   const recompute = (m = months, j = joined) => {
-    if (Number(m) > 0 && j) setValidUntil(addMonths(j, Number(m) + Number(comp || 0)));
+    const v = calcExpiry(m, j);
+    if (v) setValidUntil(v);
   };
   const edu = (key: string) => education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
   const courseBatches = useMemo(() => batches.filter((b) => !courseId || b.course_id === courseId), [batches, courseId]);
@@ -170,16 +242,28 @@ export function ProfileForm({
   const [shown, setShown] = useState<EduKey[]>(() => EDU_ROWS.map((r) => r.key).filter((k) => k === "10th" || k === "12th / Diploma" || k === "B.Tech / B.E" || hasData(k)));
   const [eduInst, setEduInst] = useState<Record<string, string>>(() => Object.fromEntries(EDU_ROWS.map((r) => [r.key, edu(r.key)?.institution ?? ""])));
   const [eduBranch, setEduBranch] = useState<Record<string, string>>(() => ({ ...(x.edu_branch ?? {}) }));
+  const boards = useMemo(() => [...new Set<string>([...SCHOOL_BOARDS, ...options.board])], [options.board]);
   const removeEdu = (k: EduKey) => {
     if (hasData(k) && !window.confirm("Remove this qualification?")) return;
     setShown((v) => v.filter((z) => z !== k));
   };
   const rollKey: EduKey = shown.includes("M.Tech / PG") ? "M.Tech / PG" : "B.Tech / B.E";
   const [hrRows, setHrRows] = useState<{ role?: string; name?: string; phone?: string; email?: string; linkedin?: string }[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
-  const refLevels = shown.filter((k) => LEVEL_OF[k]).map((k) => ({ level: LEVEL_OF[k], key: k }));
-  const [bgvRows, setBgvRows] = useState<AcademicRefRow[]>(() =>
-    x.academic_refs?.length ? x.academic_refs : [{ level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }, { level: "UG", college: edu("B.Tech / B.E")?.institution ?? "", department: x.edu_branch?.["B.Tech / B.E"] ?? "" }],
-  );
+  const refLevels = EDU_ROWS.map((r) => r.key).filter((k) => LEVEL_OF[k] && shown.includes(k)).map((k) => ({ level: LEVEL_OF[k], key: k }));
+  // Two references per degree: UG always, PG and PhD once they are added under Education. Saved references
+  // fill the slots of their level (no level = UG); a level never holds more than two.
+  const [bgv, setBgv] = useState<Record<string, AcademicRefRow>>(() => {
+    const out: Record<string, AcademicRefRow> = {};
+    const used: Record<string, number> = {};
+    for (const r of x.academic_refs ?? []) {
+      const lv = r.level && Object.values(LEVEL_OF).includes(r.level) ? r.level : "UG";
+      const n = used[lv] ?? 0;
+      if (n >= REFS_PER_LEVEL) continue;
+      out[`${lv}.${n}`] = { ...r, level: lv };
+      used[lv] = n + 1;
+    }
+    return out;
+  });
 
   // Family grid: the Emergency column picks which family member is the emergency contact; "Other contact" adds one.
   const [fam, setFam] = useState({
@@ -213,10 +297,10 @@ export function ProfileForm({
     return (
       <tr key={key}>
         <th scope="row" className="!bg-white">{label}</th>
-        <td><input name={nm} defaultValue={fam[key].name} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], name: e.target.value } }))} aria-label={`${label} name`} className="input" /></td>
-        <td><input name={oc} defaultValue={occ ?? ""} list="occupation-list" aria-label={`${label} occupation`} className="input" /></td>
-        <td><input name={ph} defaultValue={fam[key].phone} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], phone: e.target.value } }))} aria-label={`${label} mobile`} className="input" /></td>
-        <td><input name={`famemail.${key}`} type="email" defaultValue={x.family_email?.[key] ?? ""} aria-label={`${label} email`} className="input" /></td>
+        <td><input name={nm} required defaultValue={fam[key].name} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], name: e.target.value } }))} aria-label={`${label} name`} className="input" /></td>
+        <td><input name={oc} required defaultValue={occ ?? ""} list="occupation-list" aria-label={`${label} occupation`} className="input" /></td>
+        <td><input name={ph} required type="tel" defaultValue={fam[key].phone} onChange={(e) => setFam((f) => ({ ...f, [key]: { ...f[key], phone: e.target.value } }))} aria-label={`${label} mobile`} className="input" /></td>
+        <td><input name={`famemail.${key}`} required type="email" defaultValue={x.family_email?.[key] ?? ""} aria-label={`${label} email`} className="input" /></td>
         <td className="text-center"><input type="radio" name="emergency_pick" checked={pick === key} onChange={() => setPick(key)} aria-label={`${label} emergency contact`} className="size-4" /></td>
       </tr>
     );
@@ -224,9 +308,10 @@ export function ProfileForm({
 
   const addrRow = (pre: "address" | "current", label: string, a: Address | undefined, mirror: boolean) => {
     const v = (k: keyof Address) => (mirror ? perm[k] ?? "" : undefined);
+    const need = (k: keyof Address) => k !== "district";
     const input = (k: keyof Address, aria: string, cls = "") => mirror
       ? <td className={cls}><input value={v(k)} readOnly tabIndex={-1} aria-label={`${label} ${aria}`} className="input" /></td>
-      : <td className={cls}><input name={`${pre}.${k}`} defaultValue={a?.[k] ?? (k === "country" ? "India" : "")} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, [k]: e.target.value })) : undefined} aria-label={`${label} ${aria}`} className="input" /></td>;
+      : <td className={cls}><input name={`${pre}.${k}`} defaultValue={a?.[k] ?? (k === "country" ? "India" : "")} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, [k]: e.target.value })) : undefined} required={need(k)} aria-label={`${label} ${aria}`} className="input" /></td>;
     return (
       <tr key={pre}>
         <th scope="row" className="!bg-white">{label}</th>
@@ -236,7 +321,7 @@ export function ProfileForm({
         {input("country", "country", "w-28")}
         <td className="min-w-36">
           {mirror ? <input value={perm.state ?? ""} readOnly tabIndex={-1} aria-label={`${label} state`} className="input" /> : (
-            <select name={`${pre}.state`} defaultValue={a?.state ?? ""} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, state: e.target.value })) : undefined} aria-label={`${label} state`} className="input">
+            <select name={`${pre}.state`} required defaultValue={a?.state ?? ""} onChange={pre === "address" ? (e) => setPerm((p) => ({ ...p, state: e.target.value })) : undefined} aria-label={`${label} state`} className="input">
               <option value="">—</option>
               {withCurrent(states, a?.state).map((st) => <option key={st} value={st}>{st}</option>)}
             </select>
@@ -253,25 +338,25 @@ export function ProfileForm({
         <Section id="personal" title="Personal Information">
           <SUB>Basic information</SUB>
           <Grid cols={4}>
-            <F label="Mobile" name="phone" value={s.phone} />
-            <F label="Alternate mobile" name="alt_phone" value={s.alt_phone} />
-            <F label="Full name *" name="full_name" value={s.full_name} required />
-            <F label="Email" name="email" type="email" value={s.email} />
-            <F label="Date of birth" name="dob" type="date" value={s.dob} />
-            <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} />
-            <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} />
-            <S label="Blood group" name="blood_group" value={s.blood_group} options={withCurrent(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], s.blood_group)} />
+            <PhoneField label="Mobile" name="phone" ccName="extra.phone_cc" value={s.phone} cc={x.phone_cc} required />
+            <PhoneField label="Alternate mobile" name="alt_phone" ccName="extra.alt_cc" value={s.alt_phone} cc={x.alt_cc} />
+            <WhatsAppField same={x.whatsapp_same !== false} number={x.whatsapp} cc={x.whatsapp_cc} />
+            <F label="Full name" name="full_name" value={s.full_name} required />
+            <F label="Email" name="email" type="email" value={s.email} required />
+            <F label="Date of birth" name="dob" type="date" value={s.dob} required />
+            <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} required />
+            <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} required />
+            <S label="Blood group" name="blood_group" value={s.blood_group} options={withCurrent(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], s.blood_group)} required />
             <F label="Native place" name="native_place" value={s.native_place} />
             <F label="District" name="extra.native_district" value={x.native_district} />
-            <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} />
+            <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} required />
+            <F label="Nationality" name="nationality" value={s.nationality ?? "Indian"} placeholder="Indian" required />
+            <F label="Languages known" name="languages" value={s.languages?.join(", ")} placeholder="English, Hindi, Kannada" />
+            <F label="LinkedIn profile" name="linkedin" value={s.linkedin} placeholder="https://www.linkedin.com/in/…" wide />
           </Grid>
           <p className="mt-2 text-[12px] text-[#475569]">Age: {age !== null && age >= 0 ? `${age} years` : "—"}</p>
           {/* Saved details the ERP 360 form does not show; kept as they are. */}
-          <Keep name="nationality" value={s.nationality} />
-          <Keep name="languages" value={s.languages?.join(", ")} />
           <Keep name="alt_email" value={s.alt_email} />
-          <Keep name="linkedin" value={s.linkedin} />
-          {(x.phone_whatsapp ?? true) && <input type="hidden" name="extra.phone_whatsapp" value="on" />}
           {x.alt_whatsapp && <input type="hidden" name="extra.alt_whatsapp" value="on" />}
         </Section>
 
@@ -280,7 +365,7 @@ export function ProfileForm({
           <datalist id="occupation-list">{OCCUPATIONS.map((o) => <option key={o} value={o} />)}</datalist>
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[48rem]">
-              <thead><tr>{["Relationship", "Name", "Occupation", "Mobile", "Email", "Emergency"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Relationship", "Name *", "Occupation *", "Mobile *", "Email *", "Emergency"].map((h) => <th key={h}>{h.endsWith(" *") ? <>{h.slice(0, -2)}<span className="text-red-600"> *</span></> : h}</th>)}</tr></thead>
               <tbody>
                 {famRow("father", "Father")}
                 {famRow("mother", "Mother")}
@@ -321,7 +406,7 @@ export function ProfileForm({
           </label>
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[52rem]">
-              <thead><tr>{["Address type", "Address", "City", "District", "Country", "State", "PIN"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Address type", "Address *", "City *", "District", "Country *", "State *", "PIN *"].map((h) => <th key={h}>{h.endsWith(" *") ? <>{h.slice(0, -2)}<span className="text-red-600"> *</span></> : h}</th>)}</tr></thead>
               <tbody>
                 {addrRow("address", "Permanent", s.address, false)}
                 {addrRow("current", "Current", x.current_address, sameAddress)}
@@ -337,23 +422,27 @@ export function ProfileForm({
       <div className="space-y-4">
         <Section id="education" title="Complete education">
           <input type="hidden" name="edu.present" value="1" />
-          <datalist id="branch-list">{BRANCHES.map((o) => <option key={o} value={o} />)}</datalist>
-          <datalist id="edu-list-board">{[...new Set(["KSEAB", "CBSE", "ICSE", ...options.board])].map((o) => <option key={o} value={o} />)}</datalist>
           <datalist id="edu-list-university">{[...new Set(["VTU", "Bangalore University", ...options.university])].map((o) => <option key={o} value={o} />)}</datalist>
-          {STREAMS.map((list, i) => <datalist key={i} id={`edu-stream-${i}`}>{[...new Set([...list, ...(i ? options.stream : [])])].map((o) => <option key={o} value={o} />)}</datalist>)}
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[70rem]">
               <thead>
-                <tr>{["Level", "Institute", "Board / University", "Start year", "Passing year", "Percentage / CGPA", "Location", "State", "Degree / Stream", "Branch", ...(category === "college" ? ["Roll No.", "Semester"] : []), ""].map((h, i) => <th key={i}>{h}</th>)}</tr>
+                <tr>{["Level", "Institute *", "Board / University *", "Start year *", "Passing year *", "Percentage / CGPA *", "Location *", "State *", "Degree / Stream *", "Branch *", ...(category === "college" ? ["Roll No.", "Semester"] : []), ""].map((h, i) => <th key={i}>{h.endsWith(" *") ? <>{h.slice(0, -2)}<span className="text-red-600"> *</span></> : h}</th>)}</tr>
               </thead>
               <tbody>
                 {EDU_ROWS.map((r, i) => {
                   if (!shown.includes(r.key)) return null;
                   const e = edu(r.key);
-                  const cell = (label: string, name: string, value?: string | number | null, type = "text", placeholder?: string, w = "") => (
-                    <td className={w}><input name={name} type={type} defaultValue={value ?? ""} placeholder={placeholder} aria-label={`${r.label} ${label}`} className="input" /></td>
+                  const cell = (label: string, name: string, value?: string | number | null, type = "text", placeholder?: string, w = "", required = false) => (
+                    <td className={w}><input name={name} type={type} defaultValue={value ?? ""} placeholder={placeholder} required={required} aria-label={`${r.label} ${label}`} className="input" /></td>
                   );
-                  const loc = e?.location && e.location !== e.state ? e.location : "";
+                  // Years: 1900 to this year, and the passing year must come after the start year.
+                  const yearCell = (label: string, name: string, value?: number | null) => (
+                    <td className="w-24">
+                      <input name={name} type="number" inputMode="numeric" min={YEAR_MIN} max={YEAR_MAX} step={1} defaultValue={value ?? ""} placeholder="YYYY"
+                        onChange={(ev) => checkYears(ev.currentTarget.form, i, r.label)} required aria-label={`${r.label} ${label}`} className="input" />
+                    </td>
+                  );
+                  const loc = e?.location ?? "";
                   return (
                     <tr key={r.key}>
                       <th scope="row" className="!bg-white text-[12px] font-semibold">
@@ -363,21 +452,27 @@ export function ProfileForm({
                           </select>
                         ) : r.label}
                       </th>
-                      <td className="min-w-40"><input name={`edu.${i}.institution`} defaultValue={e?.institution ?? ""} onChange={(ev) => setEduInst((m) => ({ ...m, [r.key]: ev.target.value }))} aria-label={`${r.label} institute`} className="input" /></td>
-                      <td className="min-w-44"><input name={`edu.${i}.board`} defaultValue={e?.board ?? ""} list={`edu-list-${r.list}`} aria-label={`${r.label} board / university`} className="input" /></td>
-                      {cell("start year", `edu.${i}.start`, e?.start_year, "number", undefined, "w-20")}
-                      {cell("year of passing", `edu.${i}.year`, e?.year_of_passing, "number", undefined, "w-20")}
-                      {cell("% / CGPA", `edu.${i}.score`, e?.score, "text", undefined, "w-24")}
-                      {cell("location", `edu.${i}.location`, loc, "text", undefined, "min-w-28")}
+                      <td className="min-w-40"><input name={`edu.${i}.institution`} required defaultValue={e?.institution ?? ""} onChange={(ev) => setEduInst((m) => ({ ...m, [r.key]: ev.target.value }))} aria-label={`${r.label} institute`} className="input" /></td>
+                      <td className="min-w-44">
+                        {r.list === "board" ? (
+                          <OtherSelect name={`edu.${i}.board`} value={e?.board} choices={boards} label={`${r.label} board`} placeholder="Type the board name" required />
+                        ) : (
+                          <input name={`edu.${i}.board`} required defaultValue={e?.board ?? ""} list={`edu-list-${r.list}`} aria-label={`${r.label} board / university`} className="input" />
+                        )}
+                      </td>
+                      {yearCell("start year", `edu.${i}.start`, e?.start_year)}
+                      {yearCell("year of passing", `edu.${i}.year`, e?.year_of_passing)}
+                      {cell("% / CGPA", `edu.${i}.score`, e?.score, "text", undefined, "w-24", true)}
+                      {cell("location", `edu.${i}.location`, loc, "text", undefined, "min-w-28", true)}
                       <td className="min-w-32">
-                        <select name={`edu.${i}.state`} defaultValue={e?.state ?? e?.location ?? ""} aria-label={`${r.label} state`} className="input">
+                        <select name={`edu.${i}.state`} required defaultValue={e?.state ?? e?.location ?? ""} aria-label={`${r.label} state`} className="input">
                           <option value="">—</option>
                           {withCurrent(states, e?.state).map((st) => <option key={st} value={st}>{st}</option>)}
                         </select>
                       </td>
-                      <td className="min-w-36">{i === 0 ? <span className="px-1.5 text-muted">—</span> : <input name={`edu.${i}.stream`} defaultValue={e?.stream ?? ""} list={`edu-stream-${i}`} aria-label={`${r.label} degree / stream`} className="input" />}</td>
+                      <td className="min-w-36">{i === 0 ? <span className="px-1.5 text-muted">—</span> : <OtherSelect name={`edu.${i}.stream`} value={e?.stream} choices={STREAMS[i]} label={`${r.label} degree / stream`} placeholder="Type the degree" required />}</td>
                       <td className="min-w-28">
-                        {i === 0 ? <span className="px-1.5 text-muted">—</span> : <input name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(ev) => setEduBranch((m) => ({ ...m, [r.key]: ev.target.value }))} list="branch-list" aria-label={`${r.label} branch`} className="input" />}
+                        {i === 0 ? <span className="px-1.5 text-muted">—</span> : <BranchSelect name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(v) => setEduBranch((m) => ({ ...m, [r.key]: v }))} label={`${r.label} branch`} required={i >= 2} />}
                         <Keep name={`edu.${i}.end`} value={e?.end_year} />
                       </td>
                       {/* College students: Roll No. and current semester on the highest of UG / PG (their current course). */}
@@ -387,7 +482,7 @@ export function ProfileForm({
                           <td className="w-20"><select name="ci.semester" defaultValue={x.college_info?.semester ?? ""} aria-label="Current semester" className="input"><option value="">—</option>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map((n) => <option key={n} value={n}>{n}</option>)}</select></td>
                         </>
                       ) : <><td className="text-center text-muted">NA</td><td className="text-center text-muted">NA</td></>)}
-                      <td className="w-10 text-center">{i === 0 ? null : <button type="button" onClick={() => removeEdu(r.key)} aria-label={`Remove ${r.label}`} className={MINUS}>−</button>}</td>
+                      <td className="w-10 text-center">{!OPTIONAL_ROWS.includes(r.key) ? null : <button type="button" onClick={() => removeEdu(r.key)} aria-label={`Remove ${r.label}`} className={MINUS}>−</button>}</td>
                     </tr>
                   );
                 })}
@@ -402,23 +497,39 @@ export function ProfileForm({
         </Section>
 
         <Section id="bgv" title="Academic References – Background Verification (BGV)">
-          <RowsGrid<AcademicRefRow>
-            prefix="bgv"
-            max={6}
-            rows={bgvRows}
-            onChange={setBgvRows}
-            addLabel="+ Add reference"
-            note="Official email optional."
-            cols={[
-              { key: "level", label: "Level", options: refLevels.map((l) => l.level), w: "w-28" },
-              { key: "faculty", label: "Faculty name" },
-              { key: "designation", label: "Designation / Relationship", list: DESIGNATIONS },
-              { key: "college", label: "College name", list: refLevels.map((l) => eduInst[l.key]).filter(Boolean) },
-              { key: "department", label: "Department", list: BRANCHES },
-              { key: "phone", label: "Mobile number", type: "tel" },
-              { key: "email", label: "Official email ID", type: "email" },
-            ]}
-          />
+          <input type="hidden" name="bgv.present" value="1" />
+          <div className="overflow-x-auto">
+            <table className="grid-edit min-w-[52rem]">
+              <thead><tr>{["Level", "Faculty name", "Designation / Relationship", "College name", "Department", "Mobile number", "Official email ID"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <tbody>
+                {refLevels.flatMap(({ level, key }) => Array.from({ length: REFS_PER_LEVEL }, (_, n) => ({ level, key, n }))).map(({ level, key, n }, i) => {
+                  const slot = `${level}.${n}`;
+                  const r = bgv[slot] ?? {};
+                  // College and department start from that degree's Education row until typed over.
+                  const val = (c: keyof AcademicRefRow) => r[c] ?? (c === "college" ? eduInst[key] : c === "department" ? eduBranch[key] : "") ?? "";
+                  const set = (c: keyof AcademicRefRow, v: string) => setBgv((b) => ({ ...b, [slot]: { ...b[slot], [c]: v } }));
+                  const cell = (c: keyof AcademicRefRow, label: string, type = "text", list?: string) => (
+                    <td><input name={`bgv.${i}.${c}`} type={type} value={val(c)} onChange={(e) => set(c, e.target.value)} list={list} aria-label={`${level} reference ${n + 1} ${label}`} className="input" /></td>
+                  );
+                  return (
+                    <tr key={slot}>
+                      <td className="w-28 px-2 font-semibold text-[#23354b]">{level} – {n + 1}<input type="hidden" name={`bgv.${i}.level`} value={level} /></td>
+                      {cell("faculty", "faculty name")}
+                      {cell("designation", "designation", "text", "bgv-designation-list")}
+                      {cell("college", "college name", "text", "bgv-college-list")}
+                      {cell("department", "department", "text", "bgv-department-list")}
+                      {cell("phone", "mobile number", "tel")}
+                      {cell("email", "official email", "email")}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <datalist id="bgv-designation-list">{DESIGNATIONS.map((o) => <option key={o} value={o} />)}</datalist>
+            <datalist id="bgv-college-list">{refLevels.map((l) => eduInst[l.key]).filter(Boolean).map((o) => <option key={o} value={o} />)}</datalist>
+            <datalist id="bgv-department-list">{BRANCHES.map((o) => <option key={o} value={o} />)}</datalist>
+            <p className="mt-2 text-[11px] text-muted">Two references for each degree: UG always, PG and PhD when added under Education. Official email optional.</p>
+          </div>
         </Section>
 
         {category === "college" && (
@@ -556,29 +667,34 @@ export function ProfileForm({
               value={courseId}
               options={courses.map((c) => [c.id, c.name] as [string, string])}
               kind="course"
+              required
               canRemove={canRemove}
               placeholder="New course name"
               onChange={(v) => { setCourseId(v); const m = String(courses.find((c) => c.id === v)?.duration_months ?? ""); if (m) { setMonths(m); recompute(m); } }}
             />
             <div>
-              <label className="label" htmlFor="admission_date">Joining date</label>
-              <input id="admission_date" name="admission_date" type="date" value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
+              <label className="label" htmlFor="admission_date">Joining date<span className="text-red-600"> *</span></label>
+              <input id="admission_date" name="admission_date" type="date" required value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
             </div>
-            <MasterSelect name="validity_months" category="validity_months" label="Validity months" options={options.validity_months} defaultValue={months} canRemove={canRemove} onChange={(v) => { setMonths(v); recompute(v); }} />
+            <MasterSelect name="validity_months" category="validity_months" label="Validity months" options={options.validity_months} defaultValue={months} required canRemove={canRemove} onChange={(v) => { setMonths(v); recompute(v); }} />
             <div>
               <label className="label" htmlFor="validity_end">Training expiry</label>
-              <input id="validity_end" name="validity_end" type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="input" />
+              <input id="validity_end" name="validity_end" type="date" value={validUntil} readOnly tabIndex={-1} title="Worked out from the joining date and validity" className="input cursor-not-allowed bg-slate-50" />
+              <p className="mt-1 text-[11px] text-muted">Joining date + validity{Number(comp) > 0 ? ` + ${comp} complementary month(s)` : ""}</p>
             </div>
             <F label="Remarks" name="extra.admission_remarks" value={x.admission_remarks} />
-            <S label="Number of installments" name="payment_plan" value={s.payment_plan} blank="Select plan" options={withCurrent(["1", "2", "3"], s.payment_plan)} />
+            <div>
+              <label className="label" htmlFor="payment_plan">Number of installments<span className="text-red-600"> *</span></label>
+              <Counter id="payment_plan" name="payment_plan" label="Installments" defaultValue={Number(s.payment_plan) > 0 ? Number(s.payment_plan) : Number(planCount) || 1} unit={(n) => (n === 1 ? "installment" : "installments")} required />
+            </div>
           </Grid>
           <div className="mt-4">
             <SUB>Course & batch</SUB>
             <Grid cols={4}>
               <S label="Student category" name="category" value={category} blank={false} options={[["normal", "Normal Student"], ["college", "College Student"], ["corporate", "Corporate Student"]]} onChange={(v) => setCategory(v as typeof category)} />
-              {category === "college" && <QuickSelect label="College" name="college_id" value={s.college_id} kind="college" canRemove={canRemove} placeholder="New college name" options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />}
-              {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} />}
-              {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} />}
+              {category === "college" && <QuickSelect label="College" name="college_id" value={s.college_id} kind="college" required canRemove={canRemove} placeholder="New college name" options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />}
+              {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} required />}
+              {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} allowOther />}
               <QuickSelect label="Branch" name="branch_id" value={s.branch_id} options={branches.map((b) => [b.id, `${b.name}${b.domain ? ` · ${b.domain}` : ""}`] as [string, string])} kind="branch" placeholder="New branch name" canRemove={canRemove} />
               <QuickSelect key={courseId} label="Batch" name="batch_id" value={s.batch_id} options={courseBatches.map((b) => [b.id, b.name] as [string, string])} kind="batch" courseId={courseId || undefined} placeholder={courseId ? "New batch name" : "Choose the course first"} canRemove={canRemove} />
               <S label="Mode" name="training_mode" value={s.training_mode} blank={false} options={[["online", "Online"], ["offline", "Offline"], ["hybrid", "Hybrid"]]} />
@@ -684,14 +800,14 @@ export function ProfileForm({
       if (panel?.dataset.recordTab && panel.hidden) tabs.setActive(panel.dataset.recordTab);
     };
     return (
-      <form action={run} onInvalidCapture={onInvalid} hidden={!ids.includes(tabs.active)} className="mb-4 space-y-4">
+      <form action={run} onSubmit={keep} onInvalidCapture={onInvalid} hidden={!ids.includes(tabs.active)} className="mb-4 space-y-4">
         {panels.map((p) => <div key={p.id} data-record-tab={p.id} hidden={tabs.active !== p.id}>{p.content}</div>)}
         {saveBar}
       </form>
     );
   }
   return (
-    <form action={run} className="space-y-5">
+    <form action={run} onSubmit={keep} className="space-y-5">
       <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: PROFILE_TAB_LABEL[p.id], content: p.content }))} />
       {saveBar}
     </form>

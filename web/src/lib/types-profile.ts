@@ -3,6 +3,13 @@ import type { Address } from "./types";
 /** Extra profile fields kept in students.extra (jsonb). */
 export interface StudentExtra {
   phone_whatsapp?: boolean;
+  /** false = WhatsApp is on a different number, kept in `whatsapp`. Missing = same as the mobile number. */
+  whatsapp_same?: boolean;
+  whatsapp?: string;
+  /** Country codes (e.g. "+1") for phone, alt_phone and whatsapp. Missing = +91. */
+  phone_cc?: string;
+  alt_cc?: string;
+  whatsapp_cc?: string;
   /** Home district and state (Personal Information · Basic information). */
   native_district?: string;
   native_state?: string;
@@ -31,7 +38,11 @@ export interface StudentExtra {
   /** Every career gap. Replaces the single `career_gap` entry. */
   career_gaps?: CareerGapRow[];
   /** College students: Roll No. (shown in the education grid) and key contacts. */
-  college_info?: { roll_no?: string; semester?: string; department?: string; hod?: string; tpo?: string; faculty?: string };
+  college_info?: {
+    roll_no?: string; semester?: string; department?: string; hod?: string; tpo?: string; faculty?: string;
+    /** From the admission form's College Details (normal and college students). */
+    program?: string; student_type?: string; passout_year?: string; college?: string; tech_knowledge?: string;
+  };
   /** Corporate students: employee, HR and reporting manager; billing is office-only. */
   corporate?: { employee_id?: string; tech_knowledge?: string; department?: string; hr_name?: string; hr_contact?: string; manager_name?: string; manager_contact?: string; billing?: string };
   /** Corporate students: the company's HR contacts (Professional tab). */
@@ -88,6 +99,14 @@ export const INDIAN_STATES = [
 
 /** Education rows: stored level key, label shown, and which master list feeds the board/university dropdown. */
 /** Education levels in the ERP 360 order: 10th, 12th / PUC / Diploma, UG, then PG and PhD only when added. */
+/** 10th / 12th boards: national boards, then every state board. Anything else is typed in under "Others". */
+export const SCHOOL_BOARDS = [
+  "CBSE", "ICSE", "ISC", "NIOS", "IB", "Cambridge (IGCSE / A Level)",
+  ...["AP", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu & Kashmir", "Jharkhand",
+    "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+    "Rajasthan", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"].map((s) => `State Board (${s})`),
+] as const;
+
 export const EDU_ROWS = [
   { key: "10th", label: "10th", list: "board" },
   { key: "12th / Diploma", label: "12th / PUC", list: "board" },
@@ -102,6 +121,34 @@ export const EDU_ALIASES: Record<string, string> = {
   "M.Tech": "M.Tech / PG", PG: "M.Tech / PG", "12th": "12th / Diploma", PUC: "12th / Diploma", Diploma: "12th / Diploma", "12th / PUC": "12th / Diploma",
   "B.E": "B.Tech / B.E", "B.Tech": "B.Tech / B.E", UG: "B.Tech / B.E",
 };
+
+/** Fields still empty in one family row (father, mother or husband): name, occupation, mobile and email. */
+export function familyRowMissing(r: { name?: string | null; occupation?: string | null; phone?: string | null; email?: string | null }) {
+  const blank = (v?: string | null) => !v || !String(v).trim();
+  return ([["Name", r.name], ["Occupation", r.occupation], ["Mobile", r.phone], ["Email", r.email]] as const).filter(([, v]) => blank(v)).map(([l]) => l);
+}
+
+/** Index of an education level in EDU_ROWS (older level names included), or -1. */
+export const eduRowIndex = (level: string) => EDU_ROWS.findIndex((r) => r.key === (EDU_ALIASES[level] ?? level));
+
+/**
+ * Fields still empty in one education row. Every row asks for institute, board / university, start and
+ * passing years, % / CGPA, location and state; 12th onwards also the degree / stream, and UG onwards the branch.
+ */
+export function eduRowMissing(
+  e: { institution?: string | null; board?: string | null; start_year?: number | null; year_of_passing?: number | null; score?: string | null; location?: string | null; state?: string | null; stream?: string | null } | undefined,
+  index: number,
+  branch?: string | null,
+) {
+  const blank = (v: unknown) => v === null || v === undefined || String(v).trim() === "";
+  const fields: [string, unknown][] = [
+    ["Institute", e?.institution], ["Board / University", e?.board], ["Start year", e?.start_year], ["Passing year", e?.year_of_passing],
+    ["Percentage / CGPA", e?.score], ["Location", e?.location], ["State", e?.state],
+    ...(index >= 1 ? [["Degree / Stream", e?.stream] as [string, unknown]] : []),
+    ...(index >= 2 ? [["Branch", branch] as [string, unknown]] : []),
+  ];
+  return fields.filter(([, v]) => blank(v)).map(([l]) => l);
+}
 
 /** Sections of the profile form, for the side menu. */
 export const PROFILE_SECTIONS: [string, string][] = [

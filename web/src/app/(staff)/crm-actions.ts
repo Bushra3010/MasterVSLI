@@ -260,6 +260,11 @@ export async function importCsvAction(_: unknown, form: FormData): Promise<Impor
       } else {
         const course = courses.find((c) => c.code.toLowerCase() === (r.course || r.course_code || "").toLowerCase()) ?? courses[0];
         if (!course) throw new Error("no course");
+        if (r.email) {
+          const { emailTakenMessage, studentWithEmail } = await import("@/lib/unique-email");
+          const other = await studentWithEmail(await (await import("@/lib/session")).getStore(), r.email);
+          if (other) throw new Error(emailTakenMessage(r.email, other));
+        }
         await repo.createStudent({
           full_name: name, email: r.email || undefined, phone: r.phone || undefined, gender: r.gender || undefined, course_id: course.id,
           training_mode: (["online", "offline", "hybrid"].includes(r.mode) ? r.mode : "hybrid") as "online" | "offline" | "hybrid",

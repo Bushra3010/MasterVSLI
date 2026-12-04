@@ -1267,7 +1267,7 @@ function settings(c: CCtx) {
         <Card title="Public college registration" bodyClass="p-4 text-sm">
           <p>Share this link with colleges, or put it on the website. Entries arrive under <Link href="/colleges?tab=incoming" className="underline">Incoming Leads</Link> for verification before anything is added.</p>
           <div className="mt-2 rounded-[5px] border border-line bg-slate-50 px-3 py-2 font-mono text-xs">/college-register</div>
-          <p className="mt-2 text-xs text-muted">Students and alumni can also share their college&apos;s TPO / HOD contact from the student portal (Requests &amp; Support).</p>
+          <p className="mt-2 text-xs text-muted">Students and alumni can also share their college&apos;s TPO / HOD contact from the student portal (My Profile → Education).</p>
         </Card>
         <Card title="Pipeline stages" bodyClass="p-4">
           <ol className="list-decimal space-y-0.5 pl-5 text-[13px]">{COLLEGE_STAGES.map((s) => <li key={s.key}>{s.label}</li>)}</ol>

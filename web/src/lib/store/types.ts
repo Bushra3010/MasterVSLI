@@ -126,6 +126,8 @@ export interface Query {
   in?: Record<string, (string | number)[]>;
   gte?: Record<string, string | number>;
   lte?: Record<string, string | number>;
+  /** Case-insensitive equality on text columns (e.g. emails). */
+  ieq?: Record<string, string>;
   order?: { column: string; ascending?: boolean };
   limit?: number;
 }

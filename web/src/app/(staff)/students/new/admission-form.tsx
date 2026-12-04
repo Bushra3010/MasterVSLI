@@ -3,6 +3,7 @@
 import { ADMISSION_COMMISSION } from "@/lib/types-incentives";
 import { useMemo, useState } from "react";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { PhoneField, WhatsAppField } from "@/components/whatsapp-field";
 import { FormTabs } from "@/components/form-tabs";
 import { QuickSelect } from "@/components/quick-select";
 import { inr, todayISO } from "@/lib/format";
@@ -12,6 +13,8 @@ import type {
   College, Batch, Course, Vendor } from "@/lib/types";
 import { createStudentAction } from "../../actions";
 import { CollegeLite, CorporateLite } from "./org-lite";
+import { Counter } from "@/components/counter-field";
+import { isNextSignal, submitKeeping } from "@/lib/keep-form";
 
 export type AdmissionDefaults = {
   enquiry_id?: string; lead_id?: string; source?: string; full_name?: string; email?: string; phone?: string; city?: string; course_code?: string;
@@ -24,6 +27,8 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
   branches?: Branch[]; colleges?: College[]; clients?: Client[]; kacha?: boolean; designations?: string[]; canRemove?: boolean; hrStaff?: { id: string; full_name: string }[]; meStaffId?: string;
 }) {
   const [category, setCategory] = useState<"normal" | "college" | "corporate">(defaults.category ?? "normal");
+  const [saveErr, setSaveErr] = useState("");
+  const [saving, setSaving] = useState(false);
   const [courseId, setCourseId] = useState(courses.find((c) => c.code === defaults.course_code)?.id ?? courses[0]?.id ?? "");
   const course = courses.find((c) => c.id === courseId);
   const [fee, setFee] = useState(defaults.total_fee || course?.fee || 0);
@@ -49,7 +54,13 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
   const setRow = (i: number, patch: Partial<(typeof alloc)[number]>) => setAlloc((s) => s.map((x, k) => (k === i ? { ...x, ...patch } : x)));
 
   return (
-    <form action={createStudentAction}>
+    <form action={createStudentAction as (fd: FormData) => Promise<void>} onSubmit={(e) => submitKeeping(e, async (fd) => {
+      setSaveErr(""); setSaving(true);
+      try { const r = await createStudentAction(fd); if (r?.error) setSaveErr(r.error); } catch (err) {
+        if (isNextSignal(err)) throw err;
+        setSaveErr("The admission was not created — the server took too long or a detail is missing. Everything you typed is still here; please check it and press Create admission again.");
+      } finally { setSaving(false); }
+    })}>
       {defaults.enquiry_id && <input type="hidden" name="enquiry_id" value={defaults.enquiry_id} />}
       {defaults.lead_id && <input type="hidden" name="lead_id" value={defaults.lead_id} />}
       <FormTabs
@@ -59,7 +70,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
             label: "Student Category",
             content: (
               <div className="space-y-4">
-                <FormSection title="Student category *">
+                <FormSection title={<>Student category<span className="text-red-600"> *</span></>}>
                   <FormGroup title="Category" first>
                     <div className="grid gap-3 sm:grid-cols-3">
                       {([["normal", "Normal student", "Retail / individual: direct admission, individual fee, regular batches"], ["college", "College student", "Through college / TPO: MoU & campus drives, batch-wise training"], ["corporate", "Corporate student", "Company-sponsored training: corporate batch, company-wise billing"]] as const).map(([k, t, d]) => (
@@ -78,7 +89,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     </FormGrid>
                   </FormGroup>
                 </FormSection>
-                {category === "college" && <CollegeLite colleges={colleges} canRemove={canRemove} />}
+                {category !== "corporate" && <CollegeLite key={category} colleges={colleges} college={category === "college"} />}
                 {category === "corporate" && <CorporateLite clients={clients} />}
               </div>
             ),
@@ -93,6 +104,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     <TextField label="Full name" name="full_name" required value={defaults.full_name} wide />
                     <SelectField label="Gender" name="gender" options={["Female", "Male", "Other"]} />
                     <TextField label="Date of birth" name="dob" type="date" />
+                    <TextField label="Languages known" name="languages" placeholder="English, Hindi, Kannada" wide />
                   </FormGrid>
                 </FormGroup>
               </FormSection>
@@ -104,11 +116,13 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
             content: (
               <FormSection title="Contact details">
                 <FormGroup title="Phone, email & location" first>
-                  <FormGrid cols={4}>
+                  <FormGrid cols={5}>
                     <TextField label="Email" name="email" type="email" value={defaults.email} />
-                    <TextField label="Mobile" name="phone" value={defaults.phone} />
+                    <TextField label={<span className="inline-flex h-[1lh] items-center gap-1.5 align-top"><LinkedInIcon />LinkedIn Profile</span>} name="linkedin" inputMode="url" placeholder="linkedin.com/in/…" />
+                    <PhoneField label="Mobile" name="phone" ccName="extra.phone_cc" value={defaults.phone} />
                     <TextField label="City" name="city" value={defaults.city} />
                     <TextField label="State" name="state" />
+                    <WhatsAppField className="col-span-full" />
                   </FormGrid>
                 </FormGroup>
               </FormSection>
@@ -195,7 +209,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                               </td>
                             )}
                             <td>
-                              <input id={`alloc-n-${i}`} name={`alloc_n_${i}`} aria-label={`Installments ${i + 1}`} type="number" min={1} max={12} value={a.n} onChange={(e) => setRow(i, { n: Number(e.target.value) })} className="input tabular-nums" />
+                              <Counter id={`alloc-n-${i}`} name={`alloc_n_${i}`} label={`Installments ${i + 1}`} value={a.n} onChange={(n) => setRow(i, { n })} />
                             </td>
                           </tr>
                         ))}
@@ -210,8 +224,19 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
         ]}
       />
       <FormActions note={feeNote} className="sticky bottom-0 z-10 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
-        <button className="btn-primary" disabled={allocated !== fee}>Create admission</button>
+        <button className="btn-primary" disabled={allocated !== fee || saving}>{saving ? "Creating…" : "Create admission"}</button>
+        {saveErr && <p role="alert" className="text-[12px] text-brand">{saveErr}</p>}
       </FormActions>
     </form>
+  );
+}
+
+/** LinkedIn's blue "in" mark, shown before the LinkedIn Profile label. */
+function LinkedInIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="-my-1 size-4 shrink-0" aria-hidden>
+      <rect width="24" height="24" rx="4" fill="#0A66C2" />
+      <path fill="#fff" d="M7.1 9.6h2.6V18H7.1zM8.4 5.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM11.4 9.6h2.5v1.15h.04c.35-.66 1.2-1.36 2.47-1.36 2.64 0 3.13 1.74 3.13 4V18h-2.6v-4.1c0-.98-.02-2.24-1.37-2.24-1.37 0-1.58 1.07-1.58 2.17V18h-2.6z" />
+    </svg>
   );
 }

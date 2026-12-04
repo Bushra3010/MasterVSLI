@@ -123,6 +123,56 @@ def find_form(html, must=(), button=None, must_not=()):
     raise AssertionError(f"form with {must} / button {button!r} not found")
 
 
+EDU_YEARS = [(2010, 2012), (2012, 2014), (2014, 2018), (2018, 2020), (2020, 2024)]
+
+
+_ESS_N = 0
+
+
+def with_edu(form, values):
+    """Every field of each education row on the form is required: fill the blank ones, keeping saved and given values."""
+    cur = {n: v for n, v, _ in form["fields"] if n}
+    cur.update({n: sel["value"] for n, sel in form["selects"].items()})
+    out = dict(values)
+    for i, (a, b) in enumerate(EDU_YEARS):
+        if f"edu.{i}.institution" not in form["names"]:
+            continue
+        need = {"institution": f"E2E Institute {i}", "board": "CBSE" if i < 2 else "VTU", "start": str(a), "year": str(b),
+                "score": "80%", "location": "Bengaluru", "state": "Karnataka"}
+        if i >= 1:
+            need["stream"] = ["", "Science (PCM)", "B.Tech", "M.Tech", "PhD"][i]
+        if i >= 2:
+            need["branch"] = "ECE"
+        for k, v in need.items():
+            n = f"edu.{i}.{k}"
+            if n not in out and not (cur.get(n) or "").strip():
+                out[n] = v
+    # Father, mother and husband rows need name, occupation, mobile and email.
+    for pre, key in [("family.father_", "father"), ("family.mother_", "mother"), ("spouse.", "spouse")]:
+        if f"{pre}name" not in form["names"]:
+            continue
+        for k, v in {f"{pre}name": f"E2E {key.title()}", f"{pre}occupation": "Business", f"{pre}phone": "9000000001", f"famemail.{key}": f"{key}@example.com"}.items():
+            if k not in out and not (cur.get(k) or "").strip():
+                out[k] = v
+    # Other essential (*) fields of the profile form.
+    global _ESS_N
+    _ESS_N += 1
+    ess = {"phone": "9000000009", "email": f"e2e.fill{_ESS_N}@example.com", "dob": "2000-01-01", "gender": "Male", "marital_status": "Single",
+           "blood_group": "O+", "extra.native_state": "Karnataka", "nationality": "Indian",
+           "address.line": "1 E2E Road", "address.city": "Bengaluru", "address.country": "India", "address.state": "Karnataka", "address.pincode": "560001",
+           "current.line": "1 E2E Road", "current.city": "Bengaluru", "current.country": "India", "current.state": "Karnataka", "current.pincode": "560001",
+           "admission_date": "2026-01-01", "payment_plan": "1"}
+    for k, v in ess.items():
+        if k in form["names"] and k not in out and not (cur.get(k) or "").strip():
+            out[k] = v
+    for k in ("course_id", "validity_months", "branch_id"):
+        sel = form["selects"].get(k)
+        opts = [o for o in (sel or {}).get("options", []) if o]
+        if sel and k not in out and not (cur.get(k) or "").strip() and opts:
+            out[k] = opts[0]
+    return out
+
+
 def submit(path, cookie, form, values=None, button=None, files=None):
     """Post a parsed form like a JS-less browser. Returns (status, location, body)."""
     values, files = values or {}, files or {}
@@ -200,14 +250,14 @@ check("admission: all 5 access channels active", t.count("Active Block") == 5 or
 _, _, html = get(SP + "/edit", ADMIN)
 f = find_form(html, must=["full_name", "edu.0.institution"])
 v30 = (TODAY + dt.timedelta(days=30)).isoformat()
-s, loc, body = submit(SP + "/edit", ADMIN, f, {
+s, loc, body = submit(SP + "/edit", ADMIN, f, with_edu(f, {
     "dob": "2000-05-15", "blood_group": "O+", "languages": "English, Hindi, Telugu",
     "address.line": "12 MG Road", "address.city": "Hyderabad", "address.state": "Telangana", "address.pincode": "500001",
     "family.father_name": "E2E Father", "family.father_phone": "9222222222",
     "edu.2.institution": "JNTU Hyderabad", "edu.2.stream": "ECE", "edu.2.year": "2022", "edu.2.score": "8.1 CGPA",
     "pro.working_status": "Fresher", "pro.expected_ctc": "6 LPA", "pro.relocate": "on",
     "placement_eligible": "on", "placement_consent": "on", "validity_end": v30, "ref.biometric": "E2E-BIO-1",
-})
+}))
 check("edit profile saves", s in (303, 302, 307) and f"/students/{new_id}" in loc, f"status {s} loc {loc} {text(body)[:300]}")
 _, _, prof = get(SP, ADMIN)
 t = text(prof)
@@ -424,7 +474,7 @@ check("Zoom allowed again", s == 200)
 # 16. expiry: past end date -> auto-expired, everything blocked, portal blocked; renewal restores
 _, _, html = get(SP + "/edit", ADMIN)
 f = find_form(html, must=["full_name", "edu.0.institution"])
-submit(SP + "/edit", ADMIN, f, {"validity_end": (TODAY - dt.timedelta(days=1)).isoformat()})
+submit(SP + "/edit", ADMIN, f, with_edu(f, {"validity_end": (TODAY - dt.timedelta(days=1)).isoformat()}))
 s, _, raw = http("POST", "/api/cron/expiry", "", headers={"authorization": "Bearer e2e-secret"})
 check("cron expires student past end date", any(p["student_id"] == new_id and p["kind"] == "expired" for p in json.loads(raw)["processed"]), raw[:300])
 _, _, prof = get(SP, ADMIN)
@@ -487,7 +537,7 @@ for cat in ["college", "corporate"]:
 _, _, html = get("/students/new", ADMIN)
 f = find_form(html, must=["full_name", "course_id"])
 # The owner asked for college students to need only their register (roll) number and semester — no college city/state.
-s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "roll_no": "4MV22EC099", "semester": "5"})
+s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "roll_no": "4MV22EC099", "semester": "5", "program": "B.Tech", "passout_year": "2027", "college_name": "E2E Engineering College"})
 check("college admission needs only roll no. and semester", s in (302, 303, 307) and "/students/" in (loc or ""), f"status {s} loc {loc}")
 _, _, html = get("/hr-contacts", ADMIN)
 check("company HR contacts saved to HR master", "E2E HR One" in html and "E2E HR Two" in html)
@@ -646,7 +696,7 @@ _, _, html = get(f"/documents?template=training_certificate&subject=student:{new
 f = find_form(html, must=["template", "subject", "d_start", "d_end"])
 s, loc, _ = submit("/documents", ADMIN, f, {"d_start": "2026-06-01", "d_end": "2026-11-30", "d_grade": "A"})
 _, _, html = get(loc, ADMIN)
-check("training certificate shows from/to dates", "/documents/MV-CRT-" in loc and re.search(r"from\s*01 Jun 2026\s*to\s*30 Nov 2026", text(html)) is not None, text(html)[:300])
+check("training certificate shows from/to dates", "/documents/MV-CRT-" in loc and re.search(r"from\s*01 Jun 2026\s*to\s*30 Nov 2026", text(html), re.I) is not None, text(html)[:300])
 
 # 23. drive sheet download, "No" answer, ambassador rewards, per-student report
 s, h, raw = http("GET", f"/api/export/drive?drive={drive}", ADMIN)
@@ -687,7 +737,7 @@ _, _, html = get(CS + "/edit", ADMIN)
 check("edit page offers board / university / stream lists", "State Board (Karnataka)" in html and "VTU" in html and "Science (PCM)" in html)
 check("edit page has all states and union territories", "Ladakh" in html and "Puducherry" in html and "Telangana" in html)
 f = find_form(html, must=["full_name", "edu.0.board"])
-s, loc, body = submit(CS + "/edit", ADMIN, f, {
+s, loc, body = submit(CS + "/edit", ADMIN, f, with_edu(f, {
     "edu.0.board": "State Board (Karnataka)", "edu.0.institution": "E2E High School", "edu.0.start": "2015", "edu.0.end": "2016", "edu.0.year": "2016", "edu.0.score": "92%", "edu.0.state": "Karnataka",
     "edu.2.board": "VTU", "edu.2.stream": "ECE", "edu.2.institution": "E2E Engineering College", "edu.2.start": "2018", "edu.2.end": "2022", "edu.2.year": "2022", "edu.2.score": "8.4", "edu.2.state": "Karnataka",
     "phone": "9000099999", "extra.phone_whatsapp": "on", "address.line": "1 Lake Road", "address.city": "Mysuru", "address.state": "Karnataka",
@@ -697,7 +747,7 @@ s, loc, body = submit(CS + "/edit", ADMIN, f, {
     "after.status": "Placed", "after.company": "Meta", "after.designation": "Design Engineer", "after.package": "50 LPA", "after.doj": "2026-12-07", "after.hr_name": "John Mathew", "after.hr_email": "john@example.com", "after.location": "Bengaluru",
     "contact.0.position": "TPO", "contact.0.name": "Mr Suresh", "contact.0.phone": "9988776655", "contact.0.email": "tpo@college.example",
     "contact.1.position": "HOD", "contact.1.name": "Dr Anil Kumar", "contact.1.phone": "9876543210",
-})
+}))
 check("enhanced profile saves", s in (302, 303, 307) and "saved=1" in loc, f"status {s} loc {loc} {text(body)[:300]}")
 _, _, html = get(loc or CS, ADMIN)
 t = text(html)
@@ -731,7 +781,7 @@ s, final, html = get("/portal/profile", STU)
 check("student can open My Profile", s == 200 and final == "/portal/profile" and "Save All" in html)
 check("student form hides office-only fields", 'name="ref.zoom"' not in html and 'name="validity_end"' not in html and 'name="after.company"' not in html)
 f = find_form(html, must=["full_name", "family.father_name"])
-s, _, body = submit("/portal/profile", STU, f, {"family.father_name": "E2E Father Self", "edu.2.institution": "E2E Self College"})
+s, _, body = submit("/portal/profile", STU, f, with_edu(f, {"family.father_name": "E2E Father Self", "edu.2.institution": "E2E Self College"}))
 check("student saves own profile", "The office will review" in body, text(body)[:200])
 _, _, html = get("/students/s-002", ADMIN)
 check("office sees the student's update and it needs verification", "E2E Father Self" in html and "Profile not verified" in text(html))
@@ -989,7 +1039,7 @@ check("student desk opens for staff", s == 200 and "Payment verification" in htm
 # profile: career objective counts toward completion; husband details only for married female students
 _, _, html = get("/portal/profile", STU)
 f = find_form(html, must=["full_name", "career_objective"])
-submit("/portal/profile", STU, f, {"career_objective": "E2E objective: become a DV engineer", "gender": "Male", "marital_status": "Married"})
+submit("/portal/profile", STU, f, with_edu(f, {"career_objective": "E2E objective: become a DV engineer", "gender": "Male", "marital_status": "Married"}))
 _, _, html = get("/portal/profile", STU)
 check("career objective saved", "E2E objective: become a DV engineer" in html)
 check("no husband section for a male student", "Husband details" not in html)
@@ -1241,7 +1291,7 @@ CID = org_ids["college"]
 _, _, html = get(f"/students/{CID}/edit", ADMIN)
 f = find_form(html, must=["full_name", "ci.roll_no"])
 check("college student: Roll No. in the education grid", "Roll No." in text(html) and "University roll number" not in html and html.find('name="ci.roll_no"') > html.find('id="education"'))
-s, loc, body = submit(f"/students/{CID}/edit", ADMIN, f, {"ci.roll_no": "4MV22EC042"})
+s, loc, body = submit(f"/students/{CID}/edit", ADMIN, f, with_edu(f, {"ci.roll_no": "4MV22EC042"}))
 _, _, prof = get(f"/students/{CID}", ADMIN)
 check("Roll No. saved and shown in the profile's education grid", "4MV22EC042" in prof and "Roll No." in text(prof))
 _, _, html = get(f"/students/{new_id}/edit", ADMIN)

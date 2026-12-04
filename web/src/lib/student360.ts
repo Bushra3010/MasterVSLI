@@ -23,7 +23,7 @@ import type {
   Submission,
 } from "./types";
 import { ATTENDANCE_GAP_DAYS, FEE_DUE_SOON_DAYS, PLACEMENT_GAP_DAYS, VALIDITY_SOON_DAYS } from "./types-student360";
-import { EDU_ALIASES } from "./types-profile";
+import { EDU_ROWS, eduRowIndex, eduRowMissing, familyRowMissing } from "./types-profile";
 
 const has = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined && String(v).trim() !== "");
 const week = (iso: string) => Math.floor(new Date(iso + "T00:00:00Z").getTime() / (7 * 86_400_000));
@@ -37,8 +37,21 @@ export interface CompletionCheck { section: string; label: string; ok: boolean; 
 /** Profile completion from the mandatory fields that apply to this student (category, gender and marital status). */
 export function profileCompletion(s: Student, education: Education[], resumes: StudentResume[], docs: StudentDocument[]) {
   const x = s.extra ?? {};
-  const levels = new Set(education.filter((e) => has(e.institution) || has(e.year_of_passing) || has(e.board)).map((e) => EDU_ALIASES[e.level] ?? e.level));
   const P = "/portal/profile";
+  // A family row counts only when name, occupation, mobile and email are all filled.
+  const famCheck = (label: string, r: Parameters<typeof familyRowMissing>[0]): CompletionCheck => {
+    const missing = familyRowMissing(r);
+    return { section: "Family", label: missing.length && missing.length < 4 ? `${label} (${missing.join(", ")})` : label, ok: missing.length === 0, href: `${P}#family` };
+  };
+  // An education level counts only when every field of its row is filled (PG and PhD only once added).
+  const branches = x.edu_branch ?? {};
+  const eduChecks: CompletionCheck[] = EDU_ROWS.flatMap((r, i) => {
+    const row = education.find((e) => eduRowIndex(e.level) === i);
+    if (i > 2 && !row) return [];
+    const missing = eduRowMissing(row, i, branches[r.key]);
+    const label = i === 1 ? "12th / PUC / Diploma" : i === 2 ? "Graduation (UG)" : r.label;
+    return [{ section: "Education", label: missing.length && row ? `${label} (${missing.join(", ")})` : label, ok: missing.length === 0, href: `${P}#education` }];
+  });
   const checks: CompletionCheck[] = [
     { section: "Personal", label: "Full name", ok: has(s.full_name), href: `${P}#personal` },
     { section: "Personal", label: "Date of birth", ok: has(s.dob), href: `${P}#personal` },
@@ -47,14 +60,17 @@ export function profileCompletion(s: Student, education: Education[], resumes: S
     { section: "Personal", label: "Blood group", ok: has(s.blood_group), href: `${P}#personal` },
     { section: "Personal", label: "Mobile number", ok: has(s.phone), href: `${P}#contact` },
     { section: "Personal", label: "Email", ok: has(s.email), href: `${P}#contact` },
+    { section: "Personal", label: "Home state", ok: has(x.native_state), href: `${P}#personal` },
+    { section: "Personal", label: "Nationality", ok: has(s.nationality), href: `${P}#personal` },
     { section: "Personal", label: "Permanent address", ok: has(s.address?.line) && has(s.address?.city) && has(s.address?.state) && has(s.address?.pincode), href: `${P}#address` },
-    { section: "Family", label: "Father's name", ok: has(s.family?.father_name), href: `${P}#family` },
-    { section: "Family", label: "Mother's name", ok: has(s.family?.mother_name), href: `${P}#family` },
+    ...(x.current_same === false
+      ? [{ section: "Personal", label: "Current address", ok: has(x.current_address?.line) && has(x.current_address?.city) && has(x.current_address?.state) && has(x.current_address?.pincode), href: `${P}#address` }]
+      : []),
+    famCheck("Father's details", { name: s.family?.father_name, occupation: s.family?.father_occupation, phone: s.family?.father_phone, email: x.family_email?.father }),
+    famCheck("Mother's details", { name: s.family?.mother_name, occupation: s.family?.mother_occupation, phone: s.family?.mother_phone, email: x.family_email?.mother }),
     { section: "Family", label: "Emergency contact", ok: has(s.emergency?.name) && has(s.emergency?.phone), href: `${P}#family` },
-    ...(isMarriedFemale(s) ? [{ section: "Family", label: "Husband details", ok: has(s.spouse?.name), href: `${P}#family` }] : []),
-    { section: "Education", label: "10th", ok: levels.has("10th"), href: `${P}#education` },
-    { section: "Education", label: "PUC / Diploma", ok: levels.has("12th / Diploma"), href: `${P}#education` },
-    { section: "Education", label: "Graduation (UG)", ok: levels.has("B.Tech / B.E"), href: `${P}#education` },
+    ...(isMarriedFemale(s) ? [famCheck("Husband details", { name: s.spouse?.name, occupation: s.spouse?.occupation, phone: s.spouse?.phone, email: x.family_email?.spouse })] : []),
+    ...eduChecks,
     { section: "Professional", label: "Working status", ok: has(s.professional?.working_status), href: `${P}#professional` },
     { section: "Professional", label: "Career objective", ok: has(x.career_objective), href: `${P}#professional` },
     ...(s.category === "college"

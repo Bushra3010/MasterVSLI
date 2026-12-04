@@ -172,10 +172,8 @@ export default async function EarnPage({ searchParams }: { searchParams: Promise
                 </FormGroup>
                 <FormGroup title="Admission details">
                   <FormGrid cols={2}>
-                    <SelectField label="College Name" name="college" id="r-college" blank="Select college…">
-                      {colleges.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-                      <option value="Other">Other</option>
-                    </SelectField>
+                    <TextField label="College Name" name="college" id="r-college" list="r-colleges" maxLength={150} placeholder="e.g. XYZ College of Engineering" autoComplete="off" />
+                    <datalist id="r-colleges">{colleges.map((c) => <option key={c.id} value={c.name} />)}</datalist>
                     <TextField label="Expected Joining Date" name="join_date" id="r-join" type="date" min={todayISO()} max="2100-12-31" />
                     <TextAreaField label="Additional Information" name="info" id="r-info" rows={3} maxLength={250} placeholder="e.g. B.E (ECE) – 2026, interested in ASIC/SoC DV." hint="max 250 characters" />
                   </FormGrid>
@@ -214,14 +212,17 @@ export default async function EarnPage({ searchParams }: { searchParams: Promise
                               <div className="absolute right-0 z-10 mt-1 w-60 rounded-[6px] border border-line bg-white p-2 text-left text-xs shadow-lg">{String(r.data?.text ?? r.details)}</div>
                             </details>
                           ) : (
-                            <a href="#feedback-form" className="flex items-center gap-1 text-[13px] text-brand">Upload <Upload size={15} /></a>
+                            // Puts the cursor in the feedback box below (a label needs no script); only the next empty slot offers it.
+                            i === sum.feedback.slots.findIndex((x) => !x)
+                              ? <label htmlFor="fb-text" className="flex cursor-pointer items-center gap-1 text-[13px] text-brand hover:underline">Upload <Upload size={15} /></label>
+                              : <span className="text-[13px] text-slate-300">—</span>
                           )}
                         </li>
                       ))}
                     </ul>
                     <form id="feedback-form" action={submitFeedbackAction.bind(null, "feedback")} className="scroll-mt-20 text-sm">
                       <FormGrid cols={1}>
-                        <TextAreaField label="Your feedback" name="text" required minLength={10} maxLength={1000} rows={2} placeholder="Your feedback about trainers, labs, classes, placement support…" />
+                        <TextAreaField id="fb-text" label={`Your feedback${sum.feedback.slots.some((x) => !x) ? ` (Feedback ${sum.feedback.slots.findIndex((x) => !x) + 1})` : ""}`} name="text" required minLength={10} maxLength={1000} rows={3} className="focus:bg-amber-50/40" placeholder="Your feedback about trainers, labs, classes, placement support…" />
                       </FormGrid>
                       <FormActions className="mt-3">
                         <button disabled={!open("institute_feedback") || sum.feedback.slots.every(Boolean)} className={submitBtn}>Submit feedback</button>

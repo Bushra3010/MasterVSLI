@@ -39,6 +39,25 @@ export async function putFile(path: string, file: File, opts: { upsert?: boolean
   if (error) throw new Error(`Upload failed: ${error.message}`);
 }
 
+/**
+ * A one-time link the browser can upload one file to directly (Supabase), so the file itself never passes
+ * through the app server. Null in demo mode, where the file is sent with the form as before.
+ */
+export async function signedUploadUrl(path: string): Promise<string | null> {
+  if (!supabaseMode()) return null;
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error || !data) throw new Error(`Upload failed: ${error?.message ?? "no upload link"}`);
+  return data.signedUrl;
+}
+
+/** True when a file exists at this exact path. */
+export async function fileExists(path: string) {
+  if (!supabaseMode()) return demoFiles().has(path);
+  const slash = path.lastIndexOf("/");
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET).list(path.slice(0, slash), { search: path.slice(slash + 1), limit: 5 });
+  return !error && (data ?? []).some((f) => f.name === path.slice(slash + 1));
+}
+
 export async function deleteFile(path: string) {
   if (!supabaseMode()) {
     demoFiles().delete(path);

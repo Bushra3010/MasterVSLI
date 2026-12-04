@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import type { AmbassadorKind } from "@/lib/types";
 import QRCode from "qrcode";
 import { syncDriveToSheet } from "@/lib/integrations/google-sheets";
@@ -15,32 +16,36 @@ export async function respondAction(driveId: string, response: DriveResponseValu
   // Reads and the write use the server's access, always scoped to the signed-in student's own id,
   // after every rule below has been checked (students' row-level permissions made this fragile).
   const svc = await getStudentReadRepo();
-  const profile = await svc.profile(s.studentId);
+  const { placedAt } = await import("@/lib/placement-freeze");
+  const { getServiceStore } = await import("@/lib/session");
+  const db = getServiceStore();
+  // The checks are independent, so they run together (each is a round trip to the database).
+  const [profile, apps, consent, drives] = await Promise.all([
+    svc.profile(s.studentId),
+    db.select<{ status: string; company: string }>("student_applications", { eq: { student_id: s.studentId } }),
+    getServiceRepo().consentFor(s.studentId, "placement"),
+    svc.drives(),
+  ]);
   const placement = profile?.access.find((a) => a.channel === "placement");
   if (!profile || profile.student.status !== "active" || !placement?.enabled) redirect("/portal/drives?error=blocked");
   // Placed students are not eligible for further drives.
-  const { placedAt } = await import("@/lib/placement-freeze");
-  const { getServiceStore } = await import("@/lib/session");
-  const apps = await getServiceStore().select<{ status: string; company: string }>("student_applications", { eq: { student_id: s.studentId } });
   if (placedAt(profile.student, apps as never)) redirect("/portal/drives?error=placed");
   // Placement profile is active only after the student accepts the placement terms.
-  const { required } = await getServiceRepo().consentFor(s.studentId, "placement");
-  if (required) redirect("/portal/drives?error=terms");
-  const drive = (await svc.drives()).find((d) => d.id === driveId);
+  if (consent.required) redirect("/portal/drives?error=terms");
+  const drive = drives.find((d) => d.id === driveId);
   if (!drive || drive.status !== "open") redirect("/portal/drives?error=closed");
   await svc.respond(driveId, s.studentId, response);
   // The resume chosen for this drive (only one of the student's own).
   const resumeId = response === "yes" ? String(form?.get("resume_id") ?? "") : "";
   if (resumeId) {
-    const { getServiceStore } = await import("@/lib/session");
-    const db = getServiceStore();
     const [own] = await db.select<{ id: string }>("student_resumes", { eq: { id: resumeId, student_id: s.studentId } });
     if (own) await db.update("drive_responses", { drive_id: driveId, student_id: s.studentId }, { resume_id: resumeId });
   }
-  // "Yes" → auto-export to the drive's Google Sheet (best effort; admins can re-sync from the dashboard).
-  if (response === "yes") await syncDriveToSheet(getServiceRepo(), driveId).catch(() => null);
+  // "Yes" → export to the drive's Google Sheet after the answer is saved and the page has answered (best effort;
+  // admins can re-sync from the dashboard). Doing it first made "Yes" take many seconds or fail.
+  if (response === "yes") after(() => syncDriveToSheet(getServiceRepo(), driveId).then(() => undefined, () => undefined));
   revalidatePath("/portal", "layout");
-  redirect(`/portal/drives?saved=${response}`);
+  redirect(`/portal/drives?saved=${response}#drive-${driveId}`);
 }
 
 export async function changePasswordAction(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
@@ -64,6 +69,13 @@ export async function portalUploadAction(_: unknown, form: FormData) {
   const res = await uploadStudentDocument(await getStudentReadRepo(), s.studentId, form);
   if (res.ok) revalidatePath("/portal", "layout");
   return res;
+}
+
+/** Direct upload, step 1: where the student's browser should put the file (see UploadForm). */
+export async function portalStageUploadAction(kind: string, name: string, size: number, type: string) {
+  const s = await requireStudent();
+  const { stageStudentDocument } = await import("@/lib/documents");
+  return stageStudentDocument(s.studentId, kind, name, size, type);
 }
 
 export type PayResult =
@@ -235,6 +247,10 @@ export async function saveOwnProfileAction(_: { ok: boolean; message: string } |
   if (!p) return { ok: false, message: "Profile not found" };
   try {
     const { patch, education } = parseProfileForm(form, "student", p.student);
+    const { studentWithEmail } = await import("@/lib/unique-email");
+    const { getServiceStore } = await import("@/lib/session");
+    const other = patch.email ? await studentWithEmail(getServiceStore(), patch.email, s.studentId) : null;
+    if (other) return { ok: false, message: "This email is already used by another student. Please use your own email address." };
     // A student's own edit needs the office to verify the profile again.
     await repo.updateStudent(s.studentId, { ...patch, profile_verified_by: null, profile_verified_at: null });
     await repo.replaceEducation(s.studentId, education);

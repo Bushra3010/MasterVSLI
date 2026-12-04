@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { signIn } from "../auth-actions";
 
@@ -37,7 +38,10 @@ export function LoginForm({ demo, students }: { demo: boolean; students: { id: s
         <input id="email" name="email" type="email" required autoComplete="email" className="input" />
       </div>
       <div>
-        <label className="label" htmlFor="password">Password</label>
+        <div className="flex items-baseline justify-between">
+          <label className="label" htmlFor="password">Password</label>
+          <Link href="/login/forgot" className="text-xs font-medium text-navy hover:text-brand">Forgot password?</Link>
+        </div>
         <input id="password" name="password" type="password" required autoComplete="current-password" className="input" />
       </div>
       {state?.error && <p className="text-sm text-brand">{state.error}</p>}

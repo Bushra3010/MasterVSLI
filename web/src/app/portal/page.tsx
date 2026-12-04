@@ -11,6 +11,7 @@ import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { requireStudent } from "@/lib/session";
 import { getStudent360, isAlumni } from "@/lib/student360";
 import type { CourseModule, ModuleProgress } from "@/lib/types";
+import { latestPhoto } from "@/lib/types";
 
 export const metadata = { title: "My dashboard" };
 
@@ -43,7 +44,7 @@ export default async function PortalHome({ searchParams }: PageProps<"/portal">)
   const upcoming = interviews.filter((i) => i.status === "scheduled" && i.scheduled_at.slice(0, 10) >= today);
   const missed = interviews.filter((i) => i.status === "missed");
   const left = st.validity_end ? daysBetween(today, st.validity_end) : null;
-  const photo = p.documents.find((x) => x.kind === "photo");
+  const photo = latestPhoto(p.documents);
   const sections = [...new Set(completion.checks.map((c) => c.section))];
 
   return (

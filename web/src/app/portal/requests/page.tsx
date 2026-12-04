@@ -1,11 +1,11 @@
 import { Flash } from "@/components/student360";
-import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { FormActions, FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
 import { CERTIFICATE_TYPES, REQUEST_KINDS, REQUEST_TONE, requestKindLabel } from "@/lib/types";
-import { submitCollegeContactAction, submitRequestAction } from "../actions-360";
+import { submitRequestAction } from "../actions-360";
 
 export const metadata = { title: "Requests & support" };
 
@@ -65,25 +65,6 @@ export default async function PortalRequests({ searchParams }: PageProps<"/porta
           </table>
         </Card>
       </div>
-      <FormSection title="Share your college's TPO / HOD contact" className="mt-5">
-        <form action={submitCollegeContactAction}>
-          <FormGroup title="College" first>
-            <FormGrid cols={3}>
-              <TextField label="College" name="college_name" id="college_name" required wide />
-              <TextField label="City" name="city" id="c_city" />
-            </FormGrid>
-          </FormGroup>
-          <FormGroup title="Contact person">
-            <FormGrid cols={4}>
-              <TextField label="Contact person" name="contact_name" id="contact_name" required />
-              <SelectField label="Designation" name="designation" id="designation" options={["TPO", "HOD", "Principal", "Faculty"]} />
-              <TextField label="Mobile" name="phone" id="c_phone" type="tel" required />
-              <TextField label="Department" name="department" id="department" placeholder="e.g. ECE" />
-            </FormGrid>
-          </FormGroup>
-          <FormActions><button className="btn-primary">Share contact</button></FormActions>
-        </form>
-      </FormSection>
     </>
   );
 }

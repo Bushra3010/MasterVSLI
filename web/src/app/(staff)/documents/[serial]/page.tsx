@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LetterView, loadLetter } from "@/components/letter";
-import { PrintButton } from "@/components/print-button";
+import { DownloadPdfButton, PrintButton } from "@/components/print-button";
+import { templateMeta } from "@/lib/letters";
 import { getRepo } from "@/lib/server";
 
 export default async function LetterPage({ params }: PageProps<"/documents/[serial]">) {
@@ -12,8 +13,9 @@ export default async function LetterPage({ params }: PageProps<"/documents/[seri
     <>
       <div className="no-print mb-5 flex items-center justify-between">
         <Link href="/documents" className="text-sm text-muted hover:text-brand">← Back to documents</Link>
-        <div className="flex gap-2">
+        <div className="flex items-start gap-2">
           <a href={data.verifyUrl} target="_blank" className="btn-ghost">Open verification page</a>
+          <DownloadPdfButton fileName={`${templateMeta(data.letter.template)?.title ?? "Document"} ${data.letter.serial_no}`} />
           <PrintButton />
         </div>
       </div>

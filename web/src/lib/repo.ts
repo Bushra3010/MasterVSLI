@@ -219,7 +219,7 @@ export function createRepo(db: Store) {
           // Validity equals the course duration (e.g. a 4-month course is valid for 4 months).
           validity_end: course ? addMonths(input.admission_date, course.duration_months) : null,
           total_fee: input.total_fee,
-          payment_plan: "Installments",
+          payment_plan: String(Math.max(1, ...input.allocations.filter((a) => a.amount > 0).map((a) => a.installments))),
           lead_source: input.lead_source || null,
           referred_by: input.referred_by || null,
           address: { city: input.city, state: input.state },

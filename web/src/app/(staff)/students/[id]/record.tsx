@@ -1,21 +1,23 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { UploadForm } from "@/components/documents-card";
+import { PhotoUpload, UploadForm } from "@/components/documents-card";
 import { FormActions, FormGrid, FormGroup, RecordHeader, SelectField, TextField } from "@/components/form-sections";
 import { ProfileForm } from "@/components/profile-form";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
 import { Badge, PageHeader, StatusBadge } from "@/components/ui";
 import { nowMs } from "@/lib/calendar";
-import { daysBetween, fmtDate, inr, istDateTime, titleCase, todayISO } from "@/lib/format";
+import { daysBetween, fmtDate, inr, istDateTime, planLabel, titleCase, todayISO } from "@/lib/format";
+import { studentWa } from "@/lib/messaging";
+import { withCc } from "@/lib/phone";
 import { createProfileRepo } from "@/lib/profile";
 import { createRewardsRepo } from "@/lib/rewards";
 import { getRepo } from "@/lib/server";
 import { getSession, getStore } from "@/lib/session";
 import { loadStudent360 } from "@/lib/student360";
 import {
-  APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS,
+  APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS, latestPhoto,
   type Assessment, type Branch, type Channel, type Client, type College, type CourseModule, type ModuleProgress,
 } from "@/lib/types";
 import { KIND_LABEL } from "@/lib/types-rewards";
@@ -23,7 +25,7 @@ import { careerGapRows, employmentRows, formatExperience, monthsBetween } from "
 import { requestKindLabel } from "@/lib/types-student360";
 import { addNoteAction, removeApplicationAction, saveApplicationAction, saveProfileAction, uploadCatalogueAction, verifyProfileAction } from "../profile-actions";
 import { loadCatalogue } from "@/lib/catalogue";
-import { deleteDocumentAction, renewAction, setStatusAction, toggleChannelAction, uploadDocumentAction, verifyDocumentAction } from "../../actions";
+import { deleteDocumentAction, renewAction, setStatusAction, stageDocumentAction, toggleChannelAction, uploadDocumentAction, verifyDocumentAction } from "../../actions";
 import { enterPaymentAction, reversePaymentAction } from "../../fee-actions";
 import { ENTRY_MODES, finalPaymentId, STAGE_LABEL, STAGE_TONE, stageOf } from "@/lib/fees";
 import { PortalLoginButton } from "./portal-login";
@@ -148,7 +150,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const x = s.extra ?? {};
   const pr = s.professional ?? {};
   const ref = (c: string) => p.access.find((a) => a.channel === c)?.external_ref ?? null;
-  const photo = p.documents.find((d) => d.kind === "photo");
+  const photo = latestPhoto(p.documents);
   const left = s.validity_end ? daysBetween(todayISO(), s.validity_end) : null;
   const canRemove = me?.role === "super_admin" || me?.role === "admin";
   const edu = (key: string) => p.education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
@@ -157,6 +159,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const validity = x.validity_months ?? p.course?.duration_months ?? null;
   const access = [...p.access].sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel));
   const offers = applications.filter((a) => a.status === "selected" || a.status === "placed");
+  const waOther = x.whatsapp_same === false && Boolean(x.whatsapp);
   const wa = (on?: boolean) => (on ? <span className="ml-1 text-[11px] text-emerald-700">(WhatsApp)</span> : null);
   const vendorOf = (allocationId: string) => p.allocations.find((a) => a.id === allocationId)?.vendor?.name;
 
@@ -218,7 +221,11 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       <RecordHeader
         name={s.full_name}
         code={s.enrollment_no}
-        photo={<ProfilePhoto src={photo ? `/api/documents/${photo.id}` : null} name={s.full_name} className="size-full" />}
+        photoEdit={
+          <PhotoUpload action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)}>
+            <ProfilePhoto src={photo ? `/api/documents/${photo.id}` : null} name={s.full_name} className="size-full" />
+          </PhotoUpload>
+        }
         completion={d360?.completion.pct}
         status={<StatusBadge status={s.status} />}
       >
@@ -245,6 +252,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         leadId={leadRows.find((l) => l.student_id === id)?.id ?? null}
         leadOptions={leadRows.filter((l) => l.student_id === id || (!l.student_id && !l.archived)).map((l) => [l.id, `${l.lead_no ?? "Lead"} · ${l.full_name}`] as [string, string])}
         cancelHref={`/students/${id}`}
+        planCount={String(Math.max(0, ...p.installments.map((i) => i.seq)) || "")}
         slots={{
           admission: <Panel title="Automatic installment schedule">{installments}</Panel>,
           training: (
@@ -295,20 +303,20 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             rows={p.documents.filter((d) => d.kind === "address_proof").map((d) => [<a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>, fmtDate(d.uploaded_at), d.verified ? "Verified" : "Pending"])}
             empty="No attachment selected."
           />
-          <UploadForm action={uploadDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
+          <UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
         </Panel>
       </TabPanel>
 
       <TabPanel id="training" className="mb-4">
         <Panel title="Office video catalogue">
           {s.course_id ? (
-            <form action={uploadCatalogueAction.bind(null, s.course_id, s.id)} className="flex flex-wrap items-end gap-3 text-[13px]">
-              <div>
-                <label className="label" htmlFor="catalogue">Excel-exported CSV (Topic, Title, Date) for {p.course?.name ?? "this course"}</label>
-                <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" required className="input" />
+            <form action={uploadCatalogueAction.bind(null, s.course_id, s.id)} className="max-w-3xl text-[13px]">
+              <label className="label" htmlFor="catalogue">Excel-exported CSV (Topic, Title, Date) for {p.course?.name ?? "this course"}</label>
+              <div className="flex flex-wrap items-stretch gap-3">
+                <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" required className="peer min-w-56 flex-1" />
+                <button className="btn-primary px-6 peer-invalid:pointer-events-none peer-invalid:opacity-40">Upload catalogue</button>
               </div>
-              <button className="btn-primary">Upload catalogue</button>
-              <span className="text-[11px] text-muted">One row per recorded video. Topics become the course&apos;s modules, with their video counts and recording dates, for every student of the course.</span>
+              <p className="mt-1.5 text-[11px] text-muted">One row per video. Uploading replaces the existing catalogue.</p>
             </form>
           ) : <p className="text-[13px] text-muted">Set the student&apos;s course in Admission first.</p>}
         </Panel>
@@ -342,8 +350,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
           <h3 className="mb-2 text-[15px] font-bold text-[#23354b]">Send to this student</h3>
           <div className="flex flex-wrap gap-2 text-[13px]">
-            {s.phone && <a href={`tel:${s.phone}`} className="btn-ghost py-1 text-xs">Call {s.phone}</a>}
-            {s.phone && <a href={`https://wa.me/${s.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`} target="_blank" rel="noreferrer" className="btn-ghost py-1 text-xs">WhatsApp message</a>}
+            {s.phone && <a href={`tel:${withCc(s.phone, x.phone_cc).replace(/\s/g, "")}`} className="btn-ghost py-1 text-xs">Call {withCc(s.phone, x.phone_cc)}</a>}
+            {studentWa(s) && <a href={`https://wa.me/${studentWa(s)}`} target="_blank" rel="noreferrer" className="btn-ghost py-1 text-xs">WhatsApp message</a>}
             {s.email && <a href={`mailto:${s.email}`} className="btn-ghost py-1 text-xs">Email {s.email}</a>}
             <Link href="/communication" className="btn-ghost py-1 text-xs">Reminder / broadcast (Communication)</Link>
           </div>
@@ -351,13 +359,14 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
 
         <Block title="Personal information" to="personal">
           <FieldTable rows={[
-            ["Full name", s.full_name], ["Mobile", s.phone ? <>{s.phone}{wa(x.phone_whatsapp ?? true)}</> : null],
-            ["Email", s.email], ["Gender", s.gender],
+            ["Full name", s.full_name], ["Mobile", withCc(s.phone, x.phone_cc)],
+            ["Email", s.email], ["WhatsApp", waOther ? withCc(x.whatsapp, x.whatsapp_cc) : s.phone ? <>{withCc(s.phone, x.phone_cc)}<span className="ml-1 text-[11px] text-emerald-700">(same as mobile)</span></> : null],
+            ["Gender", s.gender],
             ["Marital status", s.marital_status], ["Date of birth", fmtDate(s.dob)],
             ["Blood group", s.blood_group], ["Nationality", s.nationality],
             ["Languages", s.languages?.join(", ")], ["Native place", s.native_place],
             ["District", x.native_district], ["State", x.native_state],
-            ["Alternate mobile", s.alt_phone ? <>{s.alt_phone}{wa(x.alt_whatsapp)}</> : null], ["LinkedIn", s.linkedin],
+            ["Alternate mobile", s.alt_phone ? <>{withCc(s.alt_phone, x.alt_cc)}{wa(x.alt_whatsapp)}</> : null], ["LinkedIn", s.linkedin],
           ]} />
         </Block>
         <Block title="Family & emergency contact" to="personal">
@@ -473,7 +482,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
 
       <TabPanel id="finance" className="space-y-3">
         <Panel title="Fee agreement">
-          <FieldTable rows={[["Agreed fee", inr(p.fee.total)], ["Verified payments", inr(p.fee.paid)], ["Outstanding", inr(p.fee.balance)], ["Next due", fmtDate(p.fee.next_due)], ["Payment plan", s.payment_plan]]} />
+          <FieldTable rows={[["Agreed fee", inr(p.fee.total)], ["Verified payments", inr(p.fee.paid)], ["Outstanding", inr(p.fee.balance)], ["Next due", fmtDate(p.fee.next_due)], ["Payment plan", planLabel(s.payment_plan)]]} />
         </Panel>
         <Panel title="Installments & payment history">
           <p className="mb-2 text-[13px]">Agreed {inr(p.fee.total)} · Verified {inr(p.fee.paid)} · Outstanding {inr(p.fee.balance)}</p>
@@ -643,12 +652,13 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       </TabPanel>
 
       <TabPanel id="resumes" className="space-y-3">
+        {/* Payment screenshots are checked and approved in Finance (each payment's "View"), so they are not listed here. */}
         <Panel title="Documents (Photo, Resume, ID Proof)">
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[40rem] text-[13px]">
               <thead><tr>{["Document", "File", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
               <tbody>
-                {p.documents.map((d) => (
+                {p.documents.filter((d) => d.kind !== "payment_proof").map((d) => (
                   <tr key={d.id}>
                     <td className="px-2 py-1.5"><a href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{DOC_KINDS[d.kind] ?? d.kind}</a></td>
                     <td className="px-2 py-1.5 text-xs text-muted">{docFileName(d.storage_path)}</td>
@@ -661,11 +671,11 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
                     </td>
                   </tr>
                 ))}
-                {!p.documents.length && <tr><td colSpan={4} className="px-2 py-2 text-muted">No documents uploaded.</td></tr>}
+                {!p.documents.some((d) => d.kind !== "payment_proof") && <tr><td colSpan={4} className="px-2 py-2 text-muted">No documents uploaded.</td></tr>}
               </tbody>
             </table>
           </div>
-          <div className="mt-3"><UploadForm action={uploadDocumentAction.bind(null, s.id)} kinds={["photo", "resume", "id_proof"]} /></div>
+          <div className="mt-3"><UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["photo", "resume", "id_proof"]} /></div>
         </Panel>
         <Panel title="Certificates & letters">
           <Register head={["Document type", "Serial no.", "Issued", "Final PDF"]} rows={p.letters.map((l) => [titleCase(l.template), l.serial_no, fmtDate(l.issued_at), <Link key="o" href={`/documents/${l.serial_no}`} className="text-brand underline">Open</Link>])} empty="No letters issued yet." />

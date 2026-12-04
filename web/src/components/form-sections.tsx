@@ -53,10 +53,12 @@ export function FormGroup({ title, aside, children, first = false }: { title: Re
 }
 
 /** The record strip at the top of a record form: photo, name · ID, profile completion and status. */
-export function RecordHeader({ name, code, photo, completion, status, children }: {
+export function RecordHeader({ name, code, photo, photoEdit, completion, status, children }: {
   name: ReactNode;
   code?: ReactNode;
   photo?: ReactNode;
+  /** Replaces the photo box with its own (e.g. a click-to-upload photo). */
+  photoEdit?: ReactNode;
   completion?: number;
   status?: ReactNode;
   children?: ReactNode;
@@ -64,9 +66,11 @@ export function RecordHeader({ name, code, photo, completion, status, children }
   const initials = typeof name === "string" ? name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
   return (
     <div className="mb-3 flex flex-wrap items-center gap-4 rounded-[9px] border border-[#dce4ed] bg-white p-2 shadow-sm">
-      <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[6px] border border-[#dce4ed] bg-slate-50 text-[15px] font-bold text-[#23354b]">
-        {photo ?? (initials || "Photo")}
-      </div>
+      {photoEdit ?? (
+        <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[6px] border border-[#dce4ed] bg-slate-50 text-[15px] font-bold text-[#23354b]">
+          {photo ?? (initials || "Photo")}
+        </div>
+      )}
       <div className="text-[14px] font-bold text-[#23354b]">{name}{code && <span className="font-bold"> · {code}</span>}</div>
       {completion !== undefined && (
         <div className="flex items-center gap-2 text-[12px] text-[#475569]">
@@ -85,13 +89,20 @@ const GRID = {
   2: "sm:grid-cols-2",
   3: "sm:grid-cols-2 lg:grid-cols-3",
   4: "sm:grid-cols-2 lg:grid-cols-4",
+  5: "sm:grid-cols-2 lg:grid-cols-5",
 } as const;
 
-export function FormGrid({ children, cols = 3, className }: { children: ReactNode; cols?: 1 | 2 | 3 | 4; className?: string }) {
+export function FormGrid({ children, cols = 3, className }: { children: ReactNode; cols?: 1 | 2 | 3 | 4 | 5; className?: string }) {
   return <div className={clsx("grid gap-3", GRID[cols], className)}>{children}</div>;
 }
 
-const star = (label: ReactNode, required?: boolean) => (required && typeof label === "string" && !label.trimEnd().endsWith("*") ? `${label} *` : label);
+/** Required fields (and labels already ending in "*") get a red star. */
+export const star = (label: ReactNode, required?: boolean) => {
+  if (typeof label !== "string") return label;
+  const marked = label.trimEnd().endsWith("*");
+  if (!required && !marked) return label;
+  return <>{marked ? label.trimEnd().slice(0, -1).trimEnd() : label}<span className="text-red-600"> *</span></>;
+};
 const span = (wide?: boolean | "full") => (wide === "full" ? "col-span-full" : wide ? "sm:col-span-2" : undefined);
 
 type Wide = { wide?: boolean | "full" };

@@ -7,6 +7,7 @@ import { getServiceStore, requireStudent } from "@/lib/session";
 import { createStudent360Repo } from "@/lib/student360";
 import { placedAt } from "@/lib/placement-freeze";
 import { respondAction } from "../actions";
+import { DriveAnswer } from "./drive-answer";
 
 export const metadata = { title: "Placement drives" };
 
@@ -59,19 +60,14 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
                 <div className="mt-1 text-xs text-muted">Eligibility: {d.eligibility ?? "—"}</div>
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {d.status === "open" ? (
-                    <>
-                      <form action={respondAction.bind(null, d.id, "yes")} className="flex flex-wrap items-center gap-2">
-                        {resumes.length > 0 && (
-                          <select name="resume_id" defaultValue={r?.resume_id ?? def} aria-label="Resume to send" className="input w-auto py-1 text-xs">
-                            {resumes.map((x) => <option key={x.id} value={x.id}>{x.title} ({x.version})</option>)}
-                          </select>
-                        )}
-                        <button className={`btn ${r?.response === "yes" ? "bg-emerald-600 text-white" : "border border-emerald-300 text-emerald-700 hover:bg-emerald-50"}`}>Yes, interested</button>
-                      </form>
-                      <form action={respondAction.bind(null, d.id, "no")}>
-                        <button className={`btn ${r?.response === "no" ? "bg-brand text-white" : "border border-red-200 text-brand hover:bg-red-50"}`}>No</button>
-                      </form>
-                    </>
+                    <DriveAnswer
+                      key={`${d.id}-${r?.response ?? ""}`}
+                      yes={respondAction.bind(null, d.id, "yes")}
+                      no={respondAction.bind(null, d.id, "no")}
+                      current={r?.response === "yes" || r?.response === "no" ? r.response : undefined}
+                      resumes={resumes.map((x) => ({ id: x.id, title: x.title, version: x.version }))}
+                      resumeId={r?.resume_id ?? def}
+                    />
                   ) : (
                     <Badge tone="blue">Opens soon</Badge>
                   )}

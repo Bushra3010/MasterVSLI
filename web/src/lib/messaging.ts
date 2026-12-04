@@ -1,5 +1,6 @@
 import "server-only";
 import type { StudentListItem } from "./types";
+import { waDigits } from "./phone";
 
 /**
  * Student broadcasts.
@@ -32,6 +33,12 @@ export function pickAudience(list: StudentListItem[], audience: string) {
     case "irregular": return list.filter((s) => s.status === "active" && s.attendance_pct < 75);
     default: return list.filter((s) => s.status === "active");
   }
+}
+
+/** The student's WhatsApp number: their own WhatsApp number when it differs from the mobile, otherwise the mobile. */
+export function studentWa(s: { phone?: string | null; extra?: { whatsapp_same?: boolean; whatsapp?: string; whatsapp_cc?: string; phone_cc?: string } | null }) {
+  const x = s.extra;
+  return x?.whatsapp_same === false && x.whatsapp ? waDigits(x.whatsapp, x.whatsapp_cc) : waDigits(s.phone, x?.phone_cc);
 }
 
 /** Indian mobile → E.164 digits without "+" (e.g. 9876543210 → 919876543210). */

@@ -156,15 +156,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       {admin && (
         <div id="branding" className="mb-5 scroll-mt-20">
           <Card title="Certificates & letters – seal and signature" icon={<FileSignature size={15} />}>
-            <p className="mb-3 text-xs text-muted">Printed at the bottom of every certificate and letter, above “Authorised Signatory”. PNG or JPG, 1 MB or smaller — a transparent PNG looks best. With no image, documents keep a blank signature line.</p>
+            <p className="mb-3 text-xs text-muted">Printed at the bottom of every certificate and letter, above “Authorised Signatory”. PNG or JPG, 1 MB or smaller — a transparent PNG looks best. The MasterVLSI seal prints by default; upload a seal only to replace it. With no signature, documents keep a blank signature line.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               {(Object.keys(BRANDING) as BrandingName[]).map((n) => (
                 <div key={n} className="rounded-xl border border-line p-3">
-                  <div className="mb-2 text-sm font-medium">{BRANDING[n]}</div>
+                  <div className="mb-2 text-sm font-medium">{BRANDING[n]}{n === "seal" && !brand[n] && <span className="ml-1 text-xs font-normal text-muted">(default)</span>}</div>
                   <div className="mb-3 grid h-32 place-items-center rounded-lg border border-dashed border-line bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px]">
                     {brand[n] ? (
                       // eslint-disable-next-line @next/next/no-img-element -- uploaded image served by our own route
                       <img src={brand[n]} alt={`${BRANDING[n]} preview`} className="max-h-28 max-w-full object-contain" />
+                    ) : n === "seal" ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- the default seal from /public
+                      <img src="/certificate-logo.png" alt="MasterVLSI seal (default)" className="max-h-28 max-w-full object-contain" />
                     ) : (
                       <span className="text-xs text-muted">Not uploaded</span>
                     )}

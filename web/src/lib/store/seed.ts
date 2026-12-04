@@ -366,7 +366,7 @@ export function buildSeed(): DemoTables {
   ];
   const letters: Letter[] = [
     { id: "l-1", serial_no: "MV-ADM-2026-0001", template: "admission_confirmation", student_id: "s-001", data: {}, issued_at: addDays(today, -50) + "T10:00:00Z", revoked: false },
-    { id: "l-2", serial_no: "MV-CRT-2026-0001", template: "training_certificate", student_id: "s-022", data: {}, issued_at: addDays(today, -5) + "T10:00:00Z", revoked: false },
+    { id: "l-2", serial_no: "MV-CRT-2026-0001", template: "training_certificate", student_id: "s-022", data: { start: addDays(today, -370), end: addDays(today, -5) }, issued_at: addDays(today, -5) + "T10:00:00Z", revoked: false },
     { id: "l-3", serial_no: "MV-INO-2026-0001", template: "internship_offer", student_id: "s-002", data: { role: "DV Intern", start: addDays(today, 7) }, issued_at: addDays(today, -1) + "T10:00:00Z", revoked: false },
   ];
 

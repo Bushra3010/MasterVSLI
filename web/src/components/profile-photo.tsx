@@ -13,7 +13,7 @@ export function ProfilePhoto({ src, name, className = "" }: { src?: string | nul
   }, []);
   const initials = name.split(" ").map((w) => w[0]).slice(0, 2).join("");
   if (!src || failed)
-    return <div className={`grid place-items-center bg-[#1d3c8f] text-3xl font-semibold text-white ${className}`} title="Upload a photo under Documents">{initials}</div>;
+    return <div className={`grid place-items-center bg-[#1d3c8f] text-3xl font-semibold text-white ${className}`} title="No photo yet">{initials}</div>;
   // eslint-disable-next-line @next/next/no-img-element -- served by the permission-checked documents route
   return <img ref={img} src={src} alt={`Photo of ${name}`} onError={() => setFailed(true)} className={`object-cover ${className}`} />;
 }

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { brandingImages } from "@/lib/branding";
 import { fmtDate, inr } from "@/lib/format";
 import { templateMeta } from "@/lib/letters";
+import { TrainingCertificate } from "./training-certificate";
 import type { Repo } from "@/lib/repo";
 import type { Course, Letter, Staff, Student } from "@/lib/types";
 
@@ -63,24 +64,23 @@ type LetterProps = NonNullable<Awaited<ReturnType<typeof loadLetter>>>;
 /** Letters keep the institute's own red/navy branding, independent of the app theme. */
 export function LetterView(props: LetterProps) {
   return (
-    <div className="brand-classic">
+    <div className="brand-classic" data-pdf>
       <LetterBody {...props} />
     </div>
   );
 }
 
-function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl, branding }: LetterProps) {
+function LetterBody({ letter: l, student: s, course: c, staff: st, qr, branding }: LetterProps) {
   const title = templateMeta(l.template)?.title ?? l.template;
   const name = s?.full_name ?? st?.full_name ?? "—";
   // Signature above the line, the round seal stamped over its right end — as on printed Indian certificates.
-  // With neither image uploaded this is exactly the old blank signature line.
+  // The MasterVLSI seal prints on every letter and certificate; an uploaded seal in Settings → Branding replaces it.
+  const seal = branding.seal ?? "/certificate-logo.png";
   const Footer = (
     <div className="mt-8 flex items-end justify-between">
       <div className="relative w-56">
-        {branding.seal && (
-          // eslint-disable-next-line @next/next/no-img-element -- uploaded seal served by /api/public/branding
-          <img src={branding.seal} alt="Company seal" className="pointer-events-none absolute bottom-3 left-32 size-24 object-contain opacity-90 mix-blend-multiply" />
-        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- uploaded seal (Settings → Branding) or the MasterVLSI seal */}
+        <img src={seal} alt="MasterVLSI seal" className="pointer-events-none absolute bottom-3 left-32 size-24 object-contain opacity-90 mix-blend-multiply" />
         <div className={`flex w-44 items-end border-b border-slate-400 ${branding.signature ? "h-14" : "h-10"}`}>
           {branding.signature && (
             // eslint-disable-next-line @next/next/no-img-element -- uploaded signature served by /api/public/branding
@@ -104,24 +104,7 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl
   );
 
   if (l.template === "training_certificate")
-    return (
-      <div className="mx-auto aspect-[1.414] w-full max-w-4xl border-[10px] border-double border-amber-500 bg-gradient-to-br from-white to-amber-50 p-10 text-center">
-        <Image src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" width={320} height={76} unoptimized priority className="mx-auto h-20 w-auto" />
-        <div className="mt-2 text-4xl font-serif tracking-wide text-navy">Certificate of Completion</div>
-        <div className="mt-6 text-sm text-muted">This is to certify that</div>
-        <div className="mt-2 text-3xl font-semibold text-brand">{name}</div>
-        <div className="mt-4 text-sm">has successfully completed the training programme</div>
-        <div className="mt-1 text-xl font-semibold text-navy">{c?.name}</div>
-        {(l.data.start || l.data.end) && (
-          <div className="mt-1 text-sm">
-            {l.data.start && l.data.end ? <>from <b>{fmtDate(l.data.start)}</b> to <b>{fmtDate(l.data.end)}</b></> : l.data.start ? <>from <b>{fmtDate(l.data.start)}</b></> : <>completed on <b>{fmtDate(l.data.end)}</b></>}
-          </div>
-        )}
-        <div className="mt-2 text-sm text-muted">Enrollment {s?.enrollment_no}{l.data.grade ? ` · Grade ${l.data.grade}` : ""} · Issued {fmtDate(l.issued_at)}</div>
-        <div className="mx-auto mt-6 max-w-2xl text-left">{Footer}</div>
-        <div className="mt-2 text-[10px] text-muted">Verify at {verifyUrl}</div>
-      </div>
-    );
+    return <TrainingCertificate letter={l} student={s} course={c} qr={qr} seal={seal} signature={branding.signature} />;
 
   if (l.template === "student_id_card" || l.template === "visiting_card")
     return (

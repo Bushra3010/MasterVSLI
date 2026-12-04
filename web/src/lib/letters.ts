@@ -37,9 +37,12 @@ export const TEMPLATES: TemplateMeta[] = [
     title: "Training Completion Certificate",
     audience: "student",
     fields: [
+      { key: "programme", label: "Programme title (on the red banner)", placeholder: "VLSI Design Verification Program — blank uses the course name" },
+      { key: "subtitle", label: "Subtitle (gold band)", placeholder: "Advanced Industry-Oriented Training" },
+      { key: "focus", label: "Hands-on experience in", placeholder: "Design Verification — blank uses the course name" },
       { key: "start", label: "Start date", type: "date" },
       { key: "end", label: "End date", type: "date" },
-      { key: "grade", label: "Grade", placeholder: "A" },
+      { key: "grade", label: "Grade (optional)", placeholder: "A" },
     ],
   },
   {

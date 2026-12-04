@@ -100,6 +100,7 @@ export async function submitPaymentAction(form: FormData) {
   } catch (e) {
     back("/portal/fees", e instanceof Error ? e.message : "Upload failed", false);
   }
+  if (mode !== "Cash" && !document_id) back("/portal/fees", `Please upload the payment screenshot for your ${mode} payment.`, false);
   await repo().submitPayment({ student_id: s.studentId, installment_id, amount, mode, reference: reference || null, paid_on, document_id, note: str(form, "note").slice(0, 500) || null });
   revalidatePath("/portal", "layout");
   back("/portal/fees", "Payment submitted. The office will verify it; your receipt appears once it is approved.");
@@ -157,11 +158,15 @@ export async function saveAlumniAction(form: FormData) {
 /** Students share their college's TPO / HOD / faculty contact; staff verify it under College Management → Incoming Leads. */
 export async function submitCollegeContactAction(form: FormData) {
   const s = await requireStudent();
+  // Shared from My Profile → Education (older pages may still post from Requests & Support).
+  const done = (msg: string, ok = true): never => str(form, "back") === "profile"
+    ? redirect(`/portal/profile?${ok ? "saved" : "error"}=${encodeURIComponent(msg)}#education-tab`)
+    : back("/portal/requests", msg, ok);
   const college_name = str(form, "college_name");
   const contact_name = str(form, "contact_name");
   const phone = str(form, "phone");
-  if (college_name.length < 3 || contact_name.length < 2) back("/portal/requests", "Enter the college and the contact person's name.", false);
-  if (phone.replace(/\D/g, "").length < 10) back("/portal/requests", "Enter the contact's 10-digit mobile number.", false);
+  if (college_name.length < 3 || contact_name.length < 2) done("Enter the college and the contact person's name.", false);
+  if (phone.replace(/\D/g, "").length < 10) done("Enter the contact's 10-digit mobile number.", false);
   const { createCollegeRepo } = await import("@/lib/colleges");
   const [st] = await getServiceStore().select<Student>("students", { eq: { id: s.studentId } });
   await createCollegeRepo(getServiceStore()).submit({
@@ -169,5 +174,5 @@ export async function submitCollegeContactAction(form: FormData) {
     designation: str(form, "designation") || null, department: str(form, "department").slice(0, 80) || null, phone, email: null,
     source: st && st.validity_end && st.validity_end < todayISO() ? "alumni" : "student", submitted_by: st ? `${st.full_name} (${st.enrollment_no})` : s.name,
   });
-  back("/portal/requests", "Thank you! The college contact was shared with our college relations team.");
+  done("Thank you! The college contact was shared with our college relations team.");
 }

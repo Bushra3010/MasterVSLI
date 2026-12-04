@@ -104,7 +104,7 @@ export function CompanyDetails({ clients, designations, canRemove }: { clients: 
       <OrgPicker kind="client" orgs={clients} canRemove={canRemove} />
       <FormGroup title="Employee">
         <FormGrid cols={2}>
-          <MasterSelect name="company_designation" category="designation" label="Employee designation *" options={designations} placeholder="e.g. Design Engineer, DV Engineer…" canRemove={canRemove} />
+          <MasterSelect name="company_designation" category="designation" label="Employee designation *" options={designations} placeholder="e.g. Design Engineer, DV Engineer…" canRemove={canRemove} allowOther />
         </FormGrid>
       </FormGroup>
       <FormGroup title={<span className="flex items-center gap-1.5"><Users size={14} /> HR / company contact details</span>}>

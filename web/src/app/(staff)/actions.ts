@@ -12,7 +12,7 @@ import type { Channel, DriveStatus, LetterTemplate, StudentStatus } from "@/lib/
 
 const money = z.coerce.number().min(0);
 
-export async function createStudentAction(form: FormData) {
+export async function createStudentAction(form: FormData): Promise<{ error: string } | void> {
   const me = await requireStaff();
   const allocations = [0, 1, 2]
     .map((i) => ({
@@ -49,6 +49,12 @@ export async function createStudentAction(form: FormData) {
     .parse(Object.fromEntries(form));
   const repo = await getRepo();
   const field = (k: string) => String(form.get(k) ?? "").trim();
+  // One email, one student: the portal login is made from it.
+  if (input.email) {
+    const { emailTakenMessage, studentWithEmail } = await import("@/lib/unique-email");
+    const other = await studentWithEmail(await (await import("@/lib/session")).getStore(), input.email);
+    if (other) return { error: emailTakenMessage(input.email, other) };
+  }
   // College / company are optional: a college student needs only the register (roll) number and semester; a corporate
   // student the employee ID and HR contacts. A named college / company is linked, or added to its master by name.
   const upsertOrg = async (table: "colleges" | "clients", prefix: "college" | "company", extra: Record<string, unknown>) => {
@@ -63,7 +69,19 @@ export async function createStudentAction(form: FormData) {
   const studentExtra: Record<string, unknown> = {};
   if (input.category === "college") {
     input.college_id = await upsertOrg("colleges", "college", { status: "partner" });
-    if (field("roll_no") || field("semester")) studentExtra.college_info = { roll_no: field("roll_no") || undefined, semester: field("semester") || undefined };
+  }
+  if (input.category !== "corporate") {
+    // College details (normal and college students): programme, passout year, college, projects; roll no and semester for college students.
+    const info = {
+      program: field("program") || undefined,
+      student_type: input.category === "normal" ? field("student_type") || undefined : undefined,
+      passout_year: field("passout_year") || undefined,
+      college: field("college_name").slice(0, 150) || undefined,
+      tech_knowledge: field("tech_knowledge").slice(0, 2000) || undefined,
+      roll_no: input.category === "college" ? field("roll_no") || undefined : undefined,
+      semester: input.category === "college" ? field("semester") || undefined : undefined,
+    };
+    if (Object.values(info).some(Boolean)) studentExtra.college_info = Object.fromEntries(Object.entries(info).filter(([, v]) => v));
   }
   if (input.category === "corporate") {
     const rows = field("hr_rows").split(",").filter(Boolean);
@@ -94,7 +112,12 @@ export async function createStudentAction(form: FormData) {
   // One update for the student's own columns, and the independent follow-ups run together (each is a round trip).
   const patch: Partial<import("@/lib/types").Student> = {};
   if (counsellor) patch.counsellor_id = counsellor;
+  if (field("linkedin")) patch.linkedin = field("linkedin").slice(0, 300);
+  const languages = field("languages").split(",").map((l) => l.trim()).filter(Boolean).slice(0, 20);
+  if (languages.length) patch.languages = languages;
   if (input.category === "corporate" && field("company_designation")) studentExtra.company_designation = field("company_designation");
+  const { whatsappFields } = await import("@/lib/profile");
+  Object.assign(studentExtra, whatsappFields(form));
   if (Object.keys(studentExtra).length) patch.extra = studentExtra;
   await Promise.all([
     Object.keys(patch).length ? repo.updateStudent(s.id, patch) : null,
@@ -330,6 +353,9 @@ export async function portalLoginAction(studentId: string): Promise<PortalLoginR
   if (!p) return { ok: false, message: "Student not found" };
   const email = p.student.email?.trim().toLowerCase();
   if (!email) return { ok: false, message: "Add the student's email in Edit profile first." };
+  const { emailTakenMessage, studentWithEmail } = await import("@/lib/unique-email");
+  const other = await studentWithEmail(await (await import("@/lib/session")).getStore(), email, studentId);
+  if (other) return { ok: false, message: `${emailTakenMessage(email, other)} Change one of them before giving portal access.` };
 
   const admin = supabaseAdmin().auth.admin;
   const password = tempPassword();
@@ -352,6 +378,13 @@ export async function uploadDocumentAction(studentId: string, _: unknown, form: 
   const res = await uploadStudentDocument(await getRepo(), studentId, form);
   if (res.ok) revalidatePath(`/students/${studentId}`);
   return res;
+}
+
+/** Direct upload, step 1: where the browser should put a student's file (see UploadForm). */
+export async function stageDocumentAction(studentId: string, kind: string, name: string, size: number, type: string) {
+  await requireStaff();
+  const { stageStudentDocument } = await import("@/lib/documents");
+  return stageStudentDocument(studentId, kind, name, size, type);
 }
 
 export async function verifyDocumentAction(docId: string, verified: boolean) {

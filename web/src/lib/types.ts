@@ -496,3 +496,7 @@ export interface AdmissionEnquiry {
   student_id?: string | null;
   created_at: string;
 }
+
+/** The student's current profile photo: the most recently uploaded one. */
+export const latestPhoto = <T extends { kind: string; uploaded_at?: string | null }>(docs: T[]) =>
+  docs.filter((d) => d.kind === "photo").sort((a, b) => String(b.uploaded_at ?? "").localeCompare(String(a.uploaded_at ?? "")))[0];

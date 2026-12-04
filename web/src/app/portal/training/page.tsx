@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, Field, PageHeader, Progress } from "@/components/ui";
-import { daysBetween, fmtDate, todayISO } from "@/lib/format";
+import { daysBetween, fmtDate, planLabel, todayISO } from "@/lib/format";
 import { getStudentReadRepo } from "@/lib/server";
 import { requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
@@ -43,7 +43,7 @@ export default async function PortalTraining() {
             <Field label="Admission handled by" value={handler?.full_name ?? "MasterVLSI office"} />
             <Field label="Lead source" value={st.lead_source ?? "—"} />
             <Field label="Referred by" value={st.referred_by ?? "—"} />
-            <Field label="Payment plan" value={st.payment_plan ?? "—"} />
+            <Field label="Payment plan" value={planLabel(st.payment_plan)} />
           </div>
         </Card>
         <Card title="Course & batch" bodyClass="p-4">

@@ -20,6 +20,9 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
   if (!current) return { ok: false, message: "Student not found" };
   try {
     const { patch, education, refs, contacts } = parseProfileForm(form, "staff", current);
+    const { emailTakenMessage, studentWithEmail } = await import("@/lib/unique-email");
+    const other = patch.email ? await studentWithEmail(await getStore(), patch.email, id) : null;
+    if (other) return { ok: false, message: emailTakenMessage(patch.email!, other) };
     await repo.updateStudent(id, patch);
     await repo.replaceEducation(id, education);
     if (refs) await repo.setExternalRefs(id, refs);
@@ -44,6 +47,21 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
     }
     const collegeId = (patch.category ?? current.category) === "college" ? (patch.college_id ?? current.college_id) : null;
     if (collegeId) await createProfileRepo(await getStore()).saveCollegeContacts(collegeId, contacts);
+    // Corporate student: the HR named on the Corporate details card goes to the HR master (once per company and mobile / email).
+    const co = patch.extra?.corporate;
+    if ((patch.category ?? current.category) === "corporate" && co?.hr_name) {
+      const db = await getStore();
+      const clientId = patch.client_id ?? current.client_id;
+      const [client] = clientId ? await db.select<{ name: string }>("clients", { eq: { id: clientId } }) : [];
+      const company = client?.name ?? "";
+      const contact = (co.hr_contact ?? "").trim();
+      const email = contact.includes("@") ? contact : undefined;
+      const phone = email ? undefined : contact || undefined;
+      const known = await db.select<{ full_name?: string | null; email?: string | null; phone?: string | null; current_company?: string | null }>("hr_contacts");
+      const dup = known.some((k) => (k.current_company ?? "").toLowerCase() === company.toLowerCase()
+        && ((email && k.email === email) || (phone && k.phone === phone) || (k.full_name ?? "").trim().toLowerCase() === co.hr_name!.trim().toLowerCase()));
+      if (!dup) await repo.save("hr_contacts", { full_name: co.hr_name.trim(), designation: "HR", email, phone, current_company: company || undefined, company_type: "Corporate training client" });
+    }
     // A placed student's placement is frozen, whatever the eligibility box says.
     await freezeIfPlaced(await getStore(), id);
   } catch (e) {

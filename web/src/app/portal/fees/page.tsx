@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProofField } from "./proof-field";
 import { Flash, Kpi } from "@/components/student360";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
@@ -80,7 +81,7 @@ export default async function PortalFees({ searchParams }: PageProps<"/portal/fe
               </FormGroup>
               <FormGroup title="Proof & note">
                 <FormGrid cols={2}>
-                  <div className="sm:col-span-2"><label className="label" htmlFor="proof">Payment screenshot (optional)</label><input id="proof" name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="input" /></div>
+                  <ProofField />
                   <TextField label="Note (optional)" name="note" id="note" wide />
                 </FormGrid>
               </FormGroup>

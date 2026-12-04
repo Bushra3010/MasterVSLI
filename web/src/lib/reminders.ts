@@ -1,6 +1,6 @@
 import "server-only";
 import { addDays, fmtDate, inr, todayISO } from "./format";
-import { emailConfigured, sendEmail, sendSms, sendWhatsApp, smsConfigured, waNumber, whatsappConfigured } from "./messaging";
+import { emailConfigured, sendEmail, sendSms, sendWhatsApp, smsConfigured, studentWa, whatsappConfigured } from "./messaging";
 import type { Repo } from "./repo";
 
 type Channel = "whatsapp" | "email" | "sms";
@@ -35,7 +35,7 @@ export const reminderText = (name: string, amount: number, due: string, overdue:
 export async function sendFeeReminders(repo: Repo, opts: { channel: Channel; scope: "overdue" | "due_soon"; studentId?: string }) {
   const dues = (await feeDues(repo, opts.studentId ? "all" : opts.scope)).filter((d) => !opts.studentId || d.student.id === opts.studentId);
   const configured = opts.channel === "email" ? emailConfigured() : opts.channel === "sms" ? smsConfigured() : whatsappConfigured();
-  const reachable = dues.filter((d) => (opts.channel === "email" ? d.student.email : waNumber(d.student.phone)));
+  const reachable = dues.filter((d) => (opts.channel === "email" ? d.student.email : studentWa(d.student)));
   let sent = 0;
   if (configured)
     for (const d of reachable) {
@@ -43,7 +43,7 @@ export async function sendFeeReminders(repo: Repo, opts: { channel: Channel; sco
       try {
         if (opts.channel === "email") await sendEmail(d.student.email!, d.overdue ? "MasterVLSI fee overdue" : "MasterVLSI fee reminder", text);
         else if (opts.channel === "sms") await sendSms(d.student.phone!, text);
-        else await sendWhatsApp(waNumber(d.student.phone)!, text);
+        else await sendWhatsApp(studentWa(d.student)!, text);
         sent++;
       } catch {
         /* counted as failed */
@@ -62,7 +62,7 @@ export async function sendFeeReminders(repo: Repo, opts: { channel: Channel; sco
     return {
       ok: false,
       message: `${opts.channel === "sms" ? "SMS" : opts.channel === "email" ? "Email" : "WhatsApp API"} isn't set up, so nothing was sent automatically.${opts.channel === "whatsapp" ? " Use the click-to-chat links below." : ""}`,
-      links: opts.channel === "whatsapp" ? reachable.map((d) => ({ name: `${d.student.full_name} · ${inr(d.amount)}`, url: `https://wa.me/${waNumber(d.student.phone)}?text=${encodeURIComponent(reminderText(d.student.full_name, d.amount, d.due, d.overdue))}` })) : undefined,
+      links: opts.channel === "whatsapp" ? reachable.map((d) => ({ name: `${d.student.full_name} · ${inr(d.amount)}`, url: `https://wa.me/${studentWa(d.student)}?text=${encodeURIComponent(reminderText(d.student.full_name, d.amount, d.due, d.overdue))}` })) : undefined,
     };
   return { ok: sent > 0, message: `Reminder sent to ${sent} of ${reachable.length} students (${dues.length - reachable.length} without ${opts.channel === "email" ? "email" : "mobile"}).` };
 }

@@ -164,7 +164,7 @@ export async function broadcastAction(_: unknown, form: FormData): Promise<Broad
 
   const repo = await getRepo();
   const targets = m.pickAudience(await repo.students(), audience);
-  const reachable = targets.filter((s) => (channel === "email" ? s.email : m.waNumber(s.phone)));
+  const reachable = targets.filter((s) => (channel === "email" ? s.email : m.studentWa(s)));
   const configured = channel === "email" ? m.emailConfigured() : m.whatsappConfigured();
 
   let sent = 0;
@@ -173,7 +173,7 @@ export async function broadcastAction(_: unknown, form: FormData): Promise<Broad
       try {
         const msg = m.personalize(body, s);
         if (channel === "email") await m.sendEmail(s.email!, m.personalize(subject, s), msg);
-        else await m.sendWhatsApp(m.waNumber(s.phone)!, msg);
+        else await m.sendWhatsApp(m.studentWa(s)!, msg);
         sent++;
       } catch {
         /* counted as failed below */
@@ -196,7 +196,7 @@ export async function broadcastAction(_: unknown, form: FormData): Promise<Broad
   if (!configured) {
     const links =
       channel === "whatsapp"
-        ? reachable.map((s) => ({ name: s.full_name, url: `https://wa.me/${m.waNumber(s.phone)}?text=${encodeURIComponent(m.personalize(body, s))}` }))
+        ? reachable.map((s) => ({ name: s.full_name, url: `https://wa.me/${m.studentWa(s)}?text=${encodeURIComponent(m.personalize(body, s))}` }))
         : undefined;
     return {
       ok: false,

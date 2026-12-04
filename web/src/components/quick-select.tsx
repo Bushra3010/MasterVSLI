@@ -89,7 +89,7 @@ export function QuickSelect({
 
   return (
     <div className={className}>
-      {label && <label className="label" htmlFor={id}>{label}{required ? " *" : ""}</label>}
+      {label && <label className="label" htmlFor={id}>{label}{required && <span className="text-red-600"> *</span>}</label>}
       <div className="flex gap-1">
         <select id={id} name={name} value={current} required={required} onChange={(e) => pick(e.target.value)} aria-label={label ?? name} className="input min-w-0 flex-1">
           {blank !== false && <option value="">{blank}</option>}

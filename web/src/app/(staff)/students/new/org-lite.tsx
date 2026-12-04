@@ -2,22 +2,51 @@
 
 import { useState } from "react";
 import { FormGrid, FormGroup, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
-import { QuickSelect } from "@/components/quick-select";
+import { GraduationCap } from "lucide-react";
 import type { Client, College } from "@/lib/types";
 
-/** College student: only the register (roll) number and current semester are needed; the college is optional. */
-export function CollegeLite({ colleges, canRemove }: { colleges: College[]; canRemove: boolean }) {
+const YEAR_NOW = new Date().getFullYear();
+const PASSOUT_YEARS = Array.from({ length: 31 }, (_, k) => String(YEAR_NOW + 5 - k));
+
+/** Two to four answer buttons in a row; one must be picked. */
+function Choice({ label, name, options, value, onChange }: { label: string; name: string; options: readonly string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <FormSection title="College student">
-      <FormGroup title="College details" first>
-        <FormGrid cols={3}>
-          <TextField label="Register / Roll No." name="roll_no" placeholder="e.g. 4MV22EC042" />
-          <SelectField label="Current semester" name="semester" blank="Select" options={["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]} />
-          <QuickSelect label="College (optional)" name="college_id" kind="college" canRemove={canRemove} placeholder="New college name"
-            options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />
-        </FormGrid>
-        <p className="mt-1 text-[11px] text-muted">The roll number is shown in the UG / PG row of the student&apos;s Education tab.</p>
-      </FormGroup>
+    <fieldset>
+      <legend className="label">{label}<span className="text-red-600"> *</span></legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <label key={o} className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-[7px] border px-4 text-[13px] font-medium ${value === o ? "border-brand bg-brand-soft text-navy" : "border-[#cdd8e4] text-[#23354b]"}`}>
+            <input type="radio" name={name} value={o} checked={value === o} onChange={() => onChange(o)} required /> {o}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * College details for normal and college students: programme, year of passout, college and technical knowledge
+ * (all required except the projects). Normal students also say Fresher or Career Gap; college students add
+ * their register (roll) number and current semester.
+ */
+export function CollegeLite({ colleges, college }: { colleges: College[]; college: boolean }) {
+  const [program, setProgram] = useState("B.Tech");
+  const [type, setType] = useState("Fresher");
+  return (
+    <FormSection title={<span className="flex items-center gap-2"><GraduationCap size={17} className="text-navy" /> College Details ({college ? "College Student" : "Normal Student"})</span>}>
+      <FormGrid cols={4}>
+        <Choice label="Program" name="program" options={["B.Tech", "M.Tech"]} value={program} onChange={setProgram} />
+        {!college && <Choice label="Student Type" name="student_type" options={["Fresher", "Career Gap"]} value={type} onChange={setType} />}
+        <SelectField label={college ? "Year of passout (expected)" : "Year of Passout"} name="passout_year" blank="Select" options={PASSOUT_YEARS} required />
+        <div>
+          <label className="label" htmlFor="college_name">College Name<span className="text-red-600"> *</span></label>
+          <input id="college_name" name="college_name" list="college-name-list" required maxLength={150} placeholder="e.g. XYZ College of Engineering" className="input" autoComplete="off" />
+          <datalist id="college-name-list">{colleges.map((c) => <option key={c.id} value={c.name}>{c.city ?? ""}</option>)}</datalist>
+        </div>
+        {college && <TextField label="Register / Roll No." name="roll_no" placeholder="e.g. 4MV22EC042" required />}
+        {college && <SelectField label="Current semester" name="semester" blank="Select" options={["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]} required />}
+        <TextAreaField label="Technical knowledge and major projects done" name="tech_knowledge" rows={2} maxLength={2000} placeholder="e.g. Verilog, SystemVerilog, UVM, AXI; Project: SoC Verification, PCIe VIP" />
+      </FormGrid>
     </FormSection>
   );
 }

@@ -15,6 +15,8 @@ export class SupabaseStore implements Store {
     for (const [k, v] of Object.entries(q.in ?? {})) b = b.in(k, v);
     for (const [k, v] of Object.entries(q.gte ?? {})) b = b.gte(k, v);
     for (const [k, v] of Object.entries(q.lte ?? {})) b = b.lte(k, v);
+    // ilike with % and _ escaped is an exact, case-insensitive match.
+    for (const [k, v] of Object.entries(q.ieq ?? {})) b = b.ilike(k, v.replace(/[\\%_]/g, (c) => `\\${c}`));
     if (q.order) b = b.order(q.order.column, { ascending: q.order.ascending ?? true });
     if (q.limit) b = b.limit(q.limit);
     const { data, error } = await b;

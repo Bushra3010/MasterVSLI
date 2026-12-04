@@ -9,9 +9,14 @@ export function addDays(iso: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Same day N months later; a day the target month doesn't have becomes its last day (31 Dec + 6 → 30 Jun). */
 export function addMonths(iso: string, months: number) {
   const d = new Date(iso + "T00:00:00Z");
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
   return d.toISOString().slice(0, 10);
 }
 
@@ -45,4 +50,11 @@ export function istTime(iso?: string | null) {
 export function istDateTime(iso?: string | null) {
   if (!iso) return "";
   return `${istDate(iso)} ${istTime(iso)}`;
+}
+
+/** "3" → "3 installments", "1" → "1 installment"; older text values (e.g. "Installments") are shown as they are. */
+export function planLabel(v?: string | number | null) {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? `${n} installment${n === 1 ? "" : "s"}` : String(v);
 }

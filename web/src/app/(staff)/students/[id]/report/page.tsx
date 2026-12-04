@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { PrintButton } from "@/components/print-button";
+import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { addDays, fmtDate, inr, istTime, titleCase, todayISO } from "@/lib/format";
 import { getRepo } from "@/lib/server";
 import { getStore } from "@/lib/session";
@@ -41,10 +41,13 @@ export default async function StudentReport({ params }: { params: Promise<{ id: 
   const addr = [s.address?.line, s.address?.city, s.address?.district, s.address?.state, s.address?.pincode].filter(Boolean).join(", ");
 
   return (
-    <div className="brand-classic">
+    <div className="brand-classic" data-pdf>
       <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2">
         <Link href={`/students/${id}`} className="text-sm text-muted hover:text-brand">← Back to profile</Link>
-        <PrintButton label="Download PDF" />
+        <div className="flex items-start gap-2">
+          <DownloadPdfButton fileName={`Student report ${s.enrollment_no}`} />
+          <PrintButton />
+        </div>
       </div>
       <article className="mx-auto max-w-4xl rounded-[5px] border border-line bg-white p-8 shadow-sm print:max-w-none print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b-4 border-brand pb-3">

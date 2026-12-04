@@ -27,6 +27,7 @@ function matches(row: Row, q: Query) {
   for (const [k, v] of Object.entries(q.in ?? {})) if (!v.includes(row[k] as string)) return false;
   for (const [k, v] of Object.entries(q.gte ?? {})) if ((row[k] as string) < (v as string)) return false;
   for (const [k, v] of Object.entries(q.lte ?? {})) if ((row[k] as string) > (v as string)) return false;
+  for (const [k, v] of Object.entries(q.ieq ?? {})) if (String(row[k] ?? "").toLowerCase() !== v.toLowerCase()) return false;
   return true;
 }
 

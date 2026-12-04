@@ -1,12 +1,29 @@
 import "server-only";
 import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
+import { cleanCc } from "./phone";
 import type { AcademicRefRow, PrevTrainingRow } from "./types-profile";
-import { EDU_ROWS, SECONDARY_LEVELS, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
+import { EDU_ROWS, SECONDARY_LEVELS, eduRowMissing, familyRowMissing, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
 
 export type ProfileMode = "staff" | "student";
 
 /** Reads the enhanced profile form. Students may only change their own personal, contact, address, family, education and pre-joining details. */
+/** "WhatsApp same as mobile?" — No with a number keeps that number; No without one counts as the same number. */
+export const EDU_MIN_YEAR = 1900;
+
+export function whatsappFields(form: FormData): Pick<StudentExtra, "whatsapp_same" | "whatsapp" | "whatsapp_cc" | "phone_whatsapp" | "phone_cc" | "alt_cc"> | Record<string, never> {
+  const codes = {
+    ...(form.has("extra.phone_cc") ? { phone_cc: cleanCc(String(form.get("extra.phone_cc"))) } : {}),
+    ...(form.has("extra.alt_cc") ? { alt_cc: cleanCc(String(form.get("extra.alt_cc"))) } : {}),
+  };
+  if (!form.has("extra.whatsapp_same")) return codes;
+  const number = String(form.get("extra.whatsapp") ?? "").trim().slice(0, 20);
+  const same = form.get("extra.whatsapp_same") !== "no" || !number;
+  return same
+    ? { ...codes, whatsapp_same: true, whatsapp: undefined, whatsapp_cc: undefined, phone_whatsapp: true }
+    : { ...codes, whatsapp_same: false, whatsapp: number, whatsapp_cc: cleanCc(String(form.get("extra.whatsapp_cc") ?? "")), phone_whatsapp: false };
+}
+
 export function parseProfileForm(form: FormData, mode: ProfileMode, current: Student) {
   const g = (k: string) => {
     const v = form.get(k);
@@ -18,6 +35,18 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
 
   const full_name = g("full_name");
   if (!full_name || full_name.length < 2) throw new Error("Full name is required");
+  // Essential fields (red * on the form): a posted field left blank stops the save, from the portal and the office alike.
+  const ESSENTIAL: [string, string][] = [
+    ["phone", "Mobile"], ["email", "Email"], ["dob", "Date of birth"], ["gender", "Gender"], ["marital_status", "Marital status"],
+    ["blood_group", "Blood group"], ["extra.native_state", "State"], ["nationality", "Nationality"],
+    ["address.line", "Permanent address"], ["address.city", "Permanent city"], ["address.country", "Permanent country"], ["address.state", "Permanent state"], ["address.pincode", "Permanent PIN"],
+    ["current.line", "Current address"], ["current.city", "Current city"], ["current.country", "Current country"], ["current.state", "Current state"], ["current.pincode", "Current PIN"],
+    ...(mode === "staff"
+      ? ([["course_id", "Course"], ["admission_date", "Joining date"], ["validity_months", "Validity months"], ["payment_plan", "Number of installments"]] as [string, string][])
+      : []),
+  ];
+  const blanks = ESSENTIAL.filter(([k]) => form.has(k) && !g(k)).map(([, l]) => l);
+  if (blanks.length) throw new Error(`Please fill in every required (*) field. Missing — ${blanks.join(", ")}.`);
 
   const address = group("address", ["line", "city", "district", "state", "pincode", "country"]);
   const currentSame = on("extra.current_same");
@@ -78,6 +107,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ...prev,
     phone_whatsapp: on("extra.phone_whatsapp"),
     alt_whatsapp: on("extra.alt_whatsapp"),
+    ...whatsappFields(form),
     current_same: currentSame,
     current_address: currentSame ? address : group("current", ["line", "city", "district", "state", "pincode", "country"]),
     ...(form.has("before.designation")
@@ -108,7 +138,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       ? { corporate_hr: rowsOf("chr", 8, (i) => ({ role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined, linkedin: g(`chr.${i}.linkedin`) || undefined }), (r) => Boolean(r.name || r.phone || r.email || r.linkedin)) }
       : {}),
     ...(form.has("extra.admission_remarks") ? { admission_remarks: g("extra.admission_remarks")?.slice(0, 500) || undefined } : {}),
-    ...(form.has("ci.roll_no") ? { college_info: group("ci", ["roll_no", "semester", "department", "hod", "tpo", "faculty"]) } : {}),
+    ...(form.has("ci.roll_no") ? { college_info: { ...(prev.college_info ?? {}), ...Object.fromEntries(["roll_no", "semester", "department", "hod", "tpo", "faculty"].map((k) => [k, g(`ci.${k}`) || undefined])) } } : {}),
     ...(form.has("co.employee_id") ? { corporate: { ...group("co", ["employee_id", "tech_knowledge", "department", "hr_name", "hr_contact", "manager_name", "manager_contact"]), ...(mode === "staff" ? group("co", ["billing"]) : prev.corporate?.billing ? { billing: prev.corporate.billing } : {}) } } : {}),
   };
   if (mode === "staff") {
@@ -182,6 +212,38 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     state: opt(`edu.${i}.state`),
     location: form.has(`edu.${i}.location`) ? opt(`edu.${i}.location`) : opt(`edu.${i}.state`),
   }));
+
+  // Years must be real: 1900 to this year, and the passing year after the start year.
+  const maxYear = new Date().getFullYear();
+  EDU_ROWS.forEach((r, i) => {
+    const label = i === 1 ? picked || "12th / PUC" : r.label;
+    const { start_year: from, year_of_passing: to } = education[i];
+    for (const [y, what] of [[from, "start year"], [to, "passing year"]] as const) {
+      if (y !== null && y !== undefined && (!Number.isInteger(y) || y < EDU_MIN_YEAR || y > maxYear)) throw new Error(`${label} ${what} must be between ${EDU_MIN_YEAR} and ${maxYear}.`);
+    }
+    if (from && to && to <= from) throw new Error(`${label}: passing year (${to}) must be after the start year (${from}).`);
+  });
+
+  // Every field of each education row is required: 10th, 12th and UG always, PG and PhD once added.
+  if (form.has("edu.present")) {
+    const gaps = EDU_ROWS.flatMap((r, i) => {
+      if (i > 2 && !form.has(`edu.${i}.institution`)) return [];
+      const missing = eduRowMissing(education[i], i, g(`edu.${i}.branch`));
+      return missing.length ? [`${i === 1 ? picked || "12th / PUC" : r.label}: ${missing.join(", ")}`] : [];
+    });
+    if (gaps.length) throw new Error(`Please fill in every education field. Missing — ${gaps.join("; ")}.`);
+  }
+
+  // Father, mother and (when shown) husband rows need every field: name, occupation, mobile and email.
+  if (form.has("family.father_name")) {
+    const rows: [string, string][] = [["Father", "family.father_"], ["Mother", "family.mother_"], ...(form.has("spouse.name") ? [["Husband", "spouse."] as [string, string]] : [])];
+    const gaps = rows.flatMap(([label, pre]) => {
+      const key = pre === "spouse." ? "spouse" : pre.slice(7, -1);
+      const missing = familyRowMissing({ name: g(`${pre}name`), occupation: g(`${pre}occupation`), phone: g(`${pre}phone`), email: g(`famemail.${key}`) });
+      return missing.length ? [`${label}: ${missing.join(", ")}`] : [];
+    });
+    if (gaps.length) throw new Error(`Please fill in every family field. Missing — ${gaps.join("; ")}.`);
+  }
 
   const refs = mode === "staff" ? { zoom: g("ref.zoom")?.toLowerCase() || null, teamviewer: opt("ref.teamviewer"), biometric: opt("ref.biometric") } : null;
 
