@@ -42,23 +42,7 @@ export async function requestPasswordResetAction(_: unknown, form: FormData): Pr
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, message: "Enter the email address you sign in with." };
   if (!isSupabaseConfigured()) return { ok: true, message: SENT };
   const origin = await siteOrigin();
-  try {
-    if (process.env.RESEND_API_KEY && process.env.NOTIFY_FROM && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      const { supabaseAdmin } = await import("@/lib/supabase/clients");
-      const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "recovery", email });
-      const token = data?.properties?.hashed_token;
-      if (!error && token) {
-        const { sendEmail } = await import("@/lib/messaging");
-        const link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(token)}&type=recovery`;
-        await sendEmail(email, "Reset your MasterVLSI ERP password",
-          `Hello,\n\nWe received a request to reset the password for your MasterVLSI ERP account.\n\nSet a new password here (the link works once and expires in 1 hour):\n${link}\n\nIf you did not ask for this, ignore this email; your password stays the same.\n\nMasterVLSI`);
-      }
-    } else {
-      await (await supabaseServer()).auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm` });
-    }
-  } catch {
-    // Same answer either way; the office can still reset the password from the student's record.
-  }
+  await (await import("@/lib/password-reset")).sendResetLink(email, origin).catch((e) => console.error("[password reset]", e instanceof Error ? e.message : e));
   return { ok: true, message: SENT };
 }
 

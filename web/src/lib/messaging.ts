@@ -58,7 +58,10 @@ export async function sendEmail(to: string, subject: string, text: string) {
     headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ from: process.env.NOTIFY_FROM, to: [to], subject, text }),
   });
-  if (!res.ok) throw new Error(`Resend ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(`Resend ${res.status}${body?.message ? `: ${body.message}` : ""}`);
+  }
 }
 
 export async function sendWhatsApp(to: string, text: string) {

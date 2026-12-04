@@ -12,6 +12,7 @@ import { BRANDING, brandingImages, type BrandingName } from "@/lib/branding";
 import { getSession, isAdmin } from "@/lib/session";
 import { removeBrandingAction, uploadBrandingAction } from "./branding-actions";
 import { Connections } from "./connections";
+import { testResetEmailAction } from "./email-test-actions";
 
 export const metadata = { title: "Settings" };
 
@@ -206,6 +207,20 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           Secrets are added on the Cloudflare Worker (<code>wrangler secret put NAME</code>) and are never shown here.
         </p>
       </Card>
+      {admin && (
+        <Card title="Test the password-reset email" className="mt-4" bodyClass="p-4">
+          <form id="email-test" action={testResetEmailAction} className="flex flex-wrap items-end gap-2">
+            <div className="min-w-64 flex-1">
+              <label className="label" htmlFor="test-email">Send a real reset link to</label>
+              <input id="test-email" name="email" type="email" required className="input" placeholder="student@example.com" />
+            </div>
+            <button className="btn-primary">Send test</button>
+          </form>
+          <p className="mt-2 text-xs text-muted">
+            Shows which channel sent the link, or the exact error. Without Resend, Supabase&apos;s built-in email only delivers to your Supabase team&apos;s own addresses and a few per hour.
+          </p>
+        </Card>
+      )}
     </>
   );
 }
