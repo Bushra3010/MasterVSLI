@@ -329,6 +329,43 @@ export async function collegeLoginAction(tpoId: string): Promise<LoginResult> {
   return { ok: true, email, password };
 }
 
+// ---- staff (ERP) logins ------------------------------------------------------------------------------
+export type StaffLoginResult = { ok: true; email: string; password: string; reset: boolean } | { ok: false; message: string };
+
+/** Admins: create a staff member's ERP login (role "staff"), or reset its password. Returns a one-time temporary password. */
+export async function staffLoginAction(staffId: string): Promise<StaffLoginResult> {
+  const me = await requireStaff();
+  if (me.role !== "admin" && me.role !== "super_admin") return { ok: false, message: "Only admins can create staff logins." };
+  const { isSupabaseConfigured, supabaseAdmin } = await import("@/lib/supabase/clients");
+  if (!isSupabaseConfigured()) return { ok: false, message: "Staff logins need Supabase (demo mode signs in from the login page persona list)." };
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return { ok: false, message: "SUPABASE_SERVICE_ROLE_KEY is not set on the server." };
+  const repo = await getRepo();
+  const st = await repo.one<{ id: string; full_name: string; email?: string | null; user_id?: string | null }>("staff", staffId);
+  if (!st) return { ok: false, message: "Staff member not found." };
+  const email = st.email?.trim().toLowerCase();
+  if (!email) return { ok: false, message: "Add the staff member's email under Personal Information first, then save." };
+  const { studentWithEmail } = await import("@/lib/unique-email");
+  const student = await studentWithEmail(await (await import("@/lib/session")).getStore(), email);
+  if (student) return { ok: false, message: `The email ${email} belongs to student ${student.full_name} (${student.enrollment_no}). Staff need their own email.` };
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const password = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => alphabet[b % alphabet.length]).join("");
+  const admin = supabaseAdmin();
+  if (st.user_id) {
+    const { error } = await admin.auth.admin.updateUserById(st.user_id, { password });
+    if (error) return { ok: false, message: error.message };
+    return { ok: true, email, password, reset: true };
+  }
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: st.full_name } });
+  if (error || !data.user) {
+    const taken = /already|registered|exists/i.test(error?.message ?? "");
+    return { ok: false, message: taken ? `A login with ${email} already exists (for example an admin account). Use a different email for this staff member.` : error?.message ?? "Could not create the login" };
+  }
+  await admin.from("profiles").update({ role: "staff", full_name: st.full_name }).eq("id", data.user.id);
+  await admin.from("staff").update({ user_id: data.user.id }).eq("id", staffId);
+  revalidatePath(`/hr/staff/${staffId}`);
+  return { ok: true, email, password, reset: false };
+}
+
 // ---- company legal profiles ---------------------------------------------------------------------
 export async function saveCompanyProfileAction(form: FormData) {
   await requireStaff();

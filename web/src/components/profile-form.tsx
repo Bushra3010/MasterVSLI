@@ -13,7 +13,7 @@ import { isNextSignal, SAVE_FAILED, submitKeeping } from "@/lib/keep-form";
 import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
 import {
   careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, INDIAN_STATES, SCHOOL_BOARDS, SECONDARY_LEVELS,
-  type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow,
+  type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow, monthsBetween,
 } from "@/lib/types-profile";
 
 type Result = { ok: boolean; message: string } | null;
@@ -40,29 +40,34 @@ const BTN = "rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12
 const MINUS = "rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50";
 
 /** Editable Excel-style grid: one input per cell, "−" per row and "+ Add row" below. `list` gives typing suggestions. */
-type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; list?: string[]; w?: string };
-function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols, rows, onChange, max, empty, addLabel = "+ Add row", note, present = true, minWidth = "min-w-[52rem]" }: {
+type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; list?: string[]; w?: string; required?: boolean; optional?: boolean; compute?: (row: T) => string };
+function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols: given, rows, onChange, max, empty, addLabel = "+ Add row", note, present = true, minWidth = "min-w-[52rem]", requireAll = false }: {
   prefix: string; cols: Col<T>[]; rows: T[]; onChange: (r: T[]) => void; max: number; empty?: string; addLabel?: string; note?: ReactNode; present?: boolean; minWidth?: string;
+  /** Every column of every row is required (type NA when not applicable), except columns marked optional. */
+  requireAll?: boolean;
 }) {
+  const cols = requireAll ? given.map((c) => ({ ...c, required: c.required || !c.optional })) : given;
   const set = (i: number, k: keyof T, v: string) => onChange(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
   return (
     <div className="overflow-x-auto">
       {present && <input type="hidden" name={`${prefix}.present`} value="1" />}
       <table className={`grid-edit ${minWidth}`}>
-        <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}<th className="w-10" /></tr></thead>
+        <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}{c.required && <span className="text-red-600"> *</span>}</th>)}<th className="w-10" /></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
               {cols.map((c) => (
                 <td key={c.key} className={c.w}>
                   {c.options ? (
-                    <select name={`${prefix}.${i}.${c.key}`} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} aria-label={`${c.label} ${i + 1}`} className="input">
+                    <select name={`${prefix}.${i}.${c.key}`} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} aria-label={`${c.label} ${i + 1}`} required={c.required} className="input">
                       <option value="">Select</option>
                       {withCurrent(c.options, r[c.key]).map((o) => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
-                    <>
-                      <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} list={c.list ? `${prefix}-${c.key}-list` : undefined} aria-label={`${c.label} ${i + 1}`} className="input" />
+                    c.compute ? (
+                      <input name={`${prefix}.${i}.${c.key}`} value={c.compute(r)} readOnly tabIndex={-1} title="Worked out from the start and end dates" aria-label={`${c.label} ${i + 1}`} className="input cursor-not-allowed bg-slate-50" />
+                    ) : <>
+                      <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} list={c.list ? `${prefix}-${c.key}-list` : undefined} aria-label={`${c.label} ${i + 1}`} required={c.required} className="input" />
                     </>
                   )}
                 </td>
@@ -91,6 +96,34 @@ function checkYears(form: HTMLFormElement | null, i: number, label: string) {
   if (!start || !pass) return;
   const a = Number(start.value), b = Number(pass.value);
   pass.setCustomValidity(start.value && pass.value && b <= a ? `${label}: passing year must be after the start year (${a}).` : "");
+  checkOrder(form);
+}
+
+/** 10th → 12th → UG → PG → PhD: each level starts no earlier than the previous level's passing year and is passed after it. */
+function checkOrder(form: HTMLFormElement | null) {
+  if (!form) return;
+  const el = (i: number, k: string) => form.elements.namedItem(`edu.${i}.${k}`) as HTMLInputElement | null;
+  const label = (i: number) => (i === 1 ? (form.elements.namedItem("edu.1.level") as HTMLSelectElement | null)?.value || "12th / PUC" : EDU_ROWS[i].label);
+  let last = -1;
+  EDU_ROWS.forEach((_, i) => {
+    const start = el(i, "start"), pass = el(i, "year");
+    if (!start || !pass) return;
+    // Keep the start-vs-pass message for this row; only clear what this check set.
+    if (start.dataset.order) { start.setCustomValidity(""); delete start.dataset.order; }
+    if (pass.dataset.order) { pass.setCustomValidity(""); delete pass.dataset.order; }
+    if (!start.value && !pass.value) return;
+    if (last >= 0) {
+      const prevPass = Number(el(last, "year")?.value || 0);
+      if (prevPass && start.value && Number(start.value) < prevPass) {
+        start.setCustomValidity(`${label(i)} start year can't be before the ${label(last)} passing year (${prevPass}). Check that the years are not swapped.`);
+        start.dataset.order = "1";
+      } else if (prevPass && pass.value && Number(pass.value) <= prevPass && !pass.validationMessage) {
+        pass.setCustomValidity(`${label(i)} passing year must be after the ${label(last)} passing year (${prevPass}).`);
+        pass.dataset.order = "1";
+      }
+    }
+    last = i;
+  });
 }
 
 /** Dropdown of fixed choices plus "Others", which opens a box to type a value that is not listed (boards, degrees). */
@@ -248,7 +281,21 @@ export function ProfileForm({
     setShown((v) => v.filter((z) => z !== k));
   };
   const rollKey: EduKey = shown.includes("M.Tech / PG") ? "M.Tech / PG" : "B.Tech / B.E";
-  const [hrRows, setHrRows] = useState<{ role?: string; name?: string; phone?: string; email?: string; linkedin?: string }[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
+  type HrRow = { company?: string; role?: string; name?: string; phone?: string; email?: string; linkedin?: string };
+  const [hrRows, setHrRows] = useState<HrRow[]>(() => x.corporate_hr?.length ? x.corporate_hr : [{}]);
+  // Companies from the employment history; each gets its own HR contact row.
+  const empCompanies = [...new Set(empRows.map((r) => (r.company ?? "").trim()).filter(Boolean))];
+  const syncHr = (rows: EmploymentRow[]) => {
+    const list = [...new Set(rows.map((r) => (r.company ?? "").trim()).filter(Boolean))];
+    setHrRows((hr) => {
+      const blank = (h: HrRow) => !h.name && !h.phone && !h.email && !h.linkedin;
+      // Keep rows with details or a listed company; an empty row whose company was renamed is reused.
+      const next = hr.filter((h) => !blank(h) || (h.company && list.includes(h.company)));
+      const spare = hr.filter((h) => blank(h) && !(h.company && list.includes(h.company)));
+      for (const c of list) if (!next.some((h) => h.company === c)) next.push({ ...(spare.shift() ?? {}), company: c });
+      return next.length ? next : [{}];
+    });
+  };
   const refLevels = EDU_ROWS.map((r) => r.key).filter((k) => LEVEL_OF[k] && shown.includes(k)).map((k) => ({ level: LEVEL_OF[k], key: k }));
   // Two references per degree: UG always, PG and PhD once they are added under Education. Saved references
   // fill the slots of their level (no level = UG); a level never holds more than two.
@@ -339,7 +386,7 @@ export function ProfileForm({
           <SUB>Basic information</SUB>
           <Grid cols={4}>
             <PhoneField label="Mobile" name="phone" ccName="extra.phone_cc" value={s.phone} cc={x.phone_cc} required />
-            <PhoneField label="Alternate mobile" name="alt_phone" ccName="extra.alt_cc" value={s.alt_phone} cc={x.alt_cc} />
+            <PhoneField label="Alternate mobile" name="alt_phone" ccName="extra.alt_cc" value={s.alt_phone} cc={x.alt_cc} required />
             <WhatsAppField same={x.whatsapp_same !== false} number={x.whatsapp} cc={x.whatsapp_cc} />
             <F label="Full name" name="full_name" value={s.full_name} required />
             <F label="Email" name="email" type="email" value={s.email} required />
@@ -347,12 +394,12 @@ export function ProfileForm({
             <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} required />
             <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} required />
             <S label="Blood group" name="blood_group" value={s.blood_group} options={withCurrent(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], s.blood_group)} required />
-            <F label="Native place" name="native_place" value={s.native_place} />
-            <F label="District" name="extra.native_district" value={x.native_district} />
+            <F label="Native place" name="native_place" value={s.native_place} required />
+            <F label="District" name="extra.native_district" value={x.native_district} required />
             <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} required />
             <F label="Nationality" name="nationality" value={s.nationality ?? "Indian"} placeholder="Indian" required />
-            <F label="Languages known" name="languages" value={s.languages?.join(", ")} placeholder="English, Hindi, Kannada" />
-            <F label="LinkedIn profile" name="linkedin" value={s.linkedin} placeholder="https://www.linkedin.com/in/…" wide />
+            <F label="Languages known" name="languages" value={s.languages?.join(", ")} placeholder="English, Hindi, Kannada" required />
+            <F label="LinkedIn profile" name="linkedin" value={s.linkedin} placeholder="https://www.linkedin.com/in/… or NA" wide required />
           </Grid>
           <p className="mt-2 text-[12px] text-[#475569]">Age: {age !== null && age >= 0 ? `${age} years` : "—"}</p>
           {/* Saved details the ERP 360 form does not show; kept as they are. */}
@@ -386,8 +433,8 @@ export function ProfileForm({
           ) : pick === "other" ? (
             <div className="mt-3">
               <Grid cols={4}>
-                <F label="Emergency name" name="emergency.name" value={em.name} />
-                <F label="Emergency mobile" name="emergency.phone" value={em.phone} />
+                <F label="Emergency name" name="emergency.name" value={em.name} required />
+                <F label="Emergency mobile" name="emergency.phone" value={em.phone} required />
               </Grid>
               <input type="hidden" name="emergency.relation" value={otherRel} />
             </div>
@@ -500,7 +547,7 @@ export function ProfileForm({
           <input type="hidden" name="bgv.present" value="1" />
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[52rem]">
-              <thead><tr>{["Level", "Faculty name", "Designation / Relationship", "College name", "Department", "Mobile number", "Official email ID"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Level", "Faculty name *", "Designation / Relationship *", "College name *", "Department *", "Mobile number *", "Official email ID *"].map((h) => <th key={h}>{h.replace(" *", "")}{h.endsWith("*") && <span className="text-red-600"> *</span>}</th>)}</tr></thead>
               <tbody>
                 {refLevels.flatMap(({ level, key }) => Array.from({ length: REFS_PER_LEVEL }, (_, n) => ({ level, key, n }))).map(({ level, key, n }, i) => {
                   const slot = `${level}.${n}`;
@@ -508,8 +555,11 @@ export function ProfileForm({
                   // College and department start from that degree's Education row until typed over.
                   const val = (c: keyof AcademicRefRow) => r[c] ?? (c === "college" ? eduInst[key] : c === "department" ? eduBranch[key] : "") ?? "";
                   const set = (c: keyof AcademicRefRow, v: string) => setBgv((b) => ({ ...b, [slot]: { ...b[slot], [c]: v } }));
+                  // Every reference (two per degree) is required in full: faculty, designation, college, department, mobile, email.
                   const cell = (c: keyof AcademicRefRow, label: string, type = "text", list?: string) => (
-                    <td><input name={`bgv.${i}.${c}`} type={type} value={val(c)} onChange={(e) => set(c, e.target.value)} list={list} aria-label={`${level} reference ${n + 1} ${label}`} className="input" /></td>
+                    <td><input name={`bgv.${i}.${c}`} type={type} value={val(c)} onChange={(e) => set(c, e.target.value)} list={list} aria-label={`${level} reference ${n + 1} ${label}`} required
+                      {...(c === "phone" ? { pattern: "[+0-9 ()-]{10,16}", title: "Mobile number with at least 10 digits", inputMode: "tel" as const } : {})}
+                      className={`input ${!val(c) ? "border-red-300" : ""}`} /></td>
                   );
                   return (
                     <tr key={slot}>
@@ -528,17 +578,17 @@ export function ProfileForm({
             <datalist id="bgv-designation-list">{DESIGNATIONS.map((o) => <option key={o} value={o} />)}</datalist>
             <datalist id="bgv-college-list">{refLevels.map((l) => eduInst[l.key]).filter(Boolean).map((o) => <option key={o} value={o} />)}</datalist>
             <datalist id="bgv-department-list">{BRANCHES.map((o) => <option key={o} value={o} />)}</datalist>
-            <p className="mt-2 text-[11px] text-muted">Two references for each degree: UG always, PG and PhD when added under Education. Official email optional.</p>
+            <p className="mt-2 text-[11px] text-muted">Two references for each degree: UG always, PG and PhD when added under Education. Every field is required for each reference.</p>
           </div>
         </Section>
 
         {category === "college" && (
           <Section id="college-info" title="College details">
             <Grid cols={4}>
-              <F label="Department" name="ci.department" value={x.college_info?.department} />
-              <F label="HOD name" name="ci.hod" value={x.college_info?.hod} />
-              <F label="TPO name" name="ci.tpo" value={x.college_info?.tpo} />
-              <F label="Faculty coordinator" name="ci.faculty" value={x.college_info?.faculty} />
+              <F label="Department" name="ci.department" value={x.college_info?.department} required />
+              <F label="HOD name" name="ci.hod" value={x.college_info?.hod} required />
+              <F label="TPO name" name="ci.tpo" value={x.college_info?.tpo} required />
+              <F label="Faculty coordinator" name="ci.faculty" value={x.college_info?.faculty} required />
             </Grid>
           </Section>
         )}
@@ -578,9 +628,10 @@ export function ProfileForm({
       <div className="space-y-4">
         <Section id="professional" title="Professional">
           <Grid cols={4}>
-            <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)} onChange={setWorking} />
+            <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)}
+              onChange={(v) => { setWorking(v); if (v === "Experienced" && !empRows.length) setEmpRows([{}]); }} />
           </Grid>
-          <div hidden={working === "Fresher" && category !== "corporate"} className="mt-4">
+          <div hidden={working === "Fresher"} className="mt-4">
             <SUB>Employment history</SUB>
             <input type="hidden" name="emp.present" value="1" />
             <RowsGrid<EmploymentRow & Record<string, string | undefined>>
@@ -588,8 +639,10 @@ export function ProfileForm({
               present={false}
               max={8}
               rows={empRows as (EmploymentRow & Record<string, string | undefined>)[]}
-              onChange={setEmpRows}
+              onChange={(rows) => { setEmpRows(rows); syncHr(rows); }}
               minWidth="min-w-[84rem]"
+              requireAll={working !== "Fresher"}
+              note={working !== "Fresher" ? "Add every job. All fields are required (type NA if one doesn't apply); leave End date blank for your current job. Annual CTC in Indian rupees, lakhs per annum (convert a foreign salary to ₹ LPA). Relevant months are worked out from the dates." : undefined}
               cols={[
                 { key: "company", label: "Company" },
                 { key: "designation", label: "Designation" },
@@ -598,9 +651,9 @@ export function ProfileForm({
                 { key: "employee_id", label: "Employee ID" },
                 { key: "location", label: "Location" },
                 { key: "from", label: "Start date", type: "month", w: "w-36" },
-                { key: "to", label: "End date", type: "month", w: "w-36" },
-                { key: "ctc", label: "Annual CTC" },
-                { key: "relevant_months", label: "Relevant months", w: "w-24" },
+                { key: "to", label: "End date", type: "month", w: "w-36", optional: true },
+                { key: "ctc", label: "Annual CTC (₹ LPA)", placeholder: "e.g. 6.5", w: "w-32" },
+                { key: "relevant_months", label: "Relevant months", w: "w-28", optional: true, compute: (r) => (r.from ? String(monthsBetween(r.from, r.to)) : "") },
                 { key: "reason", label: "Reason for leaving" },
               ]}
             />
@@ -611,6 +664,7 @@ export function ProfileForm({
                 present={false}
                 max={5}
                 rows={gapRows as (CareerGapRow & Record<string, string | undefined>)[]}
+                requireAll
                 onChange={setGapRows}
                 minWidth="min-w-[36rem]"
                 cols={[
@@ -619,6 +673,11 @@ export function ProfileForm({
                   { key: "reason", label: "Reason" },
                 ]}
               />
+            </div>
+            <div className="mt-4">
+              <TextAreaField id="career_objective" label="Career objective" name="career_objective" value={x.career_objective ?? ""} rows={3} maxLength={500} required
+                placeholder="e.g. To build a career in ASIC design verification, working on SoC-level verification with SystemVerilog and UVM." />
+              <p className="mt-1 text-[11px] text-muted">2–3 lines about the role you are aiming for (up to 500 characters). Shown on your profile and counted in profile completion.</p>
             </div>
           </div>
           {/* Saved details the ERP 360 form does not show; kept as they are. */}
@@ -629,25 +688,28 @@ export function ProfileForm({
           <Keep name="pro.preferred_location" value={pr.preferred_location} />
           <Keep name="pro.interview_mode" value={pr.interview_mode} />
           {pr.relocate && <input type="hidden" name="pro.relocate" value="on" />}
-          <input type="hidden" name="career_objective" value={x.career_objective ?? ""} />
         </Section>
         {category === "corporate" && (
-          <Section id="corporate-hr" title="Corporate HR contacts">
-            <RowsGrid<{ role?: string; name?: string; phone?: string; email?: string; linkedin?: string }>
+          <div hidden={working === "Fresher"}>
+          <Section id="corporate-hr" title="Corporate referrals">
+            <RowsGrid<HrRow>
               prefix="chr"
               max={8}
               rows={hrRows}
               onChange={setHrRows}
               minWidth="min-w-[60rem]"
               cols={[
-                { key: "role", label: "Role", options: ["HR", "Manager"], w: "w-36" },
+                { key: "company", label: "Company", options: empCompanies, w: "w-48" },
+                { key: "role", label: "Role", list: ["HR", "Senior Recruiter", "Junior Recruiter", "Manager", "Technical Manager"], placeholder: "Pick or type (Others)", w: "w-48" },
                 { key: "name", label: "Name" },
                 { key: "phone", label: "Mobile", type: "tel" },
                 { key: "email", label: "Email", type: "email" },
-                { key: "linkedin", label: "LinkedIn Profile", type: "url" },
+                { key: "linkedin", label: "LinkedIn Profile", placeholder: "Profile URL or NA" },
               ]}
+              requireAll={working !== "Fresher"}
             />
           </Section>
+          </div>
         )}
         {slots.professional}
       </div>
@@ -707,13 +769,13 @@ export function ProfileForm({
         {category === "corporate" && (
           <Section id="corporate" title="Corporate details">
             <Grid cols={4}>
-              <F label="Employee ID" name="co.employee_id" value={x.corporate?.employee_id} />
-              <TextAreaField id="co.tech_knowledge" label="Technical knowledge & major projects done" name="co.tech_knowledge" value={x.corporate?.tech_knowledge} rows={2} maxLength={2000} />
-              <F label="Department" name="co.department" value={x.corporate?.department} />
-              <F label="HR name" name="co.hr_name" value={x.corporate?.hr_name} />
-              <F label="HR contact" name="co.hr_contact" value={x.corporate?.hr_contact} />
-              <F label="Reporting manager" name="co.manager_name" value={x.corporate?.manager_name} />
-              <F label="Manager contact" name="co.manager_contact" value={x.corporate?.manager_contact} />
+              <F label="Employee ID" name="co.employee_id" value={x.corporate?.employee_id} required />
+              <TextAreaField id="co.tech_knowledge" label="Technical knowledge & major projects done" name="co.tech_knowledge" value={x.corporate?.tech_knowledge} required rows={2} maxLength={2000} />
+              <F label="Department" name="co.department" value={x.corporate?.department} required />
+              <F label="HR name" name="co.hr_name" value={x.corporate?.hr_name} required />
+              <F label="HR contact" name="co.hr_contact" value={x.corporate?.hr_contact} required />
+              <F label="Reporting manager" name="co.manager_name" value={x.corporate?.manager_name} required />
+              <F label="Manager contact" name="co.manager_contact" value={x.corporate?.manager_contact} required />
               <F label="Corporate billing (office only)" name="co.billing" value={x.corporate?.billing} wide />
             </Grid>
           </Section>
@@ -731,14 +793,16 @@ export function ProfileForm({
             rows={ptrRows}
             onChange={setPtrRows}
             minWidth="min-w-[70rem]"
+            requireAll
+            note="Every field is required for each row you add (type NA if it doesn't apply). Dates can be left blank if not applicable."
             cols={[
               { key: "trained", label: "Previously trained", options: ["Yes", "No"], w: "w-28" },
               { key: "institute", label: "Institute" },
               { key: "course", label: "Course" },
               { key: "faculty", label: "Faculty" },
               { key: "location", label: "Location" },
-              { key: "from", label: "Start date", type: "date", w: "w-36" },
-              { key: "to", label: "End date", type: "date", w: "w-36" },
+              { key: "from", label: "Start date", type: "date", w: "w-36", optional: true },
+              { key: "to", label: "End date", type: "date", w: "w-36", optional: true },
               { key: "fee", label: "Fee paid", w: "w-28" },
               { key: "mode", label: "Mode", options: ["Online", "Offline", "Hybrid"], w: "w-28" },
               { key: "reason", label: "Reason" },

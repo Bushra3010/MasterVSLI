@@ -1,10 +1,11 @@
 import { Flash } from "@/components/student360";
-import { FormActions, FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
+import { FormSection } from "@/components/form-sections";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
 import { RESUME_DOMAINS } from "@/lib/types";
+import { ResumeForm } from "./resume-form";
 import { addResumeAction, removeResumeAction, setDefaultResumeAction } from "../actions-360";
 
 export const metadata = { title: "Resume library" };
@@ -45,15 +46,7 @@ export default async function PortalResumes({ searchParams }: PageProps<"/portal
           </table>
         </Card>
         <FormSection title="Add a resume" className="self-start">
-          <form action={addResumeAction}>
-            <FormGrid cols={2}>
-              <TextField label="Resume name" name="title" id="title" required placeholder="e.g. DV Resume" wide />
-              <SelectField label="Domain" name="domain" id="domain" options={RESUME_DOMAINS} />
-              <TextField label="Version" name="version" id="version" value="v1" />
-              <div className="sm:col-span-2"><label className="label" htmlFor="file">File (PDF or Word, max 5 MB) *</label><input id="file" name="file" type="file" required accept=".pdf,.doc,.docx" className="input" /></div>
-            </FormGrid>
-            <FormActions><button className="btn-primary">Add resume</button></FormActions>
-          </form>
+          <ResumeForm action={addResumeAction} domains={RESUME_DOMAINS} />
         </FormSection>
       </div>
     </>

@@ -3,6 +3,7 @@ import { createRepo } from "@/lib/repo";
 import { getStore } from "@/lib/session";
 import { isSupabaseConfigured } from "@/lib/supabase/clients";
 import { LoginForm } from "./login-form";
+import { TabSignIn } from "@/components/tab-session";
 
 export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export default async function LoginPage() {
           <Image src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" width={280} height={67} unoptimized priority className="h-16 w-auto" />
           <h1 className="mt-3 text-sm font-semibold tracking-wide text-navy uppercase">Training &amp; Placement ERP</h1>
         </div>
+        <TabSignIn />
         <LoginForm demo={demo} students={students.map((s) => ({ id: s.id, label: `${s.full_name} (${s.status.replace("_", " ")})` }))} />
       </div>
     </main>

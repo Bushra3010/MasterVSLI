@@ -46,7 +46,7 @@ export interface StudentExtra {
   /** Corporate students: employee, HR and reporting manager; billing is office-only. */
   corporate?: { employee_id?: string; tech_knowledge?: string; department?: string; hr_name?: string; hr_contact?: string; manager_name?: string; manager_contact?: string; billing?: string };
   /** Corporate students: the company's HR contacts (Professional tab). */
-  corporate_hr?: { role?: string; name?: string; phone?: string; email?: string; linkedin?: string }[];
+  corporate_hr?: { company?: string; role?: string; name?: string; phone?: string; email?: string; linkedin?: string }[];
   /** Family members' email IDs (ERP 360 family grid). */
   family_email?: { father?: string; mother?: string; spouse?: string };
   /** Academic references for background verification (BGV). */

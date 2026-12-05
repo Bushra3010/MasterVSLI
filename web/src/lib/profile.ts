@@ -3,7 +3,7 @@ import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
 import { cleanCc } from "./phone";
 import type { AcademicRefRow, PrevTrainingRow } from "./types-profile";
-import { EDU_ROWS, SECONDARY_LEVELS, eduRowMissing, familyRowMissing, formatExperience, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
+import { EDU_ROWS, SECONDARY_LEVELS, eduRowMissing, familyRowMissing, formatExperience, monthsBetween, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
 
 export type ProfileMode = "staff" | "student";
 
@@ -40,11 +40,28 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ["phone", "Mobile"], ["email", "Email"], ["dob", "Date of birth"], ["gender", "Gender"], ["marital_status", "Marital status"],
     ["blood_group", "Blood group"], ["extra.native_state", "State"], ["nationality", "Nationality"],
     ["address.line", "Permanent address"], ["address.city", "Permanent city"], ["address.country", "Permanent country"], ["address.state", "Permanent state"], ["address.pincode", "Permanent PIN"],
+    ["alt_phone", "Alternate mobile"], ["native_place", "Native place"], ["extra.native_district", "District"], ["languages", "Languages known"], ["linkedin", "LinkedIn profile"],
+    ["emergency.name", "Emergency name"], ["emergency.phone", "Emergency mobile"], ["career_objective", "Career objective"],
+    ["ci.department", "College department"], ["ci.hod", "HOD name"], ["ci.tpo", "TPO name"], ["ci.faculty", "Faculty coordinator"],
+    ["co.employee_id", "Employee ID"], ["co.tech_knowledge", "Technical knowledge"], ["co.department", "Department"], ["co.hr_name", "HR name"],
+    ["co.hr_contact", "HR contact"], ["co.manager_name", "Reporting manager"], ["co.manager_contact", "Manager contact"],
     ["current.line", "Current address"], ["current.city", "Current city"], ["current.country", "Current country"], ["current.state", "Current state"], ["current.pincode", "Current PIN"],
     ...(mode === "staff"
       ? ([["course_id", "Course"], ["admission_date", "Joining date"], ["validity_months", "Validity months"], ["payment_plan", "Number of installments"]] as [string, string][])
       : []),
   ];
+  // BGV references: two per degree, every field required.
+  if (form.has("bgv.present"))
+    for (let i = 0; i < 6; i++) {
+      const lvl = g(`bgv.${i}.level`);
+      if (!lvl) continue;
+      const ref = `Academic reference ${lvl} – ${i % 2 + 1}`;
+      const need: [string, string][] = [["faculty", "faculty name"], ["designation", "designation"], ["college", "college name"], ["department", "department"], ["phone", "mobile number"], ["email", "official email ID"]];
+      const missing = need.filter(([k]) => !g(`bgv.${i}.${k}`)).map(([, l]) => l);
+      if (missing.length) throw new Error(`${ref}: fill in ${missing.join(", ")}.`);
+      if ((g(`bgv.${i}.phone`) ?? "").replace(/\D/g, "").length < 10) throw new Error(`${ref}: enter a valid mobile number.`);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: enter a valid official email ID.`);
+    }
   const blanks = ESSENTIAL.filter(([k]) => form.has(k) && !g(k)).map(([, l]) => l);
   if (blanks.length) throw new Error(`Please fill in every required (*) field. Missing — ${blanks.join(", ")}.`);
 
@@ -66,7 +83,8 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     department: g(`emp.${i}.department`) || undefined,
     domain: g(`emp.${i}.domain`) || undefined,
     employee_id: g(`emp.${i}.employee_id`) || undefined,
-    relevant_months: g(`emp.${i}.relevant_months`) || undefined,
+    // Worked out from the dates (end blank = still working), never typed.
+    relevant_months: g(`emp.${i}.from`) ? String(monthsBetween(g(`emp.${i}.from`), g(`emp.${i}.to`))) : undefined,
     reason: g(`emp.${i}.reason`) || undefined,
     from: g(`emp.${i}.from`) || undefined,
     to: g(`emp.${i}.to`) || undefined,
@@ -90,6 +108,43 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     email: g(`bgv.${i}.email`) || undefined,
   }), (r) => Boolean(r.faculty || r.phone || r.email));
 
+  // Experienced: at least one job, and each job needs its key details.
+  if (form.has("emp.present") && g("pro.working_status") && g("pro.working_status") !== "Fresher") {
+    const need: [keyof EmploymentRow, string][] = [["company", "Company"], ["designation", "Designation"], ["department", "Department"], ["domain", "Domain"], ["employee_id", "Employee ID"], ["location", "Location"], ["from", "Start date"], ["ctc", "Annual CTC (₹ LPA)"], ["reason", "Reason for leaving"]];
+    if (!employment.length) throw new Error("Employment status is Experienced: add your employment history (company, designation, start date…), or change the status to Fresher.");
+    employment.forEach((row, n) => {
+      const missing = need.filter(([k]) => !row[k]).map(([, l]) => l);
+      if (missing.length) throw new Error(`Employment history, job ${n + 1}${row.company ? ` (${row.company})` : ""}: fill in ${missing.join(", ")}.`);
+      if (row.to && row.from && row.to < row.from) throw new Error(`Employment history, job ${n + 1}: the end date can't be before the start date.`);
+    });
+    // Jobs can't overlap: one job must end (same month allowed) before the next starts. A blank end = still working.
+    const spans = employment.filter((r) => r.from).map((r) => ({ name: r.company ?? "a job", from: r.from!, to: r.to || "9999-12" })).sort((a, b) => a.from.localeCompare(b.from));
+    for (let k = 1; k < spans.length; k++)
+      if (spans[k].from < spans[k - 1].to)
+        throw new Error(`Employment history: ${spans[k].name} (from ${spans[k].from}) overlaps ${spans[k - 1].name} (${spans[k - 1].from} to ${spans[k - 1].to === "9999-12" ? "present" : spans[k - 1].to}). Check the dates.`);
+  }
+  // Corporate HR contacts (corporate students who are not freshers): every field of every row, at least one row.
+  if (form.has("chr.present") && (g("category") || current.category) === "corporate" && g("pro.working_status") !== "Fresher") {
+    const rows = Array.from({ length: 8 }, (_, i) => i).filter((i) => !on(`chr.${i}.remove`) && ["name", "phone", "email", "linkedin"].some((k) => g(`chr.${i}.${k}`)));
+    if (!rows.length) throw new Error("Corporate referrals: add at least one contact (HR, recruiter or manager).");
+    for (const i of rows) {
+      const missing = ([["company", "Company"], ["role", "Role"], ["name", "Name"], ["phone", "Mobile"], ["email", "Email"], ["linkedin", "LinkedIn profile"]] as const).filter(([k]) => !g(`chr.${i}.${k}`)).map(([, l]) => l);
+      if (missing.length) throw new Error(`Corporate referral ${i + 1}: fill in ${missing.join(", ")} (type NA if not applicable).`);
+    }
+  }
+  // Career gaps: any row added needs its start, end and reason.
+  for (let i = 0; i < 5; i++) {
+    if (on(`gap.${i}.remove`) || !["from", "to", "reason"].some((k) => g(`gap.${i}.${k}`))) continue;
+    const missing = ([["from", "Start date"], ["to", "End date"], ["reason", "Reason"]] as const).filter(([k]) => !g(`gap.${i}.${k}`)).map(([, l]) => l);
+    if (missing.length) throw new Error(`Career gap ${i + 1}: fill in ${missing.join(", ")}.`);
+  }
+  // Previous training: each row added needs every field except the dates (type NA when not applicable).
+  for (let i = 0; i < 6; i++) {
+    if (on(`ptr.${i}.remove`) || !["institute", "course", "faculty", "location", "fee", "reason", "from", "to"].some((k) => g(`ptr.${i}.${k}`))) continue;
+    const missing = ([["trained", "Previously trained"], ["institute", "Institute"], ["course", "Course"], ["faculty", "Faculty"], ["location", "Location"], ["fee", "Fee paid"], ["mode", "Mode"], ["reason", "Reason"]] as const)
+      .filter(([k]) => !g(`ptr.${i}.${k}`)).map(([, l]) => l);
+    if (missing.length) throw new Error(`Previous training, row ${i + 1}: fill in ${missing.join(", ")} (type NA if not applicable).`);
+  }
   const prev_training: PrevTrainingRow[] = rowsOf<PrevTrainingRow>("ptr", 6, (i) => ({
     trained: g(`ptr.${i}.trained`) || undefined,
     institute: g(`ptr.${i}.institute`) || undefined,
@@ -135,7 +190,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
         }
       : {}),
     ...(form.has("chr.present")
-      ? { corporate_hr: rowsOf("chr", 8, (i) => ({ role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined, linkedin: g(`chr.${i}.linkedin`) || undefined }), (r) => Boolean(r.name || r.phone || r.email || r.linkedin)) }
+      ? { corporate_hr: rowsOf("chr", 8, (i) => ({ company: g(`chr.${i}.company`) || undefined, role: g(`chr.${i}.role`) || undefined, name: g(`chr.${i}.name`) || undefined, phone: g(`chr.${i}.phone`) || undefined, email: g(`chr.${i}.email`) || undefined, linkedin: g(`chr.${i}.linkedin`) || undefined }), (r) => Boolean(r.name || r.phone || r.email || r.linkedin)) }
       : {}),
     ...(form.has("extra.admission_remarks") ? { admission_remarks: g("extra.admission_remarks")?.slice(0, 500) || undefined } : {}),
     ...(form.has("ci.roll_no") ? { college_info: { ...(prev.college_info ?? {}), ...Object.fromEntries(["roll_no", "semester", "department", "hod", "tpo", "faculty"].map((k) => [k, g(`ci.${k}`) || undefined])) } } : {}),
@@ -222,6 +277,23 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       if (y !== null && y !== undefined && (!Number.isInteger(y) || y < EDU_MIN_YEAR || y > maxYear)) throw new Error(`${label} ${what} must be between ${EDU_MIN_YEAR} and ${maxYear}.`);
     }
     if (from && to && to <= from) throw new Error(`${label}: passing year (${to}) must be after the start year (${from}).`);
+  });
+
+  // Levels in order: 10th → 12th / PUC / Diploma → UG → PG → PhD. Each level starts no earlier than the previous
+  // level's passing year and is passed after it, so 10th starts first and the highest degree is passed last.
+  const levelName = (i: number) => (i === 1 ? picked || "12th / PUC" : EDU_ROWS[i].label);
+  let last = -1;
+  EDU_ROWS.forEach((_, i) => {
+    const row = education[i];
+    if (!row.start_year && !row.year_of_passing) return;
+    if (last >= 0) {
+      const before = education[last];
+      if (row.start_year && before.year_of_passing && row.start_year < before.year_of_passing)
+        throw new Error(`${levelName(i)} start year (${row.start_year}) can't be before the ${levelName(last)} passing year (${before.year_of_passing}). Check that the years are not swapped.`);
+      if (row.year_of_passing && before.year_of_passing && row.year_of_passing <= before.year_of_passing)
+        throw new Error(`${levelName(i)} passing year (${row.year_of_passing}) must be after the ${levelName(last)} passing year (${before.year_of_passing}).`);
+    }
+    last = i;
   });
 
   // Every field of each education row is required: 10th, 12th and UG always, PG and PhD once added.

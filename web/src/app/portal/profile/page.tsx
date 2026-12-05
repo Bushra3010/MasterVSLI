@@ -9,7 +9,7 @@ import { PhotoUpload, UploadForm } from "@/components/documents-card";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { ShowOnFormTab } from "@/components/form-tabs";
 import { fmtDate } from "@/lib/format";
-import { DOC_KINDS, docFileName, latestPhoto } from "@/lib/types";
+import { DOC_KINDS, currentDocs, docFileName, latestPhoto } from "@/lib/types";
 import type { CollegeSubmission } from "@/lib/types-colleges";
 import { Flash } from "@/components/student360";
 import { CollegeContactCard } from "./college-contact";
@@ -30,7 +30,7 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
       .catch(() => [] as CollegeSubmission[]),
   ]);
   if (!p) return <p>Profile not found.</p>;
-  const ids = p.documents.filter((x) => ["photo", "id_proof", "address_proof"].includes(x.kind));
+  const ids = currentDocs(p.documents).filter((x) => ["photo", "id_proof", "address_proof"].includes(x.kind));
   const shared = submissions.filter((r) => r.source !== "public_form" && r.submitted_by?.endsWith(`(${p.student.enrollment_no})`));
   return (
     <>

@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { markTabSignedOut, TabSession } from "./tab-session";
 import {
   History,
   ArrowDownUp,
@@ -287,7 +288,8 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
             <div className="truncate text-[12px] font-medium text-white">{name}</div>
             <div className="text-[11px] text-[#9fb3c8] capitalize">{role.replace("_", " ")}</div>
           </div>
-          <form action={signOut}>
+          <TabSession />
+          <form action={signOut} onSubmit={markTabSignedOut}>
             <button className="rounded-[5px] p-1.5 text-[#9fb3c8] hover:bg-white/10 hover:text-white" title="Sign out">
               <LogOut size={15} />
             </button>

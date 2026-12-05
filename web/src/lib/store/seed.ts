@@ -222,12 +222,12 @@ export function buildSeed(): DemoTables {
     });
 
     education.push(
-      { id: `e-${id}-1`, student_id: id, level: "10th", institution: `${city} High School`, board: "State Board", stream: "General", year_of_passing: 2013 + (i % 5), score: `${(8 + r() * 2).toFixed(1)} CGPA`, location: city },
-      { id: `e-${id}-2`, student_id: id, level: "12th / Diploma", institution: `${city} Junior College`, board: "State Board", stream: "MPC", year_of_passing: 2015 + (i % 5), score: `${Math.round(75 + r() * 22)}%`, location: city },
-      { id: `e-${id}-3`, student_id: id, level: "B.Tech / B.E", institution: pick(COLLEGES), board: "University", stream: pick(["ECE", "EEE", "EIE"]), year_of_passing: 2019 + (i % 5), score: `${(6.5 + r() * 3).toFixed(1)} CGPA`, location: city },
+      { id: `e-${id}-1`, student_id: id, level: "10th", institution: `${city} High School`, board: "State Board", stream: "General", start_year: 2012 + (i % 5), year_of_passing: 2013 + (i % 5), score: `${(8 + r() * 2).toFixed(1)} CGPA`, location: city },
+      { id: `e-${id}-2`, student_id: id, level: "12th / Diploma", institution: `${city} Junior College`, board: "State Board", stream: "MPC", start_year: 2013 + (i % 5), year_of_passing: 2015 + (i % 5), score: `${Math.round(75 + r() * 22)}%`, location: city },
+      { id: `e-${id}-3`, student_id: id, level: "B.Tech / B.E", institution: pick(COLLEGES), board: "University", stream: pick(["ECE", "EEE", "EIE"]), start_year: 2015 + (i % 5), year_of_passing: 2019 + (i % 5), score: `${(6.5 + r() * 3).toFixed(1)} CGPA`, location: city },
     );
     if (i % 4 === 0)
-      education.push({ id: `e-${id}-4`, student_id: id, level: "M.Tech", institution: pick(COLLEGES), board: "University", stream: "VLSI Design", year_of_passing: 2023 + (i % 3), score: `${(7 + r() * 2.5).toFixed(1)} CGPA`, location: city });
+      education.push({ id: `e-${id}-4`, student_id: id, level: "M.Tech", institution: pick(COLLEGES), board: "University", stream: "VLSI Design", start_year: 2019 + (i % 5), year_of_passing: 2021 + (i % 5), score: `${(7 + r() * 2.5).toFixed(1)} CGPA`, location: city });
 
     for (const ch of CHANNELS)
       access.push({

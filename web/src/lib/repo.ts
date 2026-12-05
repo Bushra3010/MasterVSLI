@@ -45,6 +45,7 @@ import type {
   StudentDocument,
   Vendor,
 } from "./types";
+import { SINGLE_DOC_KINDS } from "./types";
 
 const WINDOW_DAYS = 30;
 export const IRREGULAR_THRESHOLD = 75;
@@ -422,6 +423,16 @@ export function createRepo(db: Store) {
       const [d] = await db.insert<StudentDocument>("student_documents", [
         { student_id, kind, storage_path, verified: false, uploaded_at: new Date().toISOString() },
       ]);
+      // One photo, one ID proof and one address proof per student: the newest upload replaces the older ones
+      // (their records and stored files are removed).
+      if (SINGLE_DOC_KINDS.includes(kind)) {
+        const older = (await db.select<StudentDocument>("student_documents", { eq: { student_id, kind } })).filter((x) => x.storage_path !== storage_path && x.id !== d?.id);
+        for (const o of older) await db.remove("student_documents", { id: o.id });
+        if (older.length) {
+          const { deleteFile } = await import("./storage");
+          await Promise.all(older.map((o) => deleteFile(o.storage_path).catch(() => null)));
+        }
+      }
       return d;
     },
     setDocumentVerified: (id: string, verified: boolean) => db.update<StudentDocument>("student_documents", { id }, { verified }),

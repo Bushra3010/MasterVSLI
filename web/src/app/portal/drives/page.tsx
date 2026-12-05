@@ -6,7 +6,7 @@ import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { createStudent360Repo } from "@/lib/student360";
 import { placedAt } from "@/lib/placement-freeze";
-import { respondAction } from "../actions";
+import { answerDriveAction, respondAction } from "../actions";
 import { DriveAnswer } from "./drive-answer";
 
 export const metadata = { title: "Placement drives" };
@@ -30,6 +30,9 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
   const mine = new Map(p?.responses.map((r) => [r.drive_id, r]) ?? []);
   const resumes = allowed ? await createStudent360Repo(getServiceStore()).resumes(s.studentId) : [];
   const def = resumes.find((r) => r.is_default)?.id ?? resumes[0]?.id;
+  // Name · domain · version · date added (+ default), so two similar resumes can be told apart.
+  const resumeLabel = (x: (typeof resumes)[number]) =>
+    [x.title, x.domain, x.version, fmtDate(x.created_at)].filter(Boolean).join(" · ") + (x.is_default ? " (default)" : "");
 
   return (
     <>
@@ -61,11 +64,12 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {d.status === "open" ? (
                     <DriveAnswer
-                      key={`${d.id}-${r?.response ?? ""}`}
+                      driveId={d.id}
+                      save={answerDriveAction}
                       yes={respondAction.bind(null, d.id, "yes")}
                       no={respondAction.bind(null, d.id, "no")}
                       current={r?.response === "yes" || r?.response === "no" ? r.response : undefined}
-                      resumes={resumes.map((x) => ({ id: x.id, title: x.title, version: x.version }))}
+                      resumes={resumes.map((x) => ({ id: x.id, label: resumeLabel(x) }))}
                       resumeId={r?.resume_id ?? def}
                     />
                   ) : (
@@ -75,7 +79,7 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
                 {r?.response === "yes" && (
                   <div className="mt-3 text-xs text-muted">
                     Stage: <b>{r.stage ?? "Applied"}</b> · {r.synced_to_sheet ? "Shared with placement team" : "Waiting to sync"}
-                    {r.resume_id && <> · Resume: <b>{resumes.find((x) => x.id === r.resume_id)?.title ?? "—"}</b></>}
+                    {r.resume_id && <> · Resume: <b>{(() => { const x = resumes.find((y) => y.id === r.resume_id); return x ? resumeLabel(x) : "—"; })()}</b></>}
                   </div>
                 )}
                 {d.status === "open" && !resumes.length && <div className="mt-2 text-[11px] text-muted"><Link href="/portal/resumes" className="underline">Add a resume</Link> to choose which one is sent.</div>}

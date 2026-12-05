@@ -18,8 +18,7 @@ import { getSession, getStore } from "@/lib/session";
 import { loadStudent360 } from "@/lib/student360";
 import {
   APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS, latestPhoto,
-  type Assessment, type Branch, type Channel, type Client, type College, type CourseModule, type ModuleProgress,
-} from "@/lib/types";
+  type Assessment, type Branch, type Channel, type Client, type College, type CourseModule, type ModuleProgress, currentDocs } from "@/lib/types";
 import { KIND_LABEL } from "@/lib/types-rewards";
 import { careerGapRows, employmentRows, formatExperience, monthsBetween } from "@/lib/types-profile";
 import { requestKindLabel } from "@/lib/types-student360";
@@ -300,7 +299,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         <Panel title="Address proof">
           <Register
             head={["File", "Uploaded", "Verified"]}
-            rows={p.documents.filter((d) => d.kind === "address_proof").map((d) => [<a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>, fmtDate(d.uploaded_at), d.verified ? "Verified" : "Pending"])}
+            rows={currentDocs(p.documents).filter((d) => d.kind === "address_proof").map((d) => [<a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>, fmtDate(d.uploaded_at), d.verified ? "Verified" : "Pending"])}
             empty="No attachment selected."
           />
           <UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
@@ -658,7 +657,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             <table className="grid-edit min-w-[40rem] text-[13px]">
               <thead><tr>{["Document", "File", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
               <tbody>
-                {p.documents.filter((d) => d.kind !== "payment_proof").map((d) => (
+                {currentDocs(p.documents).filter((d) => d.kind !== "payment_proof").map((d) => (
                   <tr key={d.id}>
                     <td className="px-2 py-1.5"><a href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{DOC_KINDS[d.kind] ?? d.kind}</a></td>
                     <td className="px-2 py-1.5 text-xs text-muted">{docFileName(d.storage_path)}</td>

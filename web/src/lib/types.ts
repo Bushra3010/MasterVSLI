@@ -298,6 +298,9 @@ export interface StudentDocument {
   uploaded_at?: string;
 }
 
+/** Kinds a student keeps only one of: a new upload replaces the old one. */
+export const SINGLE_DOC_KINDS = ["photo", "id_proof", "address_proof"];
+
 export const DOC_KINDS: Record<string, string> = {
   resume: "Resume",
   photo: "Photo",
@@ -498,5 +501,22 @@ export interface AdmissionEnquiry {
 }
 
 /** The student's current profile photo: the most recently uploaded one. */
+/** Drops older copies of photo / ID proof / address proof, keeping the newest of each (other kinds stay as they are). */
+export function currentDocs<T extends { id: string; kind: string; uploaded_at?: string | null }>(docs: T[]): T[] {
+  const newest = new Map<string, T>();
+  for (const d of docs) if (SINGLE_DOC_KINDS.includes(d.kind)) {
+    const n = newest.get(d.kind);
+    if (!n || (d.uploaded_at ?? "") > (n.uploaded_at ?? "")) newest.set(d.kind, d);
+  }
+  return docs.filter((d) => !SINGLE_DOC_KINDS.includes(d.kind) || newest.get(d.kind)?.id === d.id);
+}
+
+/** What each upload should look like, shown under the document type. */
+export const DOC_HINTS: Record<string, string> = {
+  photo: "A clear, recent photo (taken within the last 1 year). Your face should fill about 80% of the picture, looking straight at the camera, with a plain background. No dark glasses / sunglasses, caps or filters. JPG or PNG.",
+  id_proof: "Accepted: Aadhaar card, PAN card, Voter ID, Driving Licence or Passport. The name and photo must be clearly readable; upload both sides if needed (one PDF).",
+  address_proof: "Accepted: Aadhaar card, Voter ID, Driving Licence, Passport, or a recent utility bill / bank statement (within 3 months) in your name. The full address must be readable.",
+};
+
 export const latestPhoto = <T extends { kind: string; uploaded_at?: string | null }>(docs: T[]) =>
   docs.filter((d) => d.kind === "photo").sort((a, b) => String(b.uploaded_at ?? "").localeCompare(String(a.uploaded_at ?? "")))[0];

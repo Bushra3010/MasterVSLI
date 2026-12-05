@@ -10,6 +10,7 @@ import { getSession, isAdmin } from "@/lib/session";
 import type { Appraisal, AuditRow, Branch, LeaveRequest, Letter, PayrollRow, StaffAttendance, StaffAttStatus } from "@/lib/types";
 import { saveRowAction } from "../../../crm-actions";
 import { saveStaffAction } from "../../../actions";
+import { StaffLoginButton } from "./staff-login";
 import { addLeaveAction, addTaskAction, decideLeaveAction, markPayrollPaidAction, markStaffAttendanceAction, toggleTaskAction } from "../../../module-actions";
 
 /** The staff record, laid out like ERP 360's record pages: one tab per part of the staff member. */
@@ -183,6 +184,7 @@ export async function StaffRecord({ id, initial }: { id: string; initial?: strin
       >
         <a href={`/documents?subject=staff:${s.id}`} className="btn-ghost py-1 text-xs">Issue letter</a>
         <Link href={`/documents?template=payslip&subject=staff:${s.id}`} className="btn-ghost py-1 text-xs">Payslip</Link>
+        {admin && <StaffLoginButton staffId={s.id} hasLogin={Boolean(s.user_id)} />}
       </RecordHeader>
 
       {/* The editable parts (Personal Information, Employment) are one form: saveStaffAction rebuilds the whole staff row. */}

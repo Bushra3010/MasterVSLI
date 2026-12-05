@@ -71,7 +71,7 @@ export function CorporateLite({ clients }: { clients: Client[] }) {
             required rows={2} maxLength={2000} placeholder="Enter key technical knowledge and major projects done" />
         </FormGrid>
       </FormGroup>
-      <FormGroup title="Corporate HR contacts">
+      <FormGroup title="Corporate referrals">
         <input type="hidden" name="hr_rows" value={rows.map((_, i) => i).join(",")} />
         <div className="overflow-x-auto">
           <table className="grid-edit min-w-[60rem]">
@@ -94,7 +94,7 @@ export function CorporateLite({ clients }: { clients: Client[] }) {
               ))}
             </tbody>
           </table>
-          <datalist id="hr-role-list">{["HR", "Manager"].map((o) => <option key={o} value={o} />)}</datalist>
+          <datalist id="hr-role-list">{["HR", "Senior Recruiter", "Junior Recruiter", "Manager", "Technical Manager"].map((o) => <option key={o} value={o} />)}</datalist>
         </div>
         <button type="button" onClick={() => setRows((x) => [...x, { role: "", name: "", phone: "", email: "", linkedin: "" }])} className="mt-2 rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]">+ Add row</button>
       </FormGroup>

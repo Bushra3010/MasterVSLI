@@ -1,5 +1,8 @@
 "use server";
 
+import { templateMeta } from "@/lib/letters";
+import { todayISO } from "@/lib/format";
+
 import { after } from "next/server";
 import { syncAfterChange } from "@/lib/integrations/zoom-registrants";
 import { revalidatePath } from "next/cache";
@@ -232,6 +235,26 @@ export async function issueLetterAction(form: FormData) {
     redirect(`/documents?template=${encodeURIComponent(template)}${subject ? `&subject=${encodeURIComponent(subject)}` : ""}&error=${encodeURIComponent(msg)}`);
   if (!subject || subject === "staff:" || subject === "student:") back("Pick who the document is for");
   const target = subject.startsWith("staff:") ? { staff_id: subject.slice(6) } : { student_id: subject.replace(/^student:/, "") };
+  const meta = templateMeta(template);
+  for (const f of meta?.fields ?? []) {
+    if (f.required && !data[f.key]) back(`Enter the ${f.label.toLowerCase()}.`);
+    if (f.options && data[f.key] && !f.options.includes(data[f.key])) back(`Choose a ${f.label.toLowerCase()} from the list.`);
+  }
+  if (data.start && data.end && data.end < data.start) back("The end date can't be before the start date.");
+  // Completion documents are dated on the end date, so they can only be issued once that day has come.
+  if ((template === "training_certificate" || template === "internship_completion") && data.end && data.end > todayISO())
+    back(`This ${meta?.title.toLowerCase() ?? "document"} can be issued on or after the end date (${data.end}).`);
+  // ID and visiting cards carry the student's photo, so a card without one could be used by anyone.
+  if ((template === "student_id_card" || template === "visiting_card") && "student_id" in target) {
+    const prof = target.student_id ? await (await getRepo()).profile(target.student_id) : null;
+    if (!prof?.documents.some((x) => x.kind === "photo")) back("Upload the student's photo first (Student → Documents). ID and visiting cards need a photo.");
+  }
+  // Training certificate: the program is always the student's own course.
+  if (meta?.autoProgram && "student_id" in target) {
+    const st = await (await getRepo()).students({ status: "all" }).then((l) => l.find((x) => x.id === target.student_id));
+    if (!st?.course_name) back("This student has no course on their profile. Add the course first, then generate the certificate.");
+    data.programme = st!.course_name!;
+  }
   // A database refusal comes back as a message on the page (and in the logs), not a crashed page.
   let serial: string | undefined;
   try {

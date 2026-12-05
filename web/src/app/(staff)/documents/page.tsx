@@ -9,6 +9,7 @@ import { issueLetterAction } from "../actions";
 import { AddStaffForm } from "@/components/add-staff-form";
 import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { Flash } from "@/components/student360";
+import { StudentProgram } from "./student-program";
 
 export const metadata = { title: "Letters & certificates" };
 
@@ -76,28 +77,45 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         <Card title={`Generate: ${tpl.title}`} icon={<FileText size={15} />}>
           <form action={issueLetterAction}>
             <input type="hidden" name="template" value={tpl.id} />
-            <FormGroup title="Issued to" first>
+            {tpl.autoProgram ? (
               <FormGrid cols={1}>
-                <SelectField label={tpl.audience === "student" ? "Student" : "Staff member"} name="subject" value={subject} required blank="Select…">
-                  {tpl.audience === "student"
-                    ? students.map((s) => <option key={s.id} value={`student:${s.id}`}>{s.full_name} ({s.enrollment_no})</option>)
-                    : staff.map((s) => <option key={s.id} value={`staff:${s.id}`}>{s.full_name} — {s.designation}</option>)}
-                </SelectField>
+                <StudentProgram value={subject} students={students.map((s) => ({ id: s.id, label: `${s.full_name} (${s.enrollment_no})`, program: s.course_name ?? "" }))} />
+                {tpl.fields.map((f) => (
+                  <TextField key={f.key} label={f.label} name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} required={f.required} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} />
+                ))}
               </FormGrid>
-            </FormGroup>
-            {tpl.fields.length > 0 && (
-              <FormGroup title="Letter details">
-                <FormGrid cols={1}>
-                  {tpl.fields.map((f) => (
-                    <TextField key={f.key} label={f.label} name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} />
-                  ))}
-                </FormGrid>
-              </FormGroup>
+            ) : (
+              <>
+                <FormGroup title="Issued to" first>
+                  <FormGrid cols={1}>
+                    <SelectField label={tpl.audience === "student" ? "Student" : "Staff member"} name="subject" value={subject} required blank="Select…">
+                      {tpl.audience === "student"
+                        ? students.map((s) => <option key={s.id} value={`student:${s.id}`}>{s.full_name} ({s.enrollment_no})</option>)
+                        : staff.map((s) => <option key={s.id} value={`staff:${s.id}`}>{s.full_name} — {s.designation}</option>)}
+                    </SelectField>
+                  </FormGrid>
+                </FormGroup>
+                {tpl.fields.length > 0 && (
+                  <FormGroup title="Letter details">
+                    <div className="grid grid-cols-2 gap-3">
+                      {tpl.fields.map((f) => (
+                        <div key={f.key} className={f.half ? "" : "col-span-2"}>
+                          {f.type === "select" ? (
+                            <SelectField label={f.label} name={`d_${f.key}`} options={f.options ?? []} blank="Select…" required={f.required} />
+                          ) : (
+                            <TextField label={f.label} name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} required={f.required} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </FormGroup>
+                )}
+              </>
             )}
             {tpl.audience === "staff" && !staff.length && (
               <p className="mt-3 text-xs text-brand">No staff yet — add the staff member below, then generate the letter.</p>
             )}
-            <FormActions><button className="btn-primary w-full">Generate with QR & serial no.</button></FormActions>
+            <FormActions><button className="btn-primary w-full">{tpl.autoProgram ? `Generate ${tpl.title}` : "Generate with QR & serial no."}</button></FormActions>
           </form>
           {tpl.audience === "staff" && (
             <details open={!staff.length} className="mt-4 border-t border-line pt-3">

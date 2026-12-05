@@ -4,7 +4,9 @@ export interface TemplateMeta {
   id: LetterTemplate;
   title: string;
   audience: "student" | "staff";
-  fields: { key: string; label: string; type?: string; placeholder?: string }[];
+  fields: { key: string; label: string; type?: string; placeholder?: string; required?: boolean; options?: string[]; half?: boolean }[];
+  /** Program name comes from the chosen student's course (shown read-only, saved by the server). */
+  autoProgram?: boolean;
 }
 
 export const TEMPLATES: TemplateMeta[] = [
@@ -18,8 +20,8 @@ export const TEMPLATES: TemplateMeta[] = [
     fields: [
       { key: "role", label: "Internship role", placeholder: "Design Verification Intern" },
       { key: "department", label: "Department", placeholder: "Technology" },
-      { key: "start", label: "Start date", type: "date" },
-      { key: "end", label: "End date", type: "date" },
+      { key: "start", label: "Start date (also the letter date)", type: "date", required: true, half: true },
+      { key: "end", label: "End date", type: "date", half: true },
     ],
   },
   {
@@ -28,31 +30,29 @@ export const TEMPLATES: TemplateMeta[] = [
     audience: "student",
     fields: [
       { key: "role", label: "Internship role", placeholder: "Design Verification Intern" },
-      { key: "start", label: "Start date", type: "date" },
-      { key: "end", label: "End date", type: "date" },
+      { key: "start", label: "Start date", type: "date", required: true, half: true },
+      { key: "end", label: "End date (also the letter date)", type: "date", required: true, half: true },
     ],
   },
   {
     id: "training_certificate",
     title: "Training Completion Certificate",
     audience: "student",
+    autoProgram: true,
     fields: [
-      { key: "programme", label: "Programme title (on the red banner)", placeholder: "VLSI Design Verification Program — blank uses the course name" },
-      { key: "subtitle", label: "Subtitle (gold band)", placeholder: "Advanced Industry-Oriented Training" },
-      { key: "focus", label: "Hands-on experience in", placeholder: "Design Verification — blank uses the course name" },
-      { key: "start", label: "Start date", type: "date" },
-      { key: "end", label: "End date", type: "date" },
-      { key: "grade", label: "Grade (optional)", placeholder: "A" },
+      { key: "start", label: "Start date", type: "date", required: true },
+      { key: "end", label: "End date", type: "date", required: true },
     ],
   },
   {
     id: "placement_confirmation",
-    title: "Placement Confirmation Letter",
+    // Was "Placement Confirmation Letter": only the employer can confirm a placement, so the institute
+    // issues a letter of appreciation instead (same template id, so older letters and serials still work).
+    title: "Letter of Appreciation",
     audience: "student",
     fields: [
-      { key: "company", label: "Company", placeholder: "Qualcomm" },
-      { key: "role", label: "Role", placeholder: "Design Verification Engineer" },
-      { key: "ctc", label: "CTC", placeholder: "12 LPA" },
+      { key: "company", label: "Company", placeholder: "Qualcomm", required: true },
+      { key: "role", label: "Role", placeholder: "Design Verification Engineer", required: true },
       { key: "joining", label: "Joining date", type: "date" },
     ],
   },
@@ -79,8 +79,25 @@ export const TEMPLATES: TemplateMeta[] = [
       { key: "tax", label: "Professional tax", type: "number" },
     ],
   },
-  { id: "service_agreement", title: "Service Agreement", audience: "staff", fields: [{ key: "term", label: "Term", placeholder: "24 months" }] },
-  { id: "experience_letter", title: "Experience Letter", audience: "staff", fields: [{ key: "relieving", label: "Relieving date", type: "date" }] },
+  {
+    id: "service_agreement",
+    title: "Service Agreement",
+    audience: "staff",
+    fields: [
+      { key: "term", label: "Term", type: "select", required: true, options: ["6 months", "12 months", "18 months", "24 months", "36 months"] },
+      { key: "start", label: "Start date", type: "date", required: true, half: true },
+      { key: "end", label: "End date", type: "date", required: true, half: true },
+    ],
+  },
+  {
+    id: "experience_letter",
+    title: "Experience Letter",
+    audience: "staff",
+    fields: [
+      { key: "start", label: "Start date", type: "date", required: true, half: true },
+      { key: "end", label: "End date", type: "date", required: true, half: true },
+    ],
+  },
 ];
 
 export const templateMeta = (id: string) => TEMPLATES.find((t) => t.id === id);

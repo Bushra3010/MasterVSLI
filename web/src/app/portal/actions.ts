@@ -11,7 +11,8 @@ import { requireStudent } from "@/lib/session";
 import type { DriveResponseValue } from "@/lib/types";
 import { todayISO } from "@/lib/format";
 
-export async function respondAction(driveId: string, response: DriveResponseValue, form?: FormData) {
+/** Saves one drive answer for the signed-in student; returns an error code (see the drives page) or null. */
+async function saveDriveAnswer(driveId: string, response: DriveResponseValue, resumeId: string): Promise<string | null> {
   const s = await requireStudent();
   // Reads and the write use the server's access, always scoped to the signed-in student's own id,
   // after every rule below has been checked (students' row-level permissions made this fragile).
@@ -27,25 +28,41 @@ export async function respondAction(driveId: string, response: DriveResponseValu
     svc.drives(),
   ]);
   const placement = profile?.access.find((a) => a.channel === "placement");
-  if (!profile || profile.student.status !== "active" || !placement?.enabled) redirect("/portal/drives?error=blocked");
+  if (!profile || profile.student.status !== "active" || !placement?.enabled) return "blocked";
   // Placed students are not eligible for further drives.
-  if (placedAt(profile.student, apps as never)) redirect("/portal/drives?error=placed");
+  if (placedAt(profile.student, apps as never)) return "placed";
   // Placement profile is active only after the student accepts the placement terms.
-  if (consent.required) redirect("/portal/drives?error=terms");
+  if (consent.required) return "terms";
   const drive = drives.find((d) => d.id === driveId);
-  if (!drive || drive.status !== "open") redirect("/portal/drives?error=closed");
+  if (!drive || drive.status !== "open") return "closed";
   await svc.respond(driveId, s.studentId, response);
   // The resume chosen for this drive (only one of the student's own).
-  const resumeId = response === "yes" ? String(form?.get("resume_id") ?? "") : "";
-  if (resumeId) {
+  if (response === "yes" && resumeId) {
     const [own] = await db.select<{ id: string }>("student_resumes", { eq: { id: resumeId, student_id: s.studentId } });
     if (own) await db.update("drive_responses", { drive_id: driveId, student_id: s.studentId }, { resume_id: resumeId });
   }
   // "Yes" → export to the drive's Google Sheet after the answer is saved and the page has answered (best effort;
   // admins can re-sync from the dashboard). Doing it first made "Yes" take many seconds or fail.
   if (response === "yes") after(() => syncDriveToSheet(getServiceRepo(), driveId).then(() => undefined, () => undefined));
+  return null;
+}
+
+/** Form post (works without JavaScript): saves the answer and reloads the drives page. */
+export async function respondAction(driveId: string, response: DriveResponseValue, form?: FormData) {
+  const error = await saveDriveAnswer(driveId, response, response === "yes" ? String(form?.get("resume_id") ?? "") : "");
+  if (error) redirect(`/portal/drives?error=${error}`);
   revalidatePath("/portal", "layout");
   redirect(`/portal/drives?saved=${response}#drive-${driveId}`);
+}
+
+/**
+ * One-click Yes / No from the drives page: the button has already switched in the browser, so this only saves
+ * and refreshes the drives page in place (no redirect, no scroll jump). Returns an error code or null.
+ */
+export async function answerDriveAction(driveId: string, response: "yes" | "no", resumeId: string): Promise<string | null> {
+  const error = await saveDriveAnswer(driveId, response, resumeId);
+  if (!error) revalidatePath("/portal/drives");
+  return error;
 }
 
 export async function changePasswordAction(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {

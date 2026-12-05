@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { isSupabaseConfigured, supabaseServer } from "@/lib/supabase/clients";
 import { ResetForm } from "./reset-form";
+import { TabSignIn } from "@/components/tab-session";
 
 export const metadata = { title: "Set a new password" };
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export default async function ResetPage() {
           <h1 className="mt-3 text-sm font-semibold tracking-wide text-navy uppercase">Set a new password</h1>
           {user?.email && <p className="mt-1 text-xs text-muted">{user.email}</p>}
         </div>
+        <TabSignIn />
         {user ? <ResetForm /> : (
           <div className="space-y-4 text-center text-sm">
             <p className="text-muted">This reset link has expired or was already used.</p>

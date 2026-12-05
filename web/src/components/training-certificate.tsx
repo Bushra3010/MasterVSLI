@@ -85,13 +85,14 @@ const Rule = ({ y, w }: { y: number; w: number }) => (
 function focusOf(course?: string | null) {
   const n = (course ?? "").toLowerCase();
   const known: [string, string][] = [["verification", "Design Verification"], ["physical", "Physical Design"], ["dft", "Design for Testability"], ["analog", "Analog Layout & Design"], ["rtl", "RTL Design"], ["fpga", "FPGA Design"], ["sta", "Static Timing Analysis"]];
+  if (/\b(dv|uvm|systemverilog)\b/.test(n)) return "Design Verification";
   return known.find(([k]) => n.includes(k))?.[1] ?? "VLSI design";
 }
 
 const at = (top: number, extra: CSSProperties = {}): CSSProperties => ({ position: "absolute", left: 0, right: 0, top: `${top / 10}%`, textAlign: "center", lineHeight: 1, whiteSpace: "nowrap", ...extra });
 
-export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal, signature }: {
-  letter: Letter; student: Student | null; course: Course | null; qr: string; seal: string; signature?: string | null;
+export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal, signature, verifyUrl }: {
+  letter: Letter; student: Student | null; course: Course | null; qr: string; seal: string; signature?: string | null; verifyUrl?: string;
 }) {
   const d = l.data;
   const name = s?.full_name ?? "—";
@@ -168,7 +169,7 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
           <Medal x={205} y={680} />
           <Medal x={W - 205} y={680} />
         </svg>
-        <div style={at(746, { fontSize: u(25), fontStyle: "italic", fontWeight: 700 })}>Your dedication and exceptional work are truly commendable.</div>
+        <div style={at(746, { fontSize: u(25), fontStyle: "italic", fontWeight: 700 })}>Their dedication and exceptional work are truly commendable.</div>
 
         {/* Signatory */}
         <div style={{ position: "absolute", left: "8.5%", width: "19%", top: "79%", textAlign: "center", fontWeight: 700, fontSize: u(21), lineHeight: 1.3 }}>
@@ -185,10 +186,10 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
         <img src={seal} alt="MasterVLSI seal" style={{ position: "absolute", left: "31%", top: "79.5%", width: "11%", aspectRatio: "1", objectFit: "contain", mixBlendMode: "multiply" }} />
 
         {/* Certificate number and date */}
-        <div style={{ position: "absolute", left: "49%", top: "84%", fontWeight: 700, fontSize: u(20), lineHeight: 1.6 }}>
+        <div style={{ position: "absolute", left: "48.5%", top: "84%", fontWeight: 700, fontSize: u(20), lineHeight: 1.6 }}>
           <table style={{ borderCollapse: "collapse" }}>
             <tbody>
-              {[["Certificate No.", l.serial_no], ["Date of Issue", fmtDate(l.issued_at)], ...(d.grade ? [["Grade", d.grade]] : [])].map(([k, v]) => (
+              {[["Certificate No.", l.serial_no], ["Date of Issue", fmtDate(d.end || l.issued_at)], ...(d.grade ? [["Grade", d.grade]] : [])].map(([k, v]) => (
                 <tr key={k}><td style={{ paddingRight: u(14) }}>{k}</td><td style={{ paddingRight: u(10) }}>:</td><td>{v}</td></tr>
               ))}
             </tbody>
@@ -196,11 +197,13 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
         </div>
 
         {/* Verification QR */}
-        <div style={{ position: "absolute", left: "76.5%", width: "10%", top: "79%", textAlign: "center", fontFamily: "Arial, sans-serif", fontWeight: 600, fontSize: u(18) }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- data: URL QR */}
-          <img src={qr} alt="Verification QR code" style={{ width: "78%", margin: "0 auto", display: "block" }} />
-          <div style={{ marginTop: u(6), whiteSpace: "nowrap" }}>Verify Certificate</div>
-        </div>
+        {verifyUrl && (
+          <div style={at(959, { fontFamily: "Arial, sans-serif", fontSize: u(12), color: "#444" })}>
+            Verify this certificate by scanning the QR code or at {verifyUrl.replace(/^https?:\/\//, "")}
+          </div>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- data: URL QR, explained by the verify line at the bottom */}
+        <img src={qr} alt="Verification QR code — scan to verify" style={{ position: "absolute", left: "78.5%", top: "79%", width: "7%" }} />
       </div>
     </div>
   );

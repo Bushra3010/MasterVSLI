@@ -50,6 +50,18 @@ export async function addResumeAction(form: FormData) {
   const s = await requireStudent();
   const title = str(form, "title");
   if (title.length < 2) back("/portal/resumes", "Give the resume a name.", false);
+  const picked = str(form, "domain");
+  const domain = (picked === "Other" ? str(form, "domain_other") : picked).slice(0, 60);
+  if (picked === "Other" && domain.length < 2) back("/portal/resumes", "Type the subject / domain name for \"Other\".", false);
+  const version = (str(form, "version") || "v1").slice(0, 20);
+  // The same resume name, domain and version can't be added twice (checked before the file is uploaded).
+  const same = (a?: string | null, b?: string | null) => (a ?? "").trim().replace(/\s+/g, " ").toLowerCase() === (b ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const mine = await repo().resumes(s.studentId);
+  if (mine.some((r) => same(r.title, title.slice(0, 80)) && same(r.domain, domain) && same(r.version, version))) {
+    const top = Math.max(1, ...mine.filter((r) => same(r.title, title.slice(0, 80)) && same(r.domain, domain)).map((r) => Number(/(\d+)/.exec(r.version)?.[1] ?? 1)));
+    const n = top + 1;
+    back("/portal/resumes", `You already have "${title.replace(/\s+/g, " ")}" for ${domain || "this domain"} as ${version}. Use the next version (v${n}) for an updated copy, or remove the old one first.`, false);
+  }
   let document_id: string | null = null;
   try {
     document_id = await saveFile(s.studentId, "resume", form.get("file"));
@@ -57,7 +69,7 @@ export async function addResumeAction(form: FormData) {
     back("/portal/resumes", e instanceof Error ? e.message : "Upload failed", false);
   }
   if (!document_id) back("/portal/resumes", "Choose the resume file to upload.", false);
-  await repo().addResume({ student_id: s.studentId, title: title.slice(0, 80), domain: str(form, "domain") || null, version: str(form, "version") || "v1", document_id });
+  await repo().addResume({ student_id: s.studentId, title: title.slice(0, 80), domain: domain || null, version, document_id });
   revalidatePath("/portal", "layout");
   back("/portal/resumes", "Resume added.");
 }
@@ -167,11 +179,13 @@ export async function submitCollegeContactAction(form: FormData) {
   const phone = str(form, "phone");
   if (college_name.length < 3 || contact_name.length < 2) done("Enter the college and the contact person's name.", false);
   if (phone.replace(/\D/g, "").length < 10) done("Enter the contact's 10-digit mobile number.", false);
+  const email = str(form, "email").toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) done("Enter the contact's email ID.", false);
   const { createCollegeRepo } = await import("@/lib/colleges");
   const [st] = await getServiceStore().select<Student>("students", { eq: { id: s.studentId } });
   await createCollegeRepo(getServiceStore()).submit({
     college_name: college_name.slice(0, 160), city: str(form, "city").slice(0, 80) || null, state: null, contact_name: contact_name.slice(0, 120),
-    designation: str(form, "designation") || null, department: str(form, "department").slice(0, 80) || null, phone, email: null,
+    designation: str(form, "designation") || null, department: str(form, "department").slice(0, 80) || null, phone, email: email.slice(0, 160),
     source: st && st.validity_end && st.validity_end < todayISO() ? "alumni" : "student", submitted_by: st ? `${st.full_name} (${st.enrollment_no})` : s.name,
   });
   done("Thank you! The college contact was shared with our college relations team.");

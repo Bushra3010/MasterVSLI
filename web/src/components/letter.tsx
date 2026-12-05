@@ -7,8 +7,9 @@ import { brandingImages } from "@/lib/branding";
 import { fmtDate, inr } from "@/lib/format";
 import { templateMeta } from "@/lib/letters";
 import { TrainingCertificate } from "./training-certificate";
+import { CardPhoto } from "./card-photo";
 import type { Repo } from "@/lib/repo";
-import type { Course, Letter, Staff, Student } from "@/lib/types";
+import { currentDocs, type Course, type Letter, type Staff, type Student } from "@/lib/types";
 
 const INSTITUTE = {
   name: "MasterVLSI",
@@ -32,7 +33,10 @@ export async function loadLetter(repo: Repo, serial: string) {
   const base = process.env.APP_URL || `${proto}://${h.get("host")}`;
   const verifyUrl = `${base}/verify/${letter.serial_no}`;
   const qr = await QRCode.toDataURL(verifyUrl, { margin: 0, width: 220, color: { dark: "#0f2a4a" } });
-  return { letter, student: profile?.student ?? null, course: profile?.course ?? null, staff, verifyUrl, qr, branding };
+  // The newest photo the student uploaded (ID and visiting cards carry it, so the card can't be used by someone else).
+  const photoDoc = currentDocs(profile?.documents ?? []).find((x) => x.kind === "photo");
+  const photo = photoDoc ? `/api/documents/${photoDoc.id}` : null;
+  return { letter, student: profile?.student ?? null, course: profile?.course ?? null, staff, verifyUrl, qr, branding, photo };
 }
 
 function Body({ l, s, c, st }: { l: Letter; s: Student | null; c: Course | null; st: Staff | null }) {
@@ -47,13 +51,18 @@ function Body({ l, s, c, st }: { l: Letter; s: Student | null; c: Course | null;
     case "internship_completion":
       return <>{p(<>This is to certify that <b>{name}</b> has successfully completed an internship as <b>{d.role || "Intern"}</b> with {INSTITUTE.name} from {fmtDate(d.start)} to {fmtDate(d.end)}.</>)}{p(<>During the internship we found them sincere, hard-working and technically sound. We wish them the best in their future endeavours.</>)}</>;
     case "placement_confirmation":
-      return <>{p(<>Dear {name},</>)}{p(<>Congratulations! We are delighted to confirm your placement with <b>{d.company}</b> as <b>{d.role}</b>{d.ctc ? <> at a CTC of <b>{d.ctc}</b></> : null}{d.joining ? <>, joining on {fmtDate(d.joining)}</> : null}.</>)}{p(<>This achievement reflects your hard work during the {c?.name} programme.</>)}</>;
+      return <>
+        {p(<>Dear {name},</>)}
+        {p(<>Congratulations on being placed at <b>{d.company}</b> as a <b>{d.role}</b>{d.joining ? <>, with your joining scheduled for {fmtDate(d.joining)}</> : null}. On behalf of everyone at {INSTITUTE.name}, we are delighted and proud of what you have achieved.</>)}
+        {p(<>Throughout the {c?.name ?? "training"} programme, you showed dedication, consistency and a genuine willingness to learn. The effort you put into every assignment and project is truly commendable, and this placement is a well-deserved result of that hard work.</>)}
+        {p(<>We sincerely appreciate the commitment you brought to the programme. We wish you great success at {d.company} and in your career in the semiconductor industry, and we look forward to hearing about your growth.</>)}
+      </>;
     case "staff_offer":
       return <>{p(<>Dear {name},</>)}{p(<>We are pleased to offer you the position of <b>{d.position || st?.designation}</b> at {INSTITUTE.name}, with an annual CTC of <b>{d.ctc}</b>, effective <b>{fmtDate(d.joining || st?.joining_date)}</b>.</>)}{p(<>Please sign and return a copy of this letter as your acceptance.</>)}</>;
     case "service_agreement":
-      return <>{p(<>This Service Agreement is made between <b>{INSTITUTE.name}</b> (“the Organization”) and <b>{name}</b> (“the Employee”), {st?.designation}, for a term of <b>{d.term || "24 months"}</b> from {fmtDate(st?.joining_date)}.</>)}{p(<>The Employee agrees to the duties, compensation, confidentiality and other terms described in the Organization’s policies for the duration of employment.</>)}</>;
+      return <>{p(<>This Service Agreement is made between <b>{INSTITUTE.name}</b> (“the Organization”) and <b>{name}</b> (“the Employee”), {st?.designation}, for a term of <b>{d.term || "24 months"}</b> from {fmtDate(d.start || st?.joining_date)}{d.end ? <> to {fmtDate(d.end)}</> : null}.</>)}{p(<>The Employee agrees to the duties, compensation, confidentiality and other terms described in the Organization’s policies for the duration of employment.</>)}</>;
     case "experience_letter":
-      return <>{p(<>This is to certify that <b>{name}</b> was employed with {INSTITUTE.name} as <b>{st?.designation}</b> in the {st?.department} department from {fmtDate(st?.joining_date)} to {fmtDate(d.relieving)}.</>)}{p(<>During this tenure, they were dedicated, sincere and competent. We wish them success in all future endeavours.</>)}</>;
+      return <>{p(<>This is to certify that <b>{name}</b> was employed with {INSTITUTE.name} as <b>{st?.designation}</b> in the {st?.department} department from {fmtDate(d.start || st?.joining_date)} to {fmtDate(d.end || d.relieving)}.</>)}{p(<>During this tenure, they were dedicated, sincere and competent. We wish them success in all future endeavours.</>)}</>;
     default:
       return null;
   }
@@ -70,7 +79,7 @@ export function LetterView(props: LetterProps) {
   );
 }
 
-function LetterBody({ letter: l, student: s, course: c, staff: st, qr, branding }: LetterProps) {
+function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl, branding, photo }: LetterProps) {
   const title = templateMeta(l.template)?.title ?? l.template;
   const name = s?.full_name ?? st?.full_name ?? "—";
   // Signature above the line, the round seal stamped over its right end — as on printed Indian certificates.
@@ -104,7 +113,7 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, branding 
   );
 
   if (l.template === "training_certificate")
-    return <TrainingCertificate letter={l} student={s} course={c} qr={qr} seal={seal} signature={branding.signature} />;
+    return <TrainingCertificate letter={l} student={s} course={c} qr={qr} seal={seal} signature={branding.signature} verifyUrl={verifyUrl} />;
 
   if (l.template === "student_id_card" || l.template === "visiting_card")
     return (
@@ -114,9 +123,7 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, branding 
           <div className="ml-auto rounded bg-navy px-2 py-0.5 text-[10px] text-white uppercase">{l.template === "student_id_card" ? "Student ID" : "Visiting card"}</div>
         </div>
         <div className="flex gap-3 p-4">
-          <div className="grid size-20 shrink-0 place-items-center rounded-lg bg-navy-soft text-2xl font-semibold text-navy">
-            {name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
-          </div>
+          <CardPhoto src={photo} name={name} />
           <div className="min-w-0 text-sm">
             <div className="font-semibold text-navy">{name}</div>
             <div className="text-xs text-muted">{l.data.designation || c?.name}</div>
@@ -171,12 +178,18 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, branding 
       {Header}
       <div className="mt-6 flex justify-between text-sm text-muted">
         <span>Ref: {l.serial_no}</span>
-        <span>Date: {fmtDate(l.issued_at)}</span>
+        {/* An internship offer is dated on the day the internship starts, a completion letter on the day it ends. */}
+        <span>Date: {fmtDate((l.template === "internship_offer" && l.data.start) || (l.template === "internship_completion" && l.data.end) || l.issued_at)}</span>
       </div>
       <h1 className="my-6 text-center text-lg font-semibold tracking-wide text-navy uppercase">{title}</h1>
       <div className="text-[15px]"><Body l={l} s={s} c={c} st={st} /></div>
       <p className="mt-6">Regards,<br /><b>{INSTITUTE.name}</b></p>
       {Footer}
+      {l.template === "placement_confirmation" && (
+        <p className="mt-6 border-t border-line pt-3 text-[11px] text-muted italic">
+          This letter is issued by {INSTITUTE.name} to appreciate the trainee&apos;s effort and congratulate them on their placement. Employment terms are as stated in the employer&apos;s official offer letter.
+        </p>
+      )}
     </div>
   );
 }

@@ -161,10 +161,21 @@ def with_edu(form, values):
            "blood_group": "O+", "extra.native_state": "Karnataka", "nationality": "Indian",
            "address.line": "1 E2E Road", "address.city": "Bengaluru", "address.country": "India", "address.state": "Karnataka", "address.pincode": "560001",
            "current.line": "1 E2E Road", "current.city": "Bengaluru", "current.country": "India", "current.state": "Karnataka", "current.pincode": "560001",
-           "admission_date": "2026-01-01", "payment_plan": "1"}
+           "admission_date": "2026-01-01", "payment_plan": "1",
+           "alt_phone": "9000000010", "native_place": "Mysuru", "extra.native_district": "Mysuru", "languages": "English, Kannada", "linkedin": "NA",
+           "emergency.name": "E2E Guardian", "emergency.phone": "9000000011", "career_objective": "To work in ASIC design verification.",
+           "ci.department": "ECE", "ci.hod": "Dr HOD", "ci.tpo": "Mr TPO", "ci.faculty": "Ms Faculty",
+           "co.employee_id": "E2E-1", "co.tech_knowledge": "UVM", "co.department": "DV", "co.hr_name": "E2E HR", "co.hr_contact": "9000000012",
+           "co.manager_name": "E2E Manager", "co.manager_contact": "9000000013"}
     for k, v in ess.items():
         if k in form["names"] and k not in out and not (cur.get(k) or "").strip():
             out[k] = v
+    for i in range(6):
+        if f"bgv.{i}.level" in form["names"]:
+            for k, v in (("faculty", f"Prof Ref {i}"), ("designation", "Professor"), ("college", "E2E College"), ("department", "ECE"), ("phone", f"98765432{i:02d}"), ("email", f"ref{i}@college.example")):
+                name = f"bgv.{i}.{k}"
+                if name not in out and not (cur.get(name) or "").strip():
+                    out[name] = v
     for k in ("course_id", "validity_months", "branch_id"):
         sel = form["selects"].get(k)
         opts = [o for o in (sel or {}).get("options", []) if o]
@@ -212,6 +223,11 @@ def submit(path, cookie, form, values=None, button=None, files=None):
 def check(name, ok, detail=""):
     results.append((name, bool(ok), detail))
     print(("PASS " if ok else "FAIL ") + name + (f"  — {detail}" if detail and not ok else ""))
+
+
+def err(html):
+    m = re.search(r'role="(?:alert|status)"[^>]*>([^<]{3,400})', html or "")
+    return m.group(1) if m else ""
 
 
 def text(html):
@@ -263,6 +279,13 @@ _, _, prof = get(SP, ADMIN)
 t = text(prof)
 for needle in ["JNTU Hyderabad", "8.1 CGPA", "E2E Father", "Hyderabad", "English, Hindi, Telugu", "Eligible"]:
     check(f"profile shows '{needle}'", needle in t)
+
+# 3b. experienced student must give job details; career objective box is on the form
+_, _, html = get(SP + "/edit", ADMIN)
+f = find_form(html, must=["full_name", "edu.0.institution"])
+check("career objective box on the profile form", 'id="career_objective"' in html)
+s, loc, body = submit(SP + "/edit", ADMIN, f, with_edu(f, {"pro.working_status": "Experienced", "emp.0.company": "Acme", "emp.0.designation": "", "emp.0.from": ""}))
+check("experienced without job details is refused", f"/students/{new_id}?saved" not in (loc or "") and "Employment history" in text(body), f"status {s} loc {loc}")
 
 # 4. expiry job (daily cron) -> 30-day reminder recorded for this student
 s, _, raw = http("POST", "/api/cron/expiry", "", headers={"authorization": "Bearer e2e-secret"})
@@ -351,7 +374,10 @@ if loc:
     _, _, html = get(loc, ADMIN)
     check("payslip renders net pay", "Net payable" in html)
 _, _, html = get(f"/documents?template=training_certificate&subject=student:{new_id}", ADMIN)
+check("certificate form: program auto from student, only start/end asked", 'id="program_name"' in html and "d_programme" not in html and "d_grade" not in html and "d_subtitle" not in html)
 s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]))
+check("certificate refused without dates", "/documents/MV-CRT-" not in (loc or ""), f"loc {loc}")
+s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]), {"d_start": "2026-06-01", "d_end": "2026-11-30"})
 check("letters: certificate issued", "/documents/MV-CRT-" in loc, f"loc {loc}")
 serial = loc.rsplit("/", 1)[-1]
 _, _, html = get(f"/verify/{serial}", "")
@@ -415,11 +441,20 @@ for tpl in TEMPLATES:
     for name, _, typ in f["fields"]:
         if name and name.startswith("d_"):
             vals[name] = {"date": "2026-12-01", "month": "2026-11", "number": "1000"}.get(typ, "Sample value")
+    for name, sel in f["selects"].items():
+        if name.startswith("d_"):
+            vals[name] = next(o for o in sel["options"] if o)
+    who = ("E2E Student", "E2E Staff")
+    if tpl in ("student_id_card", "visiting_card"):
+        # Cards carry the student's photo: refused for the new student (no photo), issued for a seeded student with one.
+        s, loc, _ = submit("/documents", ADMIN, f, vals)
+        check(f"{tpl} refused without a photo", "error=" in (loc or "") and "photo" in urllib.parse.unquote(loc or ""), loc)
+        vals["subject"], who = "student:s-002", ("Adarsh Hullur",)
     s, loc, _ = submit("/documents", ADMIN, f, vals)
     ok = "/documents/MV-" in loc
     if ok:
         st, _, html = get(loc, ADMIN)
-        ok = st == 200 and ("E2E Student" in html or "E2E Staff" in html)
+        ok = st == 200 and any(w in html for w in who)
     check(f"letter template {tpl}", ok, f"loc {loc}")
 
 # 14. Zoom + TeamViewer feeds for the new student
@@ -694,8 +729,9 @@ check("daily job doesn't backdate rent arrears before the tenancy was added", re
 # 22. training certificate carries the training start and end dates
 _, _, html = get(f"/documents?template=training_certificate&subject=student:{new_id}", ADMIN)
 f = find_form(html, must=["template", "subject", "d_start", "d_end"])
-s, loc, _ = submit("/documents", ADMIN, f, {"d_start": "2026-06-01", "d_end": "2026-11-30", "d_grade": "A"})
+s, loc, _ = submit("/documents", ADMIN, f, {"d_start": "2026-06-01", "d_end": "2026-11-30"})
 _, _, html = get(loc, ADMIN)
+check("certificate program is the student's course", "Verification" in text(html))
 check("training certificate shows from/to dates", "/documents/MV-CRT-" in loc and re.search(r"from\s*01 Jun 2026\s*to\s*30 Nov 2026", text(html), re.I) is not None, text(html)[:300])
 
 # 23. drive sheet download, "No" answer, ambassador rewards, per-student report
@@ -739,16 +775,19 @@ check("edit page has all states and union territories", "Ladakh" in html and "Pu
 f = find_form(html, must=["full_name", "edu.0.board"])
 s, loc, body = submit(CS + "/edit", ADMIN, f, with_edu(f, {
     "edu.0.board": "State Board (Karnataka)", "edu.0.institution": "E2E High School", "edu.0.start": "2015", "edu.0.end": "2016", "edu.0.year": "2016", "edu.0.score": "92%", "edu.0.state": "Karnataka",
+    "edu.1.start": "2016", "edu.1.end": "2018", "edu.1.year": "2018",
     "edu.2.board": "VTU", "edu.2.stream": "ECE", "edu.2.institution": "E2E Engineering College", "edu.2.start": "2018", "edu.2.end": "2022", "edu.2.year": "2022", "edu.2.score": "8.4", "edu.2.state": "Karnataka",
     "phone": "9000099999", "extra.phone_whatsapp": "on", "address.line": "1 Lake Road", "address.city": "Mysuru", "address.state": "Karnataka",
     "extra.current_same": None, "current.line": "22 PG Hostel", "current.city": "Bengaluru", "current.state": "Karnataka",
     "ref.zoom": "e2e.zoom@example.com", "ref.biometric": "E2E-BIO-77", "ref.teamviewer": "TV-E2E-1",
-    "pro.working_status": "Working", "pro.company": "ABC Technologies", "before.designation": "Graduate Engineer", "before.from": "2024-07", "before.to": "2026-01", "before.location": "Bengaluru",
+    "pro.working_status": "Working", "pro.company": "ABC Technologies",
+    "emp.0.company": "ABC Technologies", "emp.0.designation": "Graduate Engineer", "emp.0.department": "DV", "emp.0.domain": "ASIC", "emp.0.employee_id": "ABC-1",
+    "emp.0.location": "Bengaluru", "emp.0.from": "2024-07", "emp.0.to": "2026-01", "emp.0.ctc": "6", "emp.0.reason": "Training", "before.designation": "Graduate Engineer", "before.from": "2024-07", "before.to": "2026-01", "before.location": "Bengaluru",
     "after.status": "Placed", "after.company": "Meta", "after.designation": "Design Engineer", "after.package": "50 LPA", "after.doj": "2026-12-07", "after.hr_name": "John Mathew", "after.hr_email": "john@example.com", "after.location": "Bengaluru",
     "contact.0.position": "TPO", "contact.0.name": "Mr Suresh", "contact.0.phone": "9988776655", "contact.0.email": "tpo@college.example",
     "contact.1.position": "HOD", "contact.1.name": "Dr Anil Kumar", "contact.1.phone": "9876543210",
 }))
-check("enhanced profile saves", s in (302, 303, 307) and "saved=1" in loc, f"status {s} loc {loc} {text(body)[:300]}")
+check("enhanced profile saves", s in (302, 303, 307) and "saved=1" in loc, f"status {s} loc {loc} {err(body)}")
 _, _, html = get(loc or CS, ADMIN)
 t = text(html)
 for needle in ["State Board (Karnataka)", "2015", "VTU", "8.4", "22 PG Hostel", "WhatsApp", "e2e.zoom@example.com", "E2E-BIO-77", "TV-E2E-1",
@@ -782,7 +821,7 @@ check("student can open My Profile", s == 200 and final == "/portal/profile" and
 check("student form hides office-only fields", 'name="ref.zoom"' not in html and 'name="validity_end"' not in html and 'name="after.company"' not in html)
 f = find_form(html, must=["full_name", "family.father_name"])
 s, _, body = submit("/portal/profile", STU, f, with_edu(f, {"family.father_name": "E2E Father Self", "edu.2.institution": "E2E Self College"}))
-check("student saves own profile", "The office will review" in body, text(body)[:200])
+check("student saves own profile", "The office will review" in body, err(body))
 _, _, html = get("/students/s-002", ADMIN)
 check("office sees the student's update and it needs verification", "E2E Father Self" in html and "Profile not verified" in text(html))
 

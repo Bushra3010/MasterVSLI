@@ -4,7 +4,7 @@ import { Camera, FileUp } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FormActions, FormGrid, FormGroup, SelectField } from "@/components/form-sections";
-import { DOC_KINDS } from "@/lib/types";
+import { DOC_HINTS, DOC_KINDS, SINGLE_DOC_KINDS } from "@/lib/types";
 
 type UploadState = { ok: true } | { ok: false; message: string } | null;
 
@@ -43,6 +43,7 @@ export function UploadForm({ action, stage, kinds = Object.keys(DOC_KINDS) }: { 
   // The form still posts to the server action (works without JavaScript); with JavaScript, onSubmit first
   // sends the file straight to storage and then posts only its path.
   const [served, run, posting] = useActionState(action, null);
+  const [kind, setKind] = useState(kinds[0]);
   const [local, setLocal] = useState<UploadState>(null);
   const [sending, setSending] = useState(false);
   const state = local ?? served;
@@ -68,10 +69,13 @@ export function UploadForm({ action, stage, kinds = Object.keys(DOC_KINDS) }: { 
     if (state?.ok) ref.current?.reset();
   }, [state]);
   return (
-    <form ref={ref} action={run} onSubmit={onSubmit} className="mt-3 border-t border-line pt-3">
+    <form ref={ref} action={run} onSubmit={onSubmit} onReset={() => setKind(kinds[0])} className="mt-3 border-t border-line pt-3">
       <FormGroup title="Upload a document" first>
         <FormGrid cols={1}>
-          <SelectField label="Document type" name="kind" aria-label="Document type" value={kinds[0]} options={kinds.map((k) => [k, DOC_KINDS[k]] as const)} />
+          <div>
+            <SelectField label="Document type" name="kind" aria-label="Document type" value={kinds[0]} options={kinds.map((k) => [k, DOC_KINDS[k]] as const)} onValue={setKind} />
+            {DOC_HINTS[kind] && <p className="mt-1 rounded-md bg-[#eef5fc] px-2.5 py-1.5 text-[12px] text-[#23354b]">{DOC_HINTS[kind]}{SINGLE_DOC_KINDS.includes(kind) ? " Uploading again replaces the previous one." : ""}</p>}
+          </div>
           <div>
             <label className="label" htmlFor={`${uid}-file`}>File</label>
             <input id={`${uid}-file`} name="file" type="file" required aria-label="File" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" />
