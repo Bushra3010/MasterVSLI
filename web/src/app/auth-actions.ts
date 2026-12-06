@@ -21,8 +21,13 @@ export async function signIn(_: unknown, form: FormData) {
 }
 
 export async function signOut() {
-  if (!isSupabaseConfigured()) (await cookies()).delete(DEMO_COOKIE);
-  else await (await supabaseServer()).auth.signOut();
+  const jar = await cookies();
+  if (!isSupabaseConfigured()) jar.delete(DEMO_COOKIE);
+  else {
+    // Ends the session on Supabase; if that call fails (expired token, network), the cookies are still removed below.
+    try { await (await supabaseServer()).auth.signOut({ scope: "local" }); } catch {}
+    for (const c of jar.getAll()) if (c.name.startsWith("sb-")) jar.delete(c.name);
+  }
   redirect("/login");
 }
 

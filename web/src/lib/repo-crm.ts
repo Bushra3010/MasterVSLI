@@ -32,7 +32,9 @@ export const EDITABLE: Partial<Record<TableName, string[]>> = {
   clients: ["name", "contact_person", "email", "phone", "gstin", "kind", "city", "state"],
   projects: ["client_id", "name", "status", "start_date", "end_date", "hourly_rate"],
   timesheets: ["project_id", "staff_id", "work_date", "hours", "note"],
-  hr_contacts: ["full_name", "designation", "department", "phone", "email", "linkedin", "city", "current_company", "company_type", "joined_on", "reference_note"],
+  // Every field the HR record's edit form shows (the permanent HR ID and stage are not edited there).
+  hr_contacts: ["full_name", "designation", "department", "phone", "email", "linkedin", "city", "current_company", "company_type", "joined_on", "reference_note",
+    "personal_email", "previous_company", "preferred_contact", "source", "introduced_by", "assigned_to", "alt_assigned_to", "relationship_status", "hiring_status"],
   hr_company_history: ["hr_id", "company", "designation", "from_date", "to_date"],
   hr_calls: ["hr_id", "call_date", "activity", "outcome", "remarks"],
   course_modules: ["course_id", "seq", "name", "total_videos"],

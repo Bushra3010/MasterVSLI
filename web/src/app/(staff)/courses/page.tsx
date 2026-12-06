@@ -27,7 +27,8 @@ export default async function CoursesPage() {
       </FormGroup>
       <FormGroup title="Duration & fee">
         <FormGrid cols={3}>
-          <TextField label="Duration (months)" name="duration_months" type="number" value={c ? c.duration_months : 6} />
+          <TextField label="Compulsory duration (months)" name="duration_months" type="number" value={c ? c.duration_months : 6} hint="The course itself" />
+          <TextField label="Complimentary (months)" name="complimentary_months" type="number" min={0} max={12} value={c ? Math.max(0, (c.validity_months ?? c.duration_months) - c.duration_months) : 0} hint="Extra months given only for good conduct; can be cancelled" />
           <TextField label="Fee (₹)" name="fee" type="number" value={c?.fee} required={!c} />
         </FormGrid>
       </FormGroup>
@@ -72,17 +73,17 @@ export default async function CoursesPage() {
           empty="No courses yet."
           columns={[
             { key: "code", label: "Code" }, { key: "name", label: "Course" }, { key: "duration", label: "Duration (months)", align: "right" },
-            { key: "validity", label: "Validity (months)", align: "right" }, { key: "fee", label: "Fee", align: "right" },
+            { key: "validity", label: "Validity (compulsory + complimentary)", align: "right" }, { key: "fee", label: "Fee", align: "right" },
             { key: "batches", label: "Batches", align: "right" }, { key: "students", label: "Active students", align: "right" },
           ]}
           rows={courses.map((c) => ({
             key: c.id,
-            values: [c.code, c.name, c.duration_months, c.duration_months, c.fee, batches.filter((b) => b.course_id === c.id).length, students.filter((s) => s.course_id === c.id && s.status === "active").length],
+            values: [c.code, c.name, c.duration_months, c.validity_months ?? c.duration_months, c.fee, batches.filter((b) => b.course_id === c.id).length, students.filter((s) => s.course_id === c.id && s.status === "active").length],
             cells: [
               <Link key="c" href={`/courses/${c.id}`} className="font-medium text-navy hover:text-brand">{c.code}</Link>,
               <Link key="n" href={`/courses/${c.id}`} className="text-navy hover:text-brand">{c.name}</Link>,
               c.duration_months,
-              c.duration_months,
+              (c.validity_months ?? c.duration_months) > c.duration_months ? `${c.duration_months} + ${(c.validity_months ?? c.duration_months) - c.duration_months}` : c.duration_months,
               inr(c.fee),
               batches.filter((b) => b.course_id === c.id).length,
               students.filter((s) => s.course_id === c.id && s.status === "active").length,

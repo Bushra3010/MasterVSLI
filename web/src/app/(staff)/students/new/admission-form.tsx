@@ -146,7 +146,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                     </div>
                   </FormGrid>
                   <p className="mt-2 text-xs text-muted">
-                    Validity: {course?.duration_months ?? "—"} months from admission (the course duration). Expiry reminders go out 30, 15, 7 and 1 day before.
+                    Validity: {course ? `${course.duration_months} months compulsory${(course.validity_months ?? course.duration_months) > course.duration_months ? ` + ${(course.validity_months ?? course.duration_months) - course.duration_months} months complimentary (for good conduct; can be cancelled)` : ""}` : "—"} from admission. Expiry reminders go out 30, 15, 7 and 1 day before.
                   </p>
                 </FormGroup>
                 <FormGroup title="Source & counsellor">

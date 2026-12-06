@@ -98,6 +98,9 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
             )}
             {error === "group" && <p role="alert" className="mt-2 rounded-[5px] bg-red-50 p-2 text-xs text-red-700">The group link hasn&apos;t been set up yet. Please contact the placement team.</p>}
             {error === "terms" && <p role="alert" className="mt-2 rounded-[5px] bg-red-50 p-2 text-xs text-red-700">Accept the placement terms first.</p>}
+            {error === "fees" && <p role="alert" className="mt-2 rounded-[5px] bg-red-50 p-2 text-xs text-red-700">The placement group opens once the required share of your course fee is paid. Please clear the dues.</p>}
+            {error === "placed" && <p role="alert" className="mt-2 rounded-[5px] bg-red-50 p-2 text-xs text-red-700">You are already placed, so the placement group is closed for your account.</p>}
+            {error === "blocked" && <p role="alert" className="mt-2 rounded-[5px] bg-red-50 p-2 text-xs text-red-700">Placement is blocked for your account (profile on hold). Please contact the admin office.</p>}
             <p className="mt-3 flex items-start gap-2 rounded-[5px] bg-amber-50 p-2 text-[11px] text-amber-900"><ShieldCheck size={14} className="shrink-0" /> The group link opens in WhatsApp and is only for MasterVLSI students with an activated Placement Profile. Please don&apos;t share it with anyone.</p>
           </Card>
         </div>

@@ -12,7 +12,23 @@ function toLogin(request: NextRequest) {
   return NextResponse.redirect(new URL("/login", request.url));
 }
 
+/**
+ * Every browser gets a long-lived device id (mvl_dev). The student portal uses it for trusted devices: a new device
+ * puts the profile on hold until a super admin approves it (lib/student-rules).
+ */
 export async function proxy(request: NextRequest) {
+  const res = await route(request);
+  if (!request.cookies.get("mvl_dev")) {
+    const opts = { httpOnly: true, sameSite: "lax" as const, secure: request.nextUrl.protocol === "https:", path: "/" };
+    res.cookies.set("mvl_dev", crypto.randomUUID(), { ...opts, maxAge: 2 * 365 * 86400 });
+    // Pages see the new id on this same request; this marks it as just issued, so it is only checked once the
+    // browser sends it back (a browser that never keeps cookies isn't taken for a new device on every page).
+    res.cookies.set("mvl_dev_new", "1", { ...opts, maxAge: 5 });
+  }
+  return res;
+}
+
+async function route(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isPublic = PUBLIC.some((p) => pathname.startsWith(p));
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

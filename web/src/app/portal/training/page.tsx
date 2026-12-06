@@ -72,7 +72,7 @@ export default async function PortalTraining() {
             <Field label="Working status" value={st.professional?.working_status ?? "—"} />
             <Field label="Company" value={st.professional?.company ?? "—"} />
             <Field label="Designation" value={before?.designation ?? "—"} />
-            <Field label="Experience" value={st.professional?.total_exp ?? "—"} />
+            <Field label="Experience" value={st.professional?.working_status === "Fresher" ? "—" : st.professional?.total_exp ?? "—"} />
           </div>
         </Card>
       </div>

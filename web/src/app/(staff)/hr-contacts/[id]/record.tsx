@@ -7,8 +7,9 @@ import { RecordForm, RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/com
 import { Flash } from "@/components/student360";
 import { Badge, PageHeader } from "@/components/ui";
 import { nowMs } from "@/lib/calendar";
-import { fmtDate, istDateTime, todayISO } from "@/lib/format";
-import { createHrRepo, hrReminders, staffRelationships } from "@/lib/hr";
+import { fmtDate, istDateTime, istTime, todayISO } from "@/lib/format";
+import { RequirementForm } from "../requirement-form";
+import { createHrRepo, hrLabel, hrReminders, staffRelationships } from "@/lib/hr";
 import { contributionFor, createHrDriveRepo } from "@/lib/hr-drives";
 import { getRepo } from "@/lib/server";
 import { getStore, requireStaff } from "@/lib/session";
@@ -40,7 +41,7 @@ import {
 } from "@/lib/types";
 import { deleteRowAction, saveRowAction } from "../../crm-actions";
 import {
-  addFeedbackAction, addRequirementAction, changeCompanyAction, closeFeedbackAction, completeTaskAction,
+  addFeedbackAction, changeCompanyAction, closeFeedbackAction, completeTaskAction,
   logContactAction, moveHrStageAction, setRequirementStatusAction,
 } from "../actions";
 import { chip, ReferenceNote } from "../tabs";
@@ -171,9 +172,12 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
   const stage = hr.stage ?? "new_hr";
 
   const stints = history.filter((h) => h.hr_id === id).sort((a, b) => (b.from_date ?? "").localeCompare(a.from_date ?? ""));
-  const myCalls = calls.filter((x) => x.hr_id === id);
+  // Newest first: several entries on the same day are ordered by when they were recorded.
+  const newestFirst = <T extends { created_at?: string | null }>(a: T, b: T, day: (x: T) => string | null | undefined) =>
+    (day(b) ?? "").localeCompare(day(a) ?? "") || (b.created_at ?? "").localeCompare(a.created_at ?? "");
+  const myCalls = calls.filter((x) => x.hr_id === id).sort((a, b) => newestFirst(a, b, (x) => x.call_date));
   const myReqs = reqs.filter((r) => r.hr_id === id);
-  const myFeedback = feedback.filter((x) => x.hr_id === id);
+  const myFeedback = feedback.filter((x) => x.hr_id === id).sort((a, b) => newestFirst(a, b, (x) => x.created_at?.slice(0, 10)));
   const mySubs = subs.filter((s) => s.hr_id === id);
   // Drives this HR runs, and drives at any company they have worked for.
   const key = (x?: string | null) => (x ?? "").toLowerCase().split(" ")[0];
@@ -185,7 +189,6 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
   const interested = (driveId: string) => responses.filter((r) => r.drive_id === driveId && r.response === "yes").length;
   const rels = staffRelationships(calls, id);
   const rem = hrReminders({ contacts, calls, history, drives, reqs, subs, feedback, apps, today, nowMs: nowMs() }).filter((r) => r.hr_id === id);
-  const vacancies = myReqs.reduce((a, r) => a + Number(r.vacancies), 0);
   const profile = [hr.full_name, hr.designation, hr.department, hr.city, hr.current_company, hr.company_type, hr.phone, hr.email, hr.linkedin, hr.preferred_contact, hr.source, hr.assigned_to];
   const completion = (100 * profile.filter(Boolean).length) / profile.length;
   const wa = hr.phone ? `https://wa.me/${hr.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}` : null;
@@ -206,7 +209,10 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
   );
 
   const requirementRows = (withAction: boolean) => myReqs.map((r) => [
-    r.role, r.vacancies, r.expected_period ?? fmtDate(r.expected_date), r.qualification, r.package, r.location, r.assigned_to,
+    r.role, r.company, r.package,
+    [fmtDate(r.expected_date), r.interview_to && r.interview_to !== r.expected_date ? fmtDate(r.interview_to) : null].filter(Boolean).join(" – ") || r.expected_period,
+    r.interview_mode, [r.qualification, r.branches, r.domain].filter(Boolean).join(" · "),
+    r.passout_from ? `${r.passout_from}–${r.passout_to ?? ""}` : null, r.experience, r.assigned_to,
     <Badge key="s" tone={requirementTone(r.status)}>{REQUIREMENT_STATUSES.find(([x]) => x === r.status)?.[1] ?? r.status}</Badge>,
     ...(withAction ? [r.status !== "confirmed" ? (
       <form key="c" action={setRequirementStatusAction.bind(null, r.id, "confirmed")}>
@@ -222,7 +228,7 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
     ...(withLink ? [<Link key="l" href={`/hr-contacts?tab=drives&drive=${d.id}`} className="text-xs text-brand underline">Configure</Link>] : []),
   ]);
   const feedbackRows = (withAction: boolean) => myFeedback.map((x) => [
-    fmtDate(x.created_at), x.drive_id ? drives.find((d) => d.id === x.drive_id)?.company : null,
+    <span key="d">{fmtDate(x.created_at)}{x.created_at ? <span className="block text-[11px] text-muted">{istTime(x.created_at)}</span> : null}</span>, x.drive_id ? drives.find((d) => d.id === x.drive_id)?.company : null,
     <Badge key="s" tone={sentimentTone(x.sentiment)}>{SENTIMENTS.find(([s]) => s === x.sentiment)?.[1]}</Badge>,
     x.feedback, x.action, x.assigned_to, fmtDate(x.due_on),
     <Badge key="st" tone={x.status === "closed" ? "green" : x.status === "in_progress" ? "blue" : "amber"}>{x.status === "in_progress" ? "In progress" : x.status === "closed" ? "Closed" : "Open"}</Badge>,
@@ -403,7 +409,7 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
           </SummaryCard>
           <SummaryCard title={`Profile completion · ${Math.round(completion)}%`}>
             <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#c65d25]" style={{ width: `${completion}%` }} /></div>
-            <p className="text-[13px]">Conversations <b>{myCalls.length}</b> · Requirements <b>{myReqs.length}</b> ({vacancies} vacancies) · Drives <b>{k.drives}</b></p>
+            <p className="text-[13px]">Conversations <b>{myCalls.length}</b> · Requirements <b>{myReqs.length}</b> · Drives <b>{k.drives}</b></p>
             <p className="text-[13px]">Students interested <b>{k.interested}</b> · Selected <b>{k.selected}</b> · Joined <b>{k.joined}</b></p>
             <p className="text-[13px]">Stage: <b>{hrStageLabel(hr.stage)}</b> · Next follow-up: <b>{hr.next_follow_up ? istDateTime(hr.next_follow_up) : "—"}</b></p>
           </SummaryCard>
@@ -435,17 +441,18 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
             ["Assigned staff", hr.assigned_to], ["Alternative staff", hr.alt_assigned_to],
             ["Relationship status", relLabel], ["Hiring status", hiringLabel(hr.hiring_status)],
             ["Pipeline stage", hrStageLabel(hr.stage)], ["Next action", hr.follow_up_note],
+            ["Reference / hiring insight", hr.reference_note],
           ]} />
         </Block>
         <Block title="Employment history" to="employment">
           <Register
-            head={["Company", "Designation", "Official email", "From", "To", "Status"]}
-            rows={stints.map((h) => [h.company, h.designation, h.official_email, fmtDate(h.from_date), h.to_date ? fmtDate(h.to_date) : "Present", h.to_date ? "Previous" : "Current"])}
+            head={["Company", "Location", "Designation", "Official email", "From", "To", "Status"]}
+            rows={stints.map((h) => [h.company, h.location || (h.to_date ? null : hr.city), h.designation, h.official_email, fmtDate(h.from_date), h.to_date ? fmtDate(h.to_date) : "Present", h.to_date ? "Previous" : "Current"])}
             empty="No employment history recorded."
           />
         </Block>
         <Block title="Hiring requirements" to="requirements">
-          <Register head={["Role", "Vacancies", "Expected", "Qualification", "Package", "Location", "Owner", "Status"]} rows={requirementRows(false)} empty="No hiring requirements recorded." />
+          <Register head={["Role", "Company", "CTC", "Interview", "Mode", "Qualification · branches · domain", "Passout", "Category", "Staff", "Status"]} rows={requirementRows(false)} empty="No hiring requirements recorded." />
         </Block>
         <Block title="Recent conversations" to="conversations">
           <Register head={["Date", "Staff", "Mode", "Outcome", "Discussion"]} rows={myCalls.slice(0, 5).map((x) => [fmtDate(x.call_date), x.by_name, x.mode ?? "call", x.outcome, x.remarks])} empty="No conversations logged yet." />
@@ -461,9 +468,9 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
       <TabPanel id="employment" className="space-y-3">
         <Panel title="Employment & email history">
           <Register
-            head={["#", "Company", "Designation", "Official email", "From", "To", "Duration", "Status", ""]}
+            head={["#", "Company", "Location", "Designation", "Official email", "From", "To", "Duration", "Status", ""]}
             rows={stints.map((h, i) => [
-              i + 1, h.company, h.designation, h.official_email, fmtDate(h.from_date), h.to_date ? fmtDate(h.to_date) : "Present", duration(h.from_date, h.to_date),
+              i + 1, h.company, h.location || (h.to_date ? null : hr.city), h.designation, h.official_email, fmtDate(h.from_date), h.to_date ? fmtDate(h.to_date) : "Present", duration(h.from_date, h.to_date),
               <Badge key="s" tone={h.to_date ? "slate" : "green"}>{h.to_date ? "Previous" : "Current"}</Badge>,
               <form key="d" action={deleteRowAction.bind(null, "hr_company_history", h.id)}><button className="text-xs text-muted underline hover:text-brand">Delete</button></form>,
             ])}
@@ -480,7 +487,8 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
                 <TextField label="Joining date" name="from_date" type="date" required />
                 <TextField label="New designation" name="designation" />
                 <SelectField label="Replacement HR reference" name="replacement_hr_id" blank="Replacement HR at old company…">
-                  {contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
+                  <option value="NA">NA — no replacement HR yet</option>
+                  {contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{hrLabel(x)}</option>)}
                 </SelectField>
                 <TextField label="Location" name="location" />
               </FormGrid>
@@ -491,41 +499,29 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
       </TabPanel>
 
       <TabPanel id="requirements" className="space-y-3">
-        <Panel title={`Hiring requirements (${myReqs.length}) · ${vacancies} expected vacancies`}>
-          <Register head={["Role", "Vacancies", "Expected", "Qualification", "Package", "Location", "Owner", "Status", ""]} rows={requirementRows(true)} empty="No hiring requirements recorded." />
-          <form action={addRequirementAction} className="mt-3 border-t border-[#dce4ed] pt-3">
-            <input type="hidden" name="hr_id" value={hr.id} />
-            {backTo("requirements")}
-            <FormGroup title="Add a hiring requirement" first>
-              <FormGrid cols={4}>
-                <ReadField label="HR">{hr.full_name}{hr.current_company ? ` — ${hr.current_company}` : ""}</ReadField>
-                <TextField label="Role" name="role" required />
-                <TextField label="Vacancies" name="vacancies" type="number" />
-                <SelectField label="Status" name="status" options={REQUIREMENT_STATUSES} />
-                <SelectField label="Owner" name="assigned_to" blank="Owner…">{staffOpts}</SelectField>
-                <TextField label="Expected period" name="expected_period" placeholder="e.g. December" />
-                <TextField label="Expected date" name="expected_date" type="date" />
-              </FormGrid>
-            </FormGroup>
-            <FormGroup title="Candidate profile">
-              <FormGrid cols={4}>
-                <TextField label="Qualification" name="qualification" />
-                <TextField label="Branches" name="branches" />
-                <TextField label="Package" name="package" />
-                <TextField label="Experience" name="experience" />
-                <TextField label="Location" name="location" />
-              </FormGrid>
-            </FormGroup>
-            <FormActions><button className="btn-primary">Add requirement</button></FormActions>
-          </form>
+        <Panel title={`Hiring requirements (${myReqs.length})`}>
+          <Register head={["Role", "Company", "CTC", "Interview", "Mode", "Qualification · branches · domain", "Passout", "Category", "Staff", "Status", ""]} rows={requirementRows(true)} empty="No hiring requirements recorded." />
+          <div className="mt-3 border-t border-[#dce4ed] pt-3">
+            <RequirementForm
+              hidden={<><input type="hidden" name="hr_id" value={hr.id} />{backTo("requirements")}</>}
+              hr={<ReadField label="HR / Recruiter name">{hrLabel(hr)}</ReadField>}
+              company={hr.current_company}
+              owner={hr.assigned_to}
+              staff={staff.map((x) => x.full_name)}
+            />
+          </div>
         </Panel>
       </TabPanel>
 
       <TabPanel id="conversations" className="space-y-3">
         <Panel title={`Communication history (${myCalls.length})`}>
           <Register
-            head={["Date", "Staff", "Mode", "Activity", "Outcome", "Discussion"]}
-            rows={myCalls.map((x) => [fmtDate(x.call_date), x.by_name, <span key="m" className="capitalize">{x.mode ?? "call"}</span>, x.activity, <Badge key="o" tone={outcomeTone(x.outcome)}>{x.outcome ?? "—"}</Badge>, x.remarks])}
+            head={["Date", "Staff", "Mode", "Action taken", "Outcome", "Discussion", "Next follow-up", "Next action"]}
+            rows={myCalls.map((x, i) => [
+              <span key="d" className={i === 0 ? "font-semibold" : ""}>{fmtDate(x.call_date)}{x.created_at ? <span className="block text-[11px] text-muted">recorded {istTime(x.created_at)}</span> : null}{i === 0 && myCalls.length > 1 ? <span className="block text-[11px] text-emerald-700">Latest</span> : null}</span>,
+              x.by_name, <span key="m" className="capitalize">{x.mode ?? "call"}</span>, x.activity, <Badge key="o" tone={outcomeTone(x.outcome)}>{x.outcome ?? "—"}</Badge>, x.remarks,
+              x.next_at ? `${fmtDate(istDateTime(x.next_at).slice(0, 10))} ${istTime(x.next_at)}` : null, x.next_note,
+            ])}
             empty="No conversations logged yet."
           />
           <form action={logContactAction.bind(null, hr.id)} className="mt-3 border-t border-[#dce4ed] pt-3">
@@ -618,7 +614,7 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
         <Panel title="Activity timeline">
           <Register head={["Date", "Activity", "By"]} rows={timeline.map((e) => [dateOf(e.at) ? fmtDate(e.at) : null, e.text, e.by])} empty="Nothing logged yet." />
         </Panel>
-        <ReferenceNote hr={hr} />
+        <ReferenceNote hr={hr} back={`${self}?tab=history`} />
       </TabPanel>
     </RecordTabs>
   );

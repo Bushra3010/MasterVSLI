@@ -15,13 +15,32 @@ export interface StudentExtra {
   native_state?: string;
   /** Branch per education level (key = EDU_ROWS key), e.g. { "B.Tech / B.E": "ECE" }. */
   edu_branch?: Record<string, string>;
+  /** What each education score is out of (key = EDU_ROWS key): "100" (percentage), "10", "4" or "5" (CGPA / GPA). */
+  edu_scale?: Record<string, string>;
   /** Recorded-video learning: when the student started / finished each topic (key = course module id). */
   learning_dates?: Record<string, { start?: string; end?: string }>;
+  /** PG / hostel / rented room the student stays in, and its owner's numbers (for emergencies). */
+  pg?: { stay?: "Yes" | "No"; name?: string; owner?: string; phone?: string; phone_cc?: string; alt?: string; alt_cc?: string; whatsapp?: string; whatsapp_cc?: string };
   alt_whatsapp?: boolean;
   admin_contact?: string;
   current_same?: boolean;
   current_address?: Address;
   complementary_months?: number;
+  /** The complimentary months were taken away (misconduct / office decision): validity is back to the compulsory end. */
+  complimentary_cancelled?: { on: string; by: string; reason: string; months: number };
+  /** Why the profile is on hold, when the ERP or the office put it there. */
+  hold?: { kind: "fees" | "device" | "misconduct" | "admin"; reason: string; on: string; by: string };
+  /** Misconduct recorded by the office (each one puts the profile on hold and cancels the complimentary months). */
+  misconduct?: { on: string; by: string; reason: string }[];
+  /** Placement fee rule for this student (blank = the ERP default in Settings). */
+  placement_rule?: { unlock_pct?: number; hold_days?: number; hold_pct?: number };
+  /** The day placement opened (fee paid reached the unlock %): the hold clock starts here. */
+  placement_unlocked_on?: string;
+  /** A super admin gave a placed student another placement chance (valid for the placements recorded at that time). */
+  placement_reopen?: { on: string; by: string; placed_count: number };
+  /** Devices allowed to open this student's portal, and new devices waiting for super admin approval. */
+  devices?: { id: string; label: string; first_seen: string; approved_by?: string }[];
+  device_requests?: { id: string; label: string; at: string }[];
   /** Validity chosen from the admin list (months); falls back to the course validity. */
   validity_months?: number;
   validity_type?: "fixed" | "extendable";
@@ -107,6 +126,23 @@ export const SCHOOL_BOARDS = [
     "Rajasthan", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"].map((s) => `State Board (${s})`),
 ] as const;
 
+/** Score scales: percentage, Indian CGPA out of 10, US GPA out of 4, GPA out of 5. */
+export const EDU_SCALES: [string, string][] = [["100", "% (out of 100)"], ["10", "CGPA out of 10"], ["4", "GPA out of 4"], ["5", "GPA out of 5"]];
+/** "8.2 / 10", "85 %" — the score with what it is out of. */
+export function scoreWithScale(score?: string | null, scale?: string | null) {
+  if (!score) return "";
+  const s = score.trim();
+  if (!scale || /\/|%|out of/i.test(s)) return s;
+  return scale === "100" ? `${s} %` : `${s} / ${scale}`;
+}
+/** A best guess for older rows saved without a scale: a % sign or a number above 10 means percentage. */
+export function guessScale(score?: string | null) {
+  if (!score) return "";
+  const n = parseFloat(score);
+  if (/%/.test(score) || n > 10) return "100";
+  return Number.isFinite(n) ? "10" : "";
+}
+
 export const EDU_ROWS = [
   { key: "10th", label: "10th", list: "board" },
   { key: "12th / Diploma", label: "12th / PUC", list: "board" },
@@ -188,6 +224,10 @@ export function monthsBetween(from?: string | null, to?: string | null): number 
   }
   return Math.max(0, (ty - fy) * 12 + (tm - fm));
 }
+
+/** Experience to show: a fresher has none, whatever an older record says. */
+export const experienceOf = (pr?: { working_status?: string | null; total_exp?: string | null } | null) =>
+  pr?.working_status === "Fresher" ? "—" : pr?.total_exp || "—";
 
 export const formatExperience = (months: number) =>
   months <= 0 ? "—" : `${Math.floor(months / 12)} yr ${months % 12} mo`;

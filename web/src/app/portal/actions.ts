@@ -31,6 +31,10 @@ async function saveDriveAnswer(driveId: string, response: DriveResponseValue, re
   if (!profile || profile.student.status !== "active" || !placement?.enabled) return "blocked";
   // Placed students are not eligible for further drives.
   if (placedAt(profile.student, apps as never)) return "placed";
+  // Placement opens only once enough of the course fee is paid (Settings → placement fee rule).
+  const { placementGateFor } = await import("@/lib/student-rules");
+  const gate = await placementGateFor(getServiceRepo(), db, s.studentId);
+  if (gate?.reason === "fees") return "fees";
   // Placement profile is active only after the student accepts the placement terms.
   if (consent.required) return "terms";
   const drive = drives.find((d) => d.id === driveId);
@@ -82,6 +86,8 @@ export async function portalUploadAction(_: unknown, form: FormData) {
   const s = await requireStudent();
   const { uploadStudentDocument } = await import("@/lib/documents");
   const { getStudentReadRepo } = await import("@/lib/server");
+  // The photo (ID card, visiting card) is uploaded by the office only.
+  if (String(form.get("kind") ?? "") === "photo") return { ok: false as const, message: "Your photo is uploaded by the institute office. Please contact them to change it." };
   // Writes go through the service role because students have read-only access to their document rows.
   const res = await uploadStudentDocument(await getStudentReadRepo(), s.studentId, form);
   if (res.ok) revalidatePath("/portal", "layout");
@@ -92,6 +98,7 @@ export async function portalUploadAction(_: unknown, form: FormData) {
 export async function portalStageUploadAction(kind: string, name: string, size: number, type: string) {
   const s = await requireStudent();
   const { stageStudentDocument } = await import("@/lib/documents");
+  if (kind === "photo") return { ok: false as const, message: "Your photo is uploaded by the institute office. Please contact them to change it." };
   return stageStudentDocument(s.studentId, kind, name, size, type);
 }
 

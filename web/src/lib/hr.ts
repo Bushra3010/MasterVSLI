@@ -12,6 +12,39 @@ const normLinkedin = (l?: string | null) =>
 const normCompany = (c?: string | null) =>
   (c ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b(pvt|private|ltd|limited|inc|llp|technologies|solutions|india)\b/g, "").replace(/\s+/g, " ").trim();
 
+/** How an HR appears in any picker: "Name (Company)", so two HRs with the same name and title can be told apart. */
+export const hrLabel = (h: { full_name: string; current_company?: string | null }) =>
+  h.current_company ? `${h.full_name} (${h.current_company})` : h.full_name;
+
+/**
+ * The follow-up alarm: one calendar reminder per HR (replaced by the latest follow-up), for the HR's owner (or whoever
+ * logged the call). It goes out by WhatsApp and SMS one day before and 15 minutes before, and shows on the dashboard.
+ */
+async function scheduleFollowUpAlarm(db: Store, hr: HrContact, nextAt: string | null, note: string, by: string) {
+  const href = `/hr-contacts/${hr.id}`;
+  const events = await db.select<{ id: string; linked_href?: string | null; category: string; done: boolean }>("calendar_events", { eq: { linked_href: href } });
+  const open = events.filter((e) => e.category === "follow_up" && !e.done);
+  if (!nextAt) {
+    for (const e of open) await db.remove("calendar_events", { id: e.id });
+    return;
+  }
+  const staff = await db.select<{ id: string; full_name: string; active?: boolean }>("staff", {});
+  const owner = staff.find((x) => x.full_name === hr.assigned_to && x.active !== false) ?? staff.find((x) => x.full_name === by);
+  const now = new Date().toISOString();
+  const event = {
+    title: `Connect with ${hr.full_name}${hr.current_company ? ` (${hr.current_company})` : ""}`,
+    description: [note && `Action: ${note}`, hr.phone && `Phone: ${hr.phone}`, hr.email && `Email: ${hr.email}`].filter(Boolean).join("\n") || null,
+    category: "follow_up", priority: "high", start_at: nextAt, end_at: null, all_day: false,
+    assignee_id: owner?.id ?? null, linked_label: `HR · ${hr.full_name}`, linked_href: href,
+    reminders: ["1d", "15m"], channels: ["dashboard", "whatsapp", "sms"], reminders_sent: [], done: false,
+    created_by: by, updated_at: now,
+  };
+  if (open[0]) {
+    await db.update("calendar_events", { id: open[0].id }, event);
+    for (const e of open.slice(1)) await db.remove("calendar_events", { id: e.id });
+  } else await db.insert("calendar_events", [{ ...event, created_at: now }]);
+}
+
 export interface DuplicateHit {
   hr: HrContact;
   /** Which identifiers matched, for an explanation the user can act on. */
@@ -155,11 +188,16 @@ export function createHrRepo(db: Store) {
       if (input.remarks.trim().length < 3) throw new Error("Write what was discussed");
       const [hr] = await db.select<HrContact>("hr_contacts", { eq: { id } });
       if (!hr) throw new Error("HR not found");
-      await db.insert<HrCall>("hr_calls", [{
+      const call = {
         hr_id: id, call_date: input.callDate && input.callDate <= todayISO() ? input.callDate : todayISO(), mode: input.mode || "call",
         activity: input.activity || "Follow-up", outcome: input.outcome || "Connected",
         remarks: input.remarks.trim().slice(0, 2000), by_name: by, created_at: new Date().toISOString(),
-      }]);
+      };
+      const next = { next_at: input.nextAt ?? null, next_note: input.nextNote?.trim().slice(0, 300) || null };
+      // The follow-up is kept on the conversation too; before the database has those columns, it is kept in the text.
+      await db.insert<HrCall>("hr_calls", [{ ...call, ...next } as HrCall]).catch(() =>
+        db.insert<HrCall>("hr_calls", [{ ...call, remarks: [call.remarks, next.next_at ? `Next follow-up: ${next.next_at}${next.next_note ? ` — ${next.next_note}` : ""}` : ""].filter(Boolean).join("\n") } as HrCall]));
+      await scheduleFollowUpAlarm(db, hr, input.nextAt ?? null, input.nextNote ?? "", by).catch(() => null);
       if (input.stage && input.stage !== hr.stage) await repo.moveStage(id, input.stage, by);
       await db.update<HrContact>("hr_contacts", { id }, {
         next_follow_up: input.nextAt ?? null,

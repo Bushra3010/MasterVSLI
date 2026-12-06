@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { placementGroupUrl } from "@/lib/placement-group";
 import { getServiceRepo } from "@/lib/server";
-import { getSession } from "@/lib/session";
+import { getServiceStore, getSession } from "@/lib/session";
 
 /**
  * "Join Placement Group": for a signed-in student who has accepted the placement terms, records the join
@@ -15,6 +15,10 @@ export async function GET(req: Request) {
   const repo = getServiceRepo();
   const { required } = await repo.consentFor(s.studentId, "placement");
   if (required) return back("?error=terms");
+  // Placed, on hold or fees below the placement unlock %: no placement group either.
+  const { placementGateFor } = await import("@/lib/student-rules");
+  const gate = await placementGateFor(repo, getServiceStore(), s.studentId);
+  if (gate && !gate.open) return back(`?error=${gate.reason ?? "blocked"}`);
   const p = await repo.profile(s.studentId);
   if (p?.student.placement_group !== "added") await repo.updateStudent(s.studentId, { placement_group: "requested" });
   const url = placementGroupUrl();

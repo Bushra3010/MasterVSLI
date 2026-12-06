@@ -75,7 +75,7 @@ export async function driveSheetRows(repo: Repo, responses: { student_id: string
     const all = [
       s.enrollment_no, s.full_name, s.email ?? "", s.phone ?? "", s.gender ?? "",
       deg?.level ?? "", deg?.stream ?? "", deg?.institution ?? "", String(deg?.year_of_passing ?? ""), deg?.score ?? "",
-      pr.working_status ?? "", pr.company ?? "", pr.total_exp ?? "", pr.relevant_exp ?? "", pr.current_ctc ?? "", pr.expected_ctc ?? "",
+      pr.working_status ?? "", pr.company ?? "", (pr.working_status === "Fresher" ? "" : pr.total_exp ?? ""), pr.relevant_exp ?? "", pr.current_ctc ?? "", pr.expected_ctc ?? "",
       pr.notice_period ?? "", pr.preferred_location ?? "", pr.relocate ? "Yes" : "No", pr.interview_mode ?? "",
       p.course?.name ?? "", p.batch?.name ?? "", String(p.attendance.pct), r.updated_at ?? "",
     ];

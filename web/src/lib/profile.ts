@@ -1,4 +1,5 @@
 import "server-only";
+import { isFreeMail } from "./email-rules";
 import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
 import { cleanCc } from "./phone";
@@ -61,9 +62,20 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       if (missing.length) throw new Error(`${ref}: fill in ${missing.join(", ")}.`);
       if ((g(`bgv.${i}.phone`) ?? "").replace(/\D/g, "").length < 10) throw new Error(`${ref}: enter a valid mobile number.`);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: enter a valid official email ID.`);
+      if (isFreeMail(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: the official email ID can't be a personal address (Gmail, Yahoo, Outlook…). Give the college email.`);
     }
   const blanks = ESSENTIAL.filter(([k]) => form.has(k) && !g(k)).map(([, l]) => l);
   if (blanks.length) throw new Error(`Please fill in every required (*) field. Missing — ${blanks.join(", ")}.`);
+  if (form.has("pg.stay")) {
+    if (!g("pg.stay")) throw new Error("PG / hostel: say whether you stay in a PG, hostel or rented room.");
+    if (g("pg.stay") === "Yes") {
+      const missing = ([["pg.name", "PG / hostel name"], ["pg.owner", "owner / landlord name"], ["pg.phone", "owner's mobile"], ["pg.whatsapp", "owner's WhatsApp number"]] as const).filter(([k]) => !g(k)).map(([, l]) => l);
+      if (missing.length) throw new Error(`PG / hostel: fill in ${missing.join(", ")}.`);
+      for (const [k, l] of [["pg.phone", "owner's mobile"], ["pg.alt", "owner's alternate mobile"], ["pg.whatsapp", "owner's WhatsApp number"]] as const)
+        if (g(k) && (g(k) ?? "").replace(/\D/g, "").length < 7) throw new Error(`PG / hostel: enter a valid ${l}.`);
+    }
+  }
+  checkContactsDiffer(g, current.category);
 
   const address = group("address", ["line", "city", "district", "state", "pincode", "country"]);
   const currentSame = on("extra.current_same");
@@ -77,7 +89,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       .map(build)
       .filter(filled);
 
-  const employment: EmploymentRow[] = rowsOf<EmploymentRow>("emp", 8, (i) => ({
+  const parsedEmployment: EmploymentRow[] = rowsOf<EmploymentRow>("emp", 8, (i) => ({
     company: g(`emp.${i}.company`) || undefined,
     designation: g(`emp.${i}.designation`) || undefined,
     department: g(`emp.${i}.department`) || undefined,
@@ -91,6 +103,8 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ctc: g(`emp.${i}.ctc`) || undefined,
     location: g(`emp.${i}.location`) || undefined,
   }), (r) => Boolean(r.company || r.designation || r.from));
+  // A fresher has no job history: rows left over from an earlier "Experienced" are dropped on save.
+  const employment: EmploymentRow[] = g("pro.working_status") === "Fresher" ? [] : parsedEmployment;
 
   const career_gaps: CareerGapRow[] = rowsOf<CareerGapRow>("gap", 5, (i) => ({
     from: g(`gap.${i}.from`) || undefined,
@@ -127,9 +141,19 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
   if (form.has("chr.present") && (g("category") || current.category) === "corporate" && g("pro.working_status") !== "Fresher") {
     const rows = Array.from({ length: 8 }, (_, i) => i).filter((i) => !on(`chr.${i}.remove`) && ["name", "phone", "email", "linkedin"].some((k) => g(`chr.${i}.${k}`)));
     if (!rows.length) throw new Error("Corporate referrals: add at least one contact (HR, recruiter or manager).");
+    // One referral from each company in the employment history.
+    const given = new Set(rows.map((i) => (g(`chr.${i}.company`) ?? "").trim().toLowerCase()));
+    const without = [...new Set(employment.map((r) => (r.company ?? "").trim()).filter(Boolean))].filter((c) => !given.has(c.toLowerCase()));
+    if (without.length) throw new Error(`Corporate referrals: add a contact for ${without.join(", ")} (one referral from each company you worked at).`);
     for (const i of rows) {
       const missing = ([["company", "Company"], ["role", "Role"], ["name", "Name"], ["phone", "Mobile"], ["email", "Email"], ["linkedin", "LinkedIn profile"]] as const).filter(([k]) => !g(`chr.${i}.${k}`)).map(([, l]) => l);
       if (missing.length) throw new Error(`Corporate referral ${i + 1}: fill in ${missing.join(", ")} (type NA if not applicable).`);
+    }
+    for (const i of rows) {
+      const raw = g(`chr.${i}.linkedin`) ?? "";
+      const li = isNA(raw) ? "" : linkedinKey(raw);
+      if (li && !/linkedin\.com\/(in|pub)\/[^/]+/.test(li))
+        throw new Error(`Corporate referral ${i + 1}${g(`chr.${i}.name`) ? ` (${g(`chr.${i}.name`)})` : ""}: enter their LinkedIn profile link, like linkedin.com/in/their-name, or NA.`);
     }
   }
   // Career gaps: any row added needs its start, end and reason.
@@ -164,6 +188,13 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     alt_whatsapp: on("extra.alt_whatsapp"),
     ...whatsappFields(form),
     current_same: currentSame,
+    ...(form.has("pg.stay")
+      ? { pg: g("pg.stay") === "Yes"
+          ? { stay: "Yes" as const, name: g("pg.name") || undefined, owner: g("pg.owner") || undefined,
+              phone: g("pg.phone") || undefined, phone_cc: g("pg.phone_cc") || undefined, alt: g("pg.alt") || undefined, alt_cc: g("pg.alt_cc") || undefined,
+              whatsapp: g("pg.whatsapp") || undefined, whatsapp_cc: g("pg.whatsapp_cc") || undefined }
+          : { stay: "No" as const } }
+      : {}),
     current_address: currentSame ? address : group("current", ["line", "city", "district", "state", "pincode", "country"]),
     ...(form.has("before.designation")
       ? { before: { designation: g("before.designation") || undefined, from: g("before.from") || undefined, to: g("before.to") || undefined, location: g("before.location") || undefined } }
@@ -174,7 +205,10 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
     ...(form.has("gap.from") ? { career_gap: group("gap", ["from", "to", "reason"]) } : {}),
     ...(form.has("extra.native_district") ? { native_district: g("extra.native_district") || undefined, native_state: g("extra.native_state") || undefined } : {}),
     ...(form.has("edu.present")
-      ? { edu_branch: Object.fromEntries(EDU_ROWS.map((r, i) => [r.key, g(`edu.${i}.branch`) || ""]).filter(([, v]) => v)) }
+      ? {
+          edu_branch: Object.fromEntries(EDU_ROWS.map((r, i) => [r.key, g(`edu.${i}.branch`) || ""]).filter(([, v]) => v)),
+          edu_scale: Object.fromEntries(EDU_ROWS.map((r, i) => [r.key, g(`edu.${i}.scale`) || ""]).filter(([, v]) => v)),
+        }
       : {}),
     ...(form.has("famemail.present") ? { family_email: group("famemail", ["father", "mother", "spouse"]) } : {}),
     ...(form.has("bgv.present") ? { academic_refs } : {}),
@@ -227,12 +261,14 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       ...group("pro", ["working_status", "company", "total_exp", "relevant_exp", "current_ctc", "expected_ctc", "notice_period", "preferred_location", "interview_mode"]),
       // The grid is the source of truth for duration, so it wins over any posted value.
       ...(form.has("emp.present") ? { total_exp: formatExperience(totalExperienceMonths(employment)) } : {}),
+      ...(g("pro.working_status") === "Fresher" ? { total_exp: "—", relevant_exp: undefined, current_ctc: undefined, notice_period: undefined } : {}),
       relocate: on("pro.relocate"),
     },
     extra,
   };
   if (mode === "staff") {
-    const cat = g("category");
+    // The category is decided at admission and can't be changed afterwards; only a record without one takes the posted value.
+    const cat = current.category || g("category");
     Object.assign(patch, {
       ...(cat ? { category: (["normal", "college", "corporate"].includes(cat) ? cat : "normal") as Student["category"] } : {}),
       ...(form.has("branch_id") ? { branch_id: opt("branch_id") } : {}),
@@ -304,6 +340,16 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       return missing.length ? [`${i === 1 ? picked || "12th / PUC" : r.label}: ${missing.join(", ")}`] : [];
     });
     if (gaps.length) throw new Error(`Please fill in every education field. Missing — ${gaps.join("; ")}.`);
+    // Each score says what it is out of (8.2 / 10 and 3.2 / 4 are very different), and can't be above it.
+    EDU_ROWS.forEach((r, i) => {
+      const score = education[i].score;
+      if (!score || !form.has(`edu.${i}.scale`)) return;
+      const name = i === 1 ? picked || "12th / PUC" : r.label;
+      const scale = g(`edu.${i}.scale`);
+      if (!scale) throw new Error(`${name}: choose what the score is out of (% , CGPA out of 10, GPA out of 4 or 5).`);
+      const n = parseFloat(score);
+      if (Number.isFinite(n) && (n < 0 || n > Number(scale))) throw new Error(`${name}: a score of ${score} can't be more than ${scale === "100" ? "100 %" : `${scale}`}. Check the score or what it is out of.`);
+    });
   }
 
   // Father, mother and (when shown) husband rows need every field: name, occupation, mobile and email.
@@ -371,4 +417,68 @@ export function createProfileRepo(db: Store) {
       }
     },
   };
+}
+
+/** A LinkedIn link reduced to "linkedin.com/in/name" for comparing; "" for blank or NA. */
+const linkedinKey = (v: string) =>
+  v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[?#]/)[0].replace(/\/+$/, "");
+const isNA = (v: string) => ["", "na", "n/a", "-"].includes(v.trim().toLowerCase());
+
+/**
+ * Every person on the profile has their own mobile number, email and LinkedIn profile: the student's mobile, alternate
+ * and WhatsApp numbers, parents, spouse, an emergency contact who is not family, academic references and corporate
+ * referrals can't repeat one another ("NA" aside). The student's LinkedIn must be a profile link.
+ */
+export function checkContactsDiffer(g: (k: string) => string | undefined, category?: string | null) {
+  const v = (k: string) => g(k) ?? "";
+  const phones: [string, string][] = [["Mobile", v("phone")], ["Alternate mobile", v("alt_phone")]];
+  if (v("extra.whatsapp_same") === "no") phones.push(["WhatsApp number", v("extra.whatsapp")]);
+  if (v("pg.stay") === "Yes") phones.push(["PG owner's mobile", v("pg.phone")], ["PG owner's alternate mobile", v("pg.alt")]);
+  phones.push(["Father's mobile", v("family.father_phone")], ["Mother's mobile", v("family.mother_phone")], ["Spouse's mobile", v("spouse.phone")]);
+  // The emergency contact is often a parent or spouse (same number is fine), but never the student's own number.
+  const digits = (x: string) => x.replace(/\D/g, "").slice(-10);
+  const em = digits(v("emergency.phone"));
+  if (em && !isNA(v("emergency.phone"))) {
+    const own = phones.slice(0, v("extra.whatsapp_same") === "no" ? 3 : 2).find(([, n]) => n && digits(n) === em);
+    if (own) throw new Error(`Same mobile number used twice: ${own[0]} and Emergency contact mobile (${v("emergency.phone").trim()}). The emergency contact must be someone else's number.`);
+  }
+  if (v("pg.stay") === "Yes" && v("pg.whatsapp")) {
+    const w = v("pg.whatsapp").replace(/\D/g, "").slice(-10);
+    const own = phones.slice(0, v("extra.whatsapp_same") === "no" ? 3 : 2).find(([, n]) => n && n.replace(/\D/g, "").slice(-10) === w);
+    if (own) throw new Error(`Same mobile number used twice: ${own[0]} and PG owner's WhatsApp number (${v("pg.whatsapp").trim()}). Each one must be different.`);
+  }
+  const emails: [string, string][] = [["Email", v("email")], ["Father's email", v("famemail.father")], ["Mother's email", v("famemail.mother")], ["Spouse's email", v("famemail.spouse")]];
+  const links: [string, string][] = [["LinkedIn profile", v("linkedin")]];
+  for (let i = 0; i < 6; i++) {
+    const lvl = v(`bgv.${i}.level`);
+    if (!lvl) continue;
+    const who = `Academic reference ${lvl} – ${i % 2 + 1}`;
+    phones.push([`${who} mobile`, v(`bgv.${i}.phone`)]);
+    emails.push([`${who} email`, v(`bgv.${i}.email`)]);
+  }
+  if ((v("category") || category) === "corporate" && v("pro.working_status") !== "Fresher")
+    for (let i = 0; i < 8; i++) {
+      if (v(`chr.${i}.remove`) === "on" || !["name", "phone", "email", "linkedin"].some((k) => v(`chr.${i}.${k}`))) continue;
+      const who = `Corporate referral ${v(`chr.${i}.name`) || i + 1}${v(`chr.${i}.company`) ? ` (${v(`chr.${i}.company`)})` : ""}`;
+      phones.push([`${who} mobile`, v(`chr.${i}.phone`)]);
+      emails.push([`${who} email`, v(`chr.${i}.email`)]);
+      links.push([`${who} LinkedIn`, v(`chr.${i}.linkedin`)]);
+    }
+  const li = v("linkedin");
+  if (li && !isNA(li) && !/linkedin\.com\/(in|pub)\/[^/]+/.test(linkedinKey(li)))
+    throw new Error("LinkedIn profile: enter your own profile link, like linkedin.com/in/your-name (not a search or home page link).");
+  const dup = (what: string, list: [string, string][], key: (x: string) => string) => {
+    const seen = new Map<string, string>();
+    for (const [label, raw] of list) {
+      if (isNA(raw)) continue;
+      const k = key(raw);
+      if (!k) continue;
+      const first = seen.get(k);
+      if (first) throw new Error(`Same ${what} used twice: ${first} and ${label} (${raw.trim()}). Each one must be different.`);
+      seen.set(k, label);
+    }
+  };
+  dup("mobile number", phones, (x) => x.replace(/\D/g, "").slice(-10));
+  dup("email", emails, (x) => x.trim().toLowerCase());
+  dup("LinkedIn profile", links, linkedinKey);
 }

@@ -65,6 +65,8 @@ export interface HrHistory {
 export interface HrCall {
   id: string; hr_id: string; call_date: string; activity: string; outcome?: string | null; remarks?: string | null;
   by_name?: string | null; mode?: string | null; created_at?: string;
+  /** The follow-up set in this conversation (UTC) and the action planned for it (e.g. share CVs). */
+  next_at?: string | null; next_note?: string | null;
 }
 
 export type AmbassadorKind = "referral" | "review" | "social" | "mentor" | "feedback" | "incident";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
 import { PhoneField, WhatsAppField } from "@/components/whatsapp-field";
@@ -12,7 +12,7 @@ import { addMonths } from "@/lib/format";
 import { isNextSignal, SAVE_FAILED, submitKeeping } from "@/lib/keep-form";
 import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
 import {
-  careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, INDIAN_STATES, SCHOOL_BOARDS, SECONDARY_LEVELS,
+  careerGapRows, employmentRows, EDU_ALIASES, EDU_ROWS, EDU_SCALES, guessScale, INDIAN_STATES, SCHOOL_BOARDS, SECONDARY_LEVELS,
   type AcademicRefRow, type CareerGapRow, type EmploymentRow, type PrevTrainingRow, monthsBetween,
 } from "@/lib/types-profile";
 
@@ -32,16 +32,26 @@ const Keep = ({ name, value }: { name: string; value?: string | number | null })
 /** A value saved before that is not in today's list stays selectable. */
 const withCurrent = (list: readonly string[], v?: string | null) => (v && !list.includes(v) ? [...list, v] : [...list]);
 
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Bombay (hh / Oh)"];
 const OCCUPATIONS = ["Employed", "Business", "Farmer", "Homemaker", "Retired", "Other"];
 /** Branch choices; any other branch (Instrumentation, Control, …) is typed in under "Others". */
 const BRANCHES = ["ECE", "CSE", "EEE"];
+/** Branch / specialisation choices by level (12th, UG, PG, PhD); anything else is typed in under "Others". */
+const BRANCH_CHOICES: Record<number, string[]> = {
+  1: ["Science (PCM)", "Science (PCB)", "Science (PCMB)", "Commerce", "Arts", "ECE", "EEE", "CSE", "Mechanical"],
+  2: ["ECE", "CSE", "EEE", "EIE", "IT", "Telecommunication", "Mechanical", "Civil"],
+  3: ["VLSI Design", "Embedded Systems", "VLSI & Embedded Systems", "AI / ML", "Microelectronics", "Communication Systems", "Signal Processing", "Power Electronics", "Computer Science"],
+  4: ["VLSI", "Embedded Systems", "AI / ML", "Microelectronics", "Communication", "Signal Processing"],
+};
 const DESIGNATIONS = ["Professor", "HOD", "Assistant Professor", "Associate Professor", "Project Guide", "Lecturer"];
 const BTN = "rounded-[6px] border border-[#cdd8e4] bg-white px-2.5 py-1 text-[12px] text-[#23354b] hover:bg-[#eef5fc]";
 const MINUS = "rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50";
 
 /** Editable Excel-style grid: one input per cell, "−" per row and "+ Add row" below. `list` gives typing suggestions. */
-type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; list?: string[]; w?: string; required?: boolean; optional?: boolean; compute?: (row: T) => string };
-function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols: given, rows, onChange, max, empty, addLabel = "+ Add row", note, present = true, minWidth = "min-w-[52rem]", requireAll = false }: {
+type Col<T> = { key: keyof T & string; label: string; type?: string; placeholder?: string; options?: string[]; list?: string[]; w?: string; required?: boolean; optional?: boolean; compute?: (row: T) => string; fixed?: boolean };
+function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols: given, rows, onChange, max, empty, addLabel = "+ Add row", note, present = true, minWidth = "min-w-[52rem]", requireAll = false, locked = false }: {
+  /** The rows are given (e.g. one per company): no adding or removing. */
+  locked?: boolean;
   prefix: string; cols: Col<T>[]; rows: T[]; onChange: (r: T[]) => void; max: number; empty?: string; addLabel?: string; note?: ReactNode; present?: boolean; minWidth?: string;
   /** Every column of every row is required (type NA when not applicable), except columns marked optional. */
   requireAll?: boolean;
@@ -64,15 +74,17 @@ function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols: 
                       {withCurrent(c.options, r[c.key]).map((o) => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
-                    c.compute ? (
+                    c.fixed ? (
+                      <input name={`${prefix}.${i}.${c.key}`} value={r[c.key] ?? ""} readOnly tabIndex={-1} aria-label={`${c.label} ${i + 1}`} className="input cursor-default bg-slate-50 font-medium" />
+                    ) : c.compute ? (
                       <input name={`${prefix}.${i}.${c.key}`} value={c.compute(r)} readOnly tabIndex={-1} title="Worked out from the start and end dates" aria-label={`${c.label} ${i + 1}`} className="input cursor-not-allowed bg-slate-50" />
                     ) : <>
-                      <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} list={c.list ? `${prefix}-${c.key}-list` : undefined} aria-label={`${c.label} ${i + 1}`} required={c.required} className="input" />
+                      <input name={`${prefix}.${i}.${c.key}`} type={c.type ?? "text"} data-optional={c.optional || undefined} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)} placeholder={c.placeholder} list={c.list ? `${prefix}-${c.key}-list` : undefined} aria-label={`${c.label} ${i + 1}`} required={c.required} className="input" />
                     </>
                   )}
                 </td>
               ))}
-              <td className="text-center"><button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove row ${i + 1}`} className={MINUS}>−</button></td>
+              <td className="text-center">{!locked && <button type="button" onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`Remove row ${i + 1}`} className={MINUS}>−</button>}</td>
             </tr>
           ))}
           {!rows.length && empty && <tr><td colSpan={cols.length + 1} className="px-2 py-2 text-[12px] text-muted">{empty}</td></tr>}
@@ -80,7 +92,7 @@ function RowsGrid<T extends Record<string, string | undefined>>({ prefix, cols: 
       </table>
       {cols.filter((c) => c.list).map((c) => <datalist key={c.key} id={`${prefix}-${c.key}-list`}>{c.list!.map((o) => <option key={o} value={o} />)}</datalist>)}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {rows.length < max && <button type="button" onClick={() => onChange([...rows, {} as T])} className={BTN}>{addLabel}</button>}
+        {!locked && rows.length < max && <button type="button" onClick={() => onChange([...rows, {} as T])} className={BTN}>{addLabel}</button>}
         {note && <small className="text-[11px] text-muted">{note}</small>}
       </div>
     </div>
@@ -128,9 +140,10 @@ function checkOrder(form: HTMLFormElement | null) {
 
 /** Dropdown of fixed choices plus "Others", which opens a box to type a value that is not listed (boards, degrees). */
 const OTHERS = "__others";
-function OtherSelect({ name, value, choices, label, placeholder, required }: { name: string; value?: string | null; choices: readonly string[]; label: string; placeholder: string; required?: boolean }) {
+function OtherSelect({ name, value, choices, label, placeholder, required, exact }: { name: string; value?: string | null; choices: readonly string[]; label: string; placeholder: string; required?: boolean; exact?: boolean }) {
   // "B.E" or "mtech" picks the listed "B.E." / "M.Tech"; anything else opens as Others with the saved text.
-  const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // exact: only the same text matches (blood groups: "A+" and "A-" must stay apart).
+  const norm = (v: string) => (exact ? v.trim().toUpperCase() : v.toLowerCase().replace(/[^a-z0-9]/g, ""));
   const match = value ? choices.find((c) => norm(c) === norm(value)) : "";
   const listed = !value || match !== undefined;
   const [pick, setPick] = useState(listed ? match ?? "" : OTHERS);
@@ -147,17 +160,81 @@ function OtherSelect({ name, value, choices, label, placeholder, required }: { n
 }
 
 /** Branch: ECE, CSE, EEE, or "Others" with the branch typed in. Controlled, so the BGV rows can use it. */
-function BranchSelect({ name, value, onChange, label, required }: { name: string; value: string; onChange: (v: string) => void; label: string; required?: boolean }) {
-  const [other, setOther] = useState(Boolean(value) && !BRANCHES.includes(value));
+function BranchSelect({ name, value, onChange, label, required, choices = BRANCHES }: { name: string; value: string; onChange: (v: string) => void; label: string; required?: boolean; choices?: string[] }) {
+  const [other, setOther] = useState(Boolean(value) && !choices.includes(value));
   return (
     <div className="flex flex-col gap-1">
       <select name={other ? undefined : name} value={other ? OTHERS : value} aria-label={label} required={required} className="input"
         onChange={(e) => { const v = e.target.value; setOther(v === OTHERS); onChange(v === OTHERS ? "" : v); }}>
         <option value="">Select</option>
-        {BRANCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+        {choices.map((b) => <option key={b} value={b}>{b}</option>)}
         <option value={OTHERS}>Others</option>
       </select>
       {other && <input name={name} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Type the branch" aria-label={`${label} (other)`} maxLength={60} required className="input" />}
+    </div>
+  );
+}
+
+/** Which tab a save error from the server is about, from how it starts. */
+function tabOfError(msg: string): string | null {
+  if (/^Same (mobile number|email|LinkedIn profile) used twice/i.test(msg))
+    return /Corporate referral/.test(msg) && !/^Same [^:]*: (Mobile|Alternate|WhatsApp|Email|LinkedIn profile|Father|Mother|Spouse|Emergency)/.test(msg) ? "professional"
+      : /Academic reference/.test(msg) && !/^Same [^:]*: (Mobile|Alternate|WhatsApp|Email|LinkedIn profile|Father|Mother|Spouse|Emergency)/.test(msg) ? "education" : "personal";
+  if (/^(LinkedIn profile:|PG \/ hostel:)/.test(msg)) return "personal";
+  if (/^Previous training/i.test(msg)) return "training";
+  if (/^(Employment|Corporate referral|Career gap|Career objective)/i.test(msg)) return "professional";
+  if (/education|passing year|start year|score|reference|^(10th|12th|SSLC|PUC|Diploma|UG|PG|PhD|B\.|M\.)/i.test(msg)) return "education";
+  if (/family|^Full name/i.test(msg)) return "personal";
+  return null;
+}
+
+/**
+ * Save All with a required field left empty: instead of jumping to another tab, list what is missing, tab by tab,
+ * with a button to open each tab. (The browser still points at a missing field on the open tab.)
+ */
+function MissingNotice({ go }: { go: (tab: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [missing, setMissing] = useState<{ tab: string; fields: string[] }[]>([]);
+  useEffect(() => {
+    const form = ref.current?.closest("form");
+    if (!form) return;
+    let batch: Map<string, Set<string>> | null = null;
+    const nameOf = (el: HTMLInputElement) => {
+      const t = (el.labels?.[0]?.textContent || el.getAttribute("aria-label") || el.name || "A field").replace(/\*/g, "").trim();
+      return el.validity.customError && el.validationMessage ? `${t} (${el.validationMessage})` : t;
+    };
+    const onInvalid = (e: Event) => {
+      const el = e.target as HTMLInputElement;
+      const panel = el.closest<HTMLElement>("[data-record-tab],[data-tab]");
+      const tab = (panel?.dataset.recordTab ?? panel?.dataset.tab ?? "").replace(/-tab$/, "");
+      if (!batch) {
+        batch = new Map();
+        // Every empty field fires "invalid" in one go; show them together once they have all arrived.
+        window.setTimeout(() => { const b = batch!; batch = null; setMissing([...b].map(([t, f]) => ({ tab: t, fields: [...f] }))); }, 0);
+      }
+      if (!batch.has(tab)) batch.set(tab, new Set());
+      batch.get(tab)!.add(nameOf(el));
+    };
+    const clear = () => setMissing([]);
+    form.addEventListener("invalid", onInvalid, true);
+    form.addEventListener("submit", clear);
+    return () => { form.removeEventListener("invalid", onInvalid, true); form.removeEventListener("submit", clear); };
+  }, []);
+  return (
+    <div ref={ref} data-missing-notice>
+      {missing.length > 0 && (
+        <div role="alert" className="rounded-[9px] border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">
+          <b>Please fill these before saving:</b>
+          <ul className="mt-1 space-y-1">
+            {missing.map((m) => (
+              <li key={m.tab} className="flex flex-wrap items-center gap-2">
+                {m.tab && <button type="button" onClick={() => go(m.tab)} className="rounded border border-red-300 bg-white px-2 py-0.5 text-[12px] font-medium hover:bg-red-100">{PROFILE_TAB_LABEL[m.tab] ?? m.tab} →</button>}
+                <span>{m.fields.slice(0, 6).join(", ")}{m.fields.length > 6 ? ` and ${m.fields.length - 6} more` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -244,7 +321,9 @@ export function ProfileForm({
   const x = s.extra ?? {};
   const pr = s.professional ?? {};
   const [sameAddress, setSameAddress] = useState(x.current_same ?? true);
-  const [category, setCategory] = useState(s.category ?? "normal");
+  const [pgStay, setPgStay] = useState(x.pg?.stay ?? "");
+  // Fixed at admission (see the Course & batch section).
+  const category = s.category ?? "normal";
   const [gender, setGender] = useState(s.gender ?? "");
   const [marital, setMarital] = useState(s.marital_status ?? "");
   const [working, setWorking] = useState(pr.working_status || "Fresher");
@@ -393,7 +472,10 @@ export function ProfileForm({
             <F label="Date of birth" name="dob" type="date" value={s.dob} required />
             <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} required />
             <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} required />
-            <S label="Blood group" name="blood_group" value={s.blood_group} options={withCurrent(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], s.blood_group)} required />
+            <div>
+              <span className="label">Blood group<span className="text-red-600"> *</span></span>
+              <OtherSelect name="blood_group" value={s.blood_group} choices={BLOOD_GROUPS} label="Blood group" placeholder="Type the blood group" required exact />
+            </div>
             <F label="Native place" name="native_place" value={s.native_place} required />
             <F label="District" name="extra.native_district" value={x.native_district} required />
             <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} required />
@@ -460,6 +542,25 @@ export function ProfileForm({
               </tbody>
             </table>
           </div>
+          {/* Where the student stays now, if it is a PG / hostel / rented room: the owner's numbers for emergencies. */}
+          <div className="mt-4">
+            <SUB>PG / hostel / rented room</SUB>
+            <Grid cols={4}>
+              <S label="Staying in a PG, hostel or rented room?" name="pg.stay" value={pgStay} options={["Yes", "No"]} onChange={setPgStay} required />
+            </Grid>
+            {pgStay === "Yes" && (
+              <div className="mt-3">
+                <Grid cols={4}>
+                  <F label="PG / hostel name" name="pg.name" value={x.pg?.name} required />
+                  <F label="Owner / landlord name" name="pg.owner" value={x.pg?.owner} required />
+                  <PhoneField label="Owner's mobile" name="pg.phone" ccName="pg.phone_cc" value={x.pg?.phone} cc={x.pg?.phone_cc} required />
+                  <PhoneField label="Owner's alternate mobile" name="pg.alt" ccName="pg.alt_cc" value={x.pg?.alt} cc={x.pg?.alt_cc} />
+                  <PhoneField label="Owner's WhatsApp number" name="pg.whatsapp" ccName="pg.whatsapp_cc" value={x.pg?.whatsapp} cc={x.pg?.whatsapp_cc} required />
+                </Grid>
+                <p className="mt-1 text-[11px] text-muted">Used only to reach the owner in an emergency. The WhatsApp number may be the same as the owner&apos;s mobile.</p>
+              </div>
+            )}
+          </div>
         </Section>
         {slots.personal}
       </div>
@@ -473,7 +574,7 @@ export function ProfileForm({
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[70rem]">
               <thead>
-                <tr>{["Level", "Institute *", "Board / University *", "Start year *", "Passing year *", "Percentage / CGPA *", "Location *", "State *", "Degree / Stream *", "Branch *", ...(category === "college" ? ["Roll No.", "Semester"] : []), ""].map((h, i) => <th key={i}>{h.endsWith(" *") ? <>{h.slice(0, -2)}<span className="text-red-600"> *</span></> : h}</th>)}</tr>
+                <tr>{["Level", "Institute *", "Board / University *", "Start year *", "Passing year *", "Score *", "Out of *", "Location *", "State *", "Degree / Stream *", "Branch *", ...(category === "college" ? ["Roll No.", "Semester"] : []), ""].map((h, i) => <th key={i}>{h.endsWith(" *") ? <>{h.slice(0, -2)}<span className="text-red-600"> *</span></> : h}</th>)}</tr>
               </thead>
               <tbody>
                 {EDU_ROWS.map((r, i) => {
@@ -509,7 +610,13 @@ export function ProfileForm({
                       </td>
                       {yearCell("start year", `edu.${i}.start`, e?.start_year)}
                       {yearCell("year of passing", `edu.${i}.year`, e?.year_of_passing)}
-                      {cell("% / CGPA", `edu.${i}.score`, e?.score, "text", undefined, "w-24", true)}
+                      {cell("score", `edu.${i}.score`, e?.score, "text", "e.g. 8.2 or 85", "w-24", true)}
+                      <td className="min-w-36">
+                        <select name={`edu.${i}.scale`} required defaultValue={x.edu_scale?.[r.key] ?? guessScale(e?.score)} aria-label={`${r.label} score out of`} className="input">
+                          <option value="">Select</option>
+                          {EDU_SCALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </td>
                       {cell("location", `edu.${i}.location`, loc, "text", undefined, "min-w-28", true)}
                       <td className="min-w-32">
                         <select name={`edu.${i}.state`} required defaultValue={e?.state ?? e?.location ?? ""} aria-label={`${r.label} state`} className="input">
@@ -519,7 +626,7 @@ export function ProfileForm({
                       </td>
                       <td className="min-w-36">{i === 0 ? <span className="px-1.5 text-muted">—</span> : <OtherSelect name={`edu.${i}.stream`} value={e?.stream} choices={STREAMS[i]} label={`${r.label} degree / stream`} placeholder="Type the degree" required />}</td>
                       <td className="min-w-28">
-                        {i === 0 ? <span className="px-1.5 text-muted">—</span> : <BranchSelect name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(v) => setEduBranch((m) => ({ ...m, [r.key]: v }))} label={`${r.label} branch`} required={i >= 2} />}
+                        {i === 0 ? <span className="px-1.5 text-muted">—</span> : <BranchSelect name={`edu.${i}.branch`} value={eduBranch[r.key] ?? ""} onChange={(v) => setEduBranch((m) => ({ ...m, [r.key]: v }))} label={`${r.label} branch`} required={i >= 2} choices={BRANCH_CHOICES[i] ?? BRANCHES} />}
                         <Keep name={`edu.${i}.end`} value={e?.end_year} />
                       </td>
                       {/* College students: Roll No. and current semester on the highest of UG / PG (their current course). */}
@@ -674,11 +781,12 @@ export function ProfileForm({
                 ]}
               />
             </div>
-            <div className="mt-4">
-              <TextAreaField id="career_objective" label="Career objective" name="career_objective" value={x.career_objective ?? ""} rows={3} maxLength={500} required
-                placeholder="e.g. To build a career in ASIC design verification, working on SoC-level verification with SystemVerilog and UVM." />
-              <p className="mt-1 text-[11px] text-muted">2–3 lines about the role you are aiming for (up to 500 characters). Shown on your profile and counted in profile completion.</p>
-            </div>
+          </div>
+          {/* Career objective: every student, fresher or experienced. */}
+          <div className="mt-4">
+            <TextAreaField id="career_objective" label="Career objective" name="career_objective" value={x.career_objective ?? ""} rows={3} maxLength={500} required
+              placeholder="e.g. To build a career in ASIC design verification, working on SoC-level verification with SystemVerilog and UVM." />
+            <p className="mt-1 text-[11px] text-muted">2–3 lines about the role you are aiming for (up to 500 characters). Shown on your profile and counted in profile completion.</p>
           </div>
           {/* Saved details the ERP 360 form does not show; kept as they are. */}
           <Keep name="pro.relevant_exp" value={pr.relevant_exp} />
@@ -695,11 +803,14 @@ export function ProfileForm({
             <RowsGrid<HrRow>
               prefix="chr"
               max={8}
-              rows={hrRows}
+              rows={empCompanies.map((c) => hrRows.find((h) => h.company === c) ?? { company: c })}
               onChange={setHrRows}
+              locked
+              empty="Add your employment history above: a referral row appears for each company."
+              note="One referral contact (HR, recruiter or manager) from each company in your employment history."
               minWidth="min-w-[60rem]"
               cols={[
-                { key: "company", label: "Company", options: empCompanies, w: "w-48" },
+                { key: "company", label: "Company", fixed: true, w: "w-48" },
                 { key: "role", label: "Role", list: ["HR", "Senior Recruiter", "Junior Recruiter", "Manager", "Technical Manager"], placeholder: "Pick or type (Others)", w: "w-48" },
                 { key: "name", label: "Name" },
                 { key: "phone", label: "Mobile", type: "tel" },
@@ -753,7 +864,12 @@ export function ProfileForm({
           <div className="mt-4">
             <SUB>Course & batch</SUB>
             <Grid cols={4}>
-              <S label="Student category" name="category" value={category} blank={false} options={[["normal", "Normal Student"], ["college", "College Student"], ["corporate", "Corporate Student"]]} onChange={(v) => setCategory(v as typeof category)} />
+              {/* Decided at admission and fixed afterwards (it drives fees, college and company links). */}
+              <div>
+                <span className="label">Student category</span>
+                <input type="hidden" name="category" value={category} />
+                <div className="input bg-slate-50 text-muted" title="Set at admission; it can't be changed later">{{ normal: "Normal Student", college: "College Student", corporate: "Corporate Student" }[category] ?? category} <span className="text-[11px]">(set at admission)</span></div>
+              </div>
               {category === "college" && <QuickSelect label="College" name="college_id" value={s.college_id} kind="college" required canRemove={canRemove} placeholder="New college name" options={colleges.map((c) => [c.id, `${c.name}${c.city ? ` — ${c.city}` : ""}`] as [string, string])} />}
               {category === "corporate" && <S label="Company (sponsor)" name="client_id" value={s.client_id} options={clients.map((c) => [c.id, c.name])} required />}
               {category === "corporate" && <MasterSelect name="extra.company_designation" category="designation" label="Employee designation" options={options.designation} defaultValue={x.company_designation} canRemove={canRemove} allowOther />}
@@ -848,10 +964,18 @@ export function ProfileForm({
     ) }] : []),
   ];
 
+  // A save refused by the server (e.g. overlapping job dates) is shown in the tab it is about, not only beside Save All.
+  const errTab = state && !state.ok ? tabOfError(state.message) : null;
+  const errBox = (id: string) => errTab === id && state && !state.ok
+    ? <div role="alert" className="mb-3 rounded-[9px] border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">{state.message}</div>
+    : null;
+  const goTab = (id: string) => (tabs ? tabs.setActive(id) : (location.hash = `${id}-tab`));
   const saveBar = (
     <div className="form-actions sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
       <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save All"}</button>
-      {state && !state.ok && <span role="alert" className="text-sm text-red-600">{state.message}</span>}
+      {state && !state.ok && (errTab && PROFILE_TAB_LABEL[errTab]
+        ? <span className="text-sm text-red-600">Not saved — see the {PROFILE_TAB_LABEL[errTab]} tab. <button type="button" onClick={() => goTab(errTab)} className="font-medium underline">Open {PROFILE_TAB_LABEL[errTab]} →</button></span>
+        : <span role="alert" className="text-sm text-red-600">{state.message}</span>)}
       {state?.ok && <span role="status" className="text-sm text-emerald-700">{state.message}</span>}
     </div>
   );
@@ -859,20 +983,18 @@ export function ProfileForm({
   // On the student record page the header's tab strip picks the part shown; elsewhere (student portal) the form has its own tabs.
   if (tabs) {
     const ids = panels.map((p) => p.id);
-    const onInvalid = (e: React.FormEvent<HTMLFormElement>) => {
-      const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-record-tab]");
-      if (panel?.dataset.recordTab && panel.hidden) tabs.setActive(panel.dataset.recordTab);
-    };
     return (
-      <form action={run} onSubmit={keep} onInvalidCapture={onInvalid} hidden={!ids.includes(tabs.active)} className="mb-4 space-y-4">
-        {panels.map((p) => <div key={p.id} data-record-tab={p.id} hidden={tabs.active !== p.id}>{p.content}</div>)}
+      <form action={run} onSubmit={keep} data-keep-na hidden={!ids.includes(tabs.active)} className="mb-4 space-y-4">
+        {panels.map((p) => <div key={p.id} data-record-tab={p.id} hidden={tabs.active !== p.id}>{errBox(p.id)}{p.content}</div>)}
+        <MissingNotice go={(id) => { tabs.setActive(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
         {saveBar}
       </form>
     );
   }
   return (
-    <form action={run} onSubmit={keep} className="space-y-5">
-      <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: PROFILE_TAB_LABEL[p.id], content: p.content }))} />
+    <form action={run} onSubmit={keep} data-keep-na className="space-y-5">
+      <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: PROFILE_TAB_LABEL[p.id], content: <>{errBox(p.id)}{p.content}</> }))} />
+      <MissingNotice go={(id) => { location.hash = `${id}-tab`; window.scrollTo({ top: 0, behavior: "smooth" }); }} />
       {saveBar}
     </form>
   );

@@ -42,8 +42,8 @@ export async function saveEventAction(form: FormData) {
   if (!allDay && end && end <= start) throw new Error("End time must be after the start time");
   const category = t(form, "category");
   const priority = t(form, "priority") as CalendarPriority;
-  const reminders = form.getAll("reminders").map(String).filter((r): r is ReminderKind => ["1d", "same_day", "1h"].includes(r));
-  const channels = form.getAll("channels").map(String).filter((c): c is ReminderChannel => ["dashboard", "whatsapp", "email"].includes(c));
+  const reminders = form.getAll("reminders").map(String).filter((r): r is ReminderKind => ["1d", "same_day", "1h", "15m"].includes(r));
+  const channels = form.getAll("channels").map(String).filter((c): c is ReminderChannel => ["dashboard", "whatsapp", "sms", "email"].includes(c));
   const id = t(form, "id") || undefined;
   const patch: Partial<CalendarEvent> = {
     id,

@@ -144,7 +144,19 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
 
 export async function setStatusAction(id: string, status: StudentStatus, reason?: string) {
   await requireStaff();
-  await (await getRepo()).setStatus(id, status, reason);
+  const repo = await getRepo();
+  // Activating clears the hold note (fees, new device, misconduct). A device still waiting for approval is not
+  // approved by this: the student is held again on that device until a super admin approves it.
+  if (status === "active") {
+    const { getStore } = await import("@/lib/session");
+    const [cur] = await (await getStore()).select<import("@/lib/types").Student>("students", { eq: { id } });
+    if (cur?.extra?.hold) {
+      const extra = { ...cur.extra };
+      delete extra.hold;
+      await repo.updateStudent(id, { extra });
+    }
+  }
+  await repo.setStatus(id, status, reason);
   // Keep the Zoom class registration in step (on hold / expired → denied; active again → approved).
   after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/", "layout");
@@ -289,11 +301,13 @@ export async function saveCourseAction(form: FormData) {
       code: z.string().trim().min(1).max(12),
       name: z.string().trim().min(2),
       duration_months: z.coerce.number().int().min(1).max(60),
+      complimentary_months: z.coerce.number().int().min(0).max(12).catch(0),
       fee: z.coerce.number().min(0),
     })
     .parse(Object.fromEntries(form));
-  // A course is valid for exactly its duration.
-  await (await getRepo()).saveCourse({ ...c, validity_months: c.duration_months, code: c.code.toUpperCase(), id: idOf(form) });
+  // Validity = compulsory duration + complimentary months (the extra months can be cancelled per student).
+  const { complimentary_months, ...course } = c;
+  await (await getRepo()).saveCourse({ ...course, validity_months: c.duration_months + complimentary_months, code: c.code.toUpperCase(), id: idOf(form) });
   revalidatePath("/", "layout");
 }
 

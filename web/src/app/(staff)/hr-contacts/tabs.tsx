@@ -5,7 +5,8 @@ import { FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectFiel
 import { Kpi } from "@/components/student360";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty, Field, Stat } from "@/components/ui";
-import { hrReminders, REMINDER_GROUPS, staffRelationships } from "@/lib/hr";
+import { RequirementForm } from "./requirement-form";
+import { hrLabel, hrReminders, REMINDER_GROUPS, staffRelationships } from "@/lib/hr";
 import { fmtDate, istDateTime } from "@/lib/format";
 import {
   CONTACT_MODES,
@@ -31,9 +32,9 @@ import {
   type StudentApplication,
   type StudentListItem,
 } from "@/lib/types";
-import { deleteRowAction, saveRowAction } from "../crm-actions";
+import { deleteRowAction } from "../crm-actions";
 import { NoEnterSubmit } from "./no-enter";
-import { addRequirementAction, allocateHrAction, changeCompanyAction, logContactAction, moveHrStageAction, setRequirementStatusAction } from "./actions";
+import { allocateHrAction, changeCompanyAction, saveHrReferenceAction, logContactAction, moveHrStageAction, setRequirementStatusAction } from "./actions";
 
 export interface HCtx {
   sp: Record<string, string | string[] | undefined>;
@@ -84,9 +85,9 @@ export const chip = (on: boolean, extra = "") =>
   `rounded-[6px] px-2.5 py-1.5 whitespace-nowrap ${extra} ${on ? "bg-[#20354b] font-medium text-white" : "bg-[#eef5fc] text-[#20354b] hover:bg-[#e1ebf5]"}`;
 
 const staffFilter = (c: HCtx) => (typeof c.sp.staff === "string" ? c.sp.staff : "");
-const hrSelect = (c: HCtx, name = "hr_id") => (
-  <SelectField label="HR" name={name} required value={typeof c.sp.id === "string" ? c.sp.id : ""} blank="HR…">
-    {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+const hrSelect = (c: HCtx, name = "hr_id", label = "HR") => (
+  <SelectField label={label} name={name} required value={typeof c.sp.id === "string" ? c.sp.id : ""} blank="HR…">
+    {c.contacts.map((h) => <option key={h.id} value={h.id}>{hrLabel(h)}</option>)}
   </SelectField>
 );
 
@@ -225,31 +226,13 @@ function requirements(c: HCtx) {
           />
         </div>
       </Card>
-      <form action={addRequirementAction}>
-        <FormSection title="Add a hiring requirement" note="The company is taken from the HR’s current company.">
-          <FormGroup title="Requirement" first>
-            <FormGrid cols={4}>
-              {hrSelect(c)}
-              <TextField label="Role" name="role" required />
-              <TextField label="Vacancies" name="vacancies" type="number" />
-              <SelectField label="Status" name="status" options={REQUIREMENT_STATUSES} />
-              <SelectField label="Owner" name="assigned_to" blank="Owner…">{c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}</SelectField>
-              <TextField label="Expected period" name="expected_period" placeholder="e.g. December" />
-              <TextField label="Expected date" name="expected_date" type="date" />
-            </FormGrid>
-          </FormGroup>
-          <FormGroup title="Candidate profile">
-            <FormGrid cols={4}>
-              <TextField label="Qualification" name="qualification" />
-              <TextField label="Branches" name="branches" />
-              <TextField label="Package" name="package" />
-              <TextField label="Experience" name="experience" />
-              <TextField label="Location" name="location" />
-            </FormGrid>
-          </FormGroup>
-          <FormActions><button className="btn-primary">Add requirement</button></FormActions>
-        </FormSection>
-      </form>
+      <FormSection title="Add a hiring requirement" note="Every field is required. The company starts as the HR’s current company.">
+        <RequirementForm
+          hr={hrSelect(c, "hr_id", "HR / Recruiter name")}
+          company={typeof c.sp.id === "string" ? c.contacts.find((h) => h.id === c.sp.id)?.current_company : null}
+          staff={c.staff.filter((s) => s.active !== false).map((s) => s.full_name)}
+        />
+      </FormSection>
       <div className="grid gap-3 sm:grid-cols-4">
         <Kpi label="Requirements" value={c.reqs.length} />
         <Kpi label="Expected vacancies" value={total} />
@@ -370,7 +353,8 @@ export function Employment({ c, hr }: { c: HCtx; hr: HrContact }) {
             <TextField label="Joined on" name="from_date" type="date" required />
             <TextField label="Location" name="location" />
             <SelectField label="Replacement HR at the old company" name="replacement_hr_id" blank="Replacement HR at old company…">
-              {c.contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
+              <option value="NA">NA — no replacement HR yet</option>
+                  {c.contacts.filter((x) => x.id !== hr.id).map((x) => <option key={x.id} value={x.id}>{hrLabel(x)}</option>)}
             </SelectField>
           </FormGrid>
         </FormGroup>
@@ -454,12 +438,11 @@ export function Opportunities({ c, hr }: { c: HCtx; hr: HrContact }) {
   );
 }
 
-/** Free-text reference note. Hidden fields keep the rest of the row intact on save. */
-export function ReferenceNote({ hr }: { hr: HrContact }) {
-  const keep = ["id", "full_name", "designation", "department", "phone", "email", "linkedin", "city", "current_company", "company_type", "joined_on", "hr_code", "stage", "relationship_status", "hiring_status", "assigned_to", "alt_assigned_to", "introduced_by", "source", "personal_email", "previous_company", "preferred_contact"] as const;
+/** Free-text reference note: saves only the note (the rest of the HR row is left alone). */
+export function ReferenceNote({ hr, back }: { hr: HrContact; back?: string }) {
   return (
-    <form action={saveRowAction.bind(null, "hr_contacts")}>
-      {keep.map((k) => <input key={k} type="hidden" name={k} value={(hr[k] as string) ?? ""} />)}
+    <form action={saveHrReferenceAction.bind(null, hr.id)}>
+      {back && <input type="hidden" name="back" value={back} />}
       <FormSection title="Reference / hiring insight">
         <FormGrid cols={1}>
           <TextAreaField label="Reference note" name="reference_note" value={hr.reference_note} rows={4} placeholder="How do we know this HR? Past hiring, batches, references…" />

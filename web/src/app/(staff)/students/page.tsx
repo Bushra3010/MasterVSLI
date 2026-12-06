@@ -23,7 +23,19 @@ export default async function StudentsPage({ searchParams }: PageProps<"/student
     repo.students({ q, status, batch: batch || undefined }), repo.batches(), repo.enquiries(),
     repo.list<Branch>("branches"), repo.list<College>("colleges"), repo.list<Client>("clients"),
   ]);
-  const students = all.filter((s) => (!category || (s.category ?? "normal") === category) && (!branch || s.branch_id === branch));
+  const fees = typeof sp.fees === "string" ? sp.fees : "";
+  const mode = typeof sp.mode === "string" ? sp.mode : "";
+  const att = typeof sp.att === "string" ? sp.att : "";
+  const course = typeof sp.course === "string" ? sp.course : "";
+  const courseNames = [...new Set(all.map((s) => s.course_name).filter((c): c is string => Boolean(c)))].sort();
+  const students = all.filter((s) =>
+    (!category || (s.category ?? "normal") === category) && (!branch || s.branch_id === branch) &&
+    // Full payment done = nothing left to pay.
+    (!fees || (fees === "paid" ? Number(s.balance) <= 0 : Number(s.balance) > 0)) &&
+    (!mode || (s.training_mode ?? "").toLowerCase() === mode) &&
+    (!att || (att === "above" ? Number(s.attendance_pct) >= 70 : Number(s.attendance_pct) < 70)) &&
+    (!course || s.course_name === course));
+  const filtering = Boolean(q || status !== "all" || batch || category || branch || fees || mode || att || course);
   const orgName = new Map([...colleges.map((c) => [c.id, c.name] as const), ...clients.map((c) => [c.id, c.name] as const)]);
   const openEnquiries = enquiries.filter((e) => e.status === "new" || e.status === "contacted");
 
@@ -92,8 +104,25 @@ export default async function StudentsPage({ searchParams }: PageProps<"/student
           <select name="branch" defaultValue={branch} aria-label="Branch" className="input w-auto">
             <option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
+          <select name="course" defaultValue={course} aria-label="Course" className="input w-auto max-w-64">
+            <option value="">All courses</option>{courseNames.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select name="mode" defaultValue={mode} aria-label="Mode" className="input w-auto">
+            <option value="">All modes</option><option value="online">Online</option><option value="offline">Offline</option><option value="hybrid">Hybrid</option>
+          </select>
+          <select name="att" defaultValue={att} aria-label="Attendance" className="input w-auto">
+            <option value="">Any attendance</option><option value="above">70% and above</option><option value="below">Below 70%</option>
+          </select>
+          <select name="fees" defaultValue={fees} aria-label="Fees" className="input w-auto">
+            <option value="">Any fee status</option><option value="paid">Full payment done</option><option value="due">Full payment not done</option>
+          </select>
           <button className="btn-navy">Filter</button>
+          {filtering && <Link href="/students" className="btn-ghost">Clear</Link>}
         </form>
+        <div className="flex flex-wrap items-baseline gap-2 border-b border-line bg-slate-50 px-3 py-2 text-[13px]" role="status">
+          <b className="text-lg tabular-nums text-navy">{students.length}</b>
+          <span>{students.length === 1 ? "student matches" : "students match"} {filtering ? "these filters" : "(all students)"}</span>
+        </div>
         <div className="p-3">
           <DataGrid
             fileName="students"

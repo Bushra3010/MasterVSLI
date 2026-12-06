@@ -197,6 +197,26 @@ export async function uploadCatalogueAction(courseId: string, studentId: string,
       else await db.insert("course_modules", [{ course_id: courseId, seq: ++seq, name: t.topic, total_videos: t.total }]);
     }
     msg = `Catalogue uploaded: ${c.videos} videos in ${c.topics.length} topics.`;
+    // The file also says which videos this student has completed → fill Completed and the student's dates per topic.
+    if (c.progress) {
+      const all = await db.select<{ id: string; name: string; total_videos: number }>("course_modules", { eq: { course_id: courseId } });
+      const now = new Date().toISOString();
+      const rows: { student_id: string; module_id: string; videos_done: number; updated_at: string }[] = [];
+      const [st] = await db.select<{ extra: Record<string, unknown> | null }>("students", { eq: { id: studentId } });
+      const dates = { ...((st?.extra?.learning_dates as Record<string, { start?: string; end?: string }>) ?? {}) };
+      let done = 0;
+      for (const p of c.progress) {
+        const m = all.find((x) => x.name.trim().toLowerCase() === p.topic.toLowerCase());
+        if (!m) continue;
+        const n = Math.min(p.done, Number(m.total_videos) || p.done);
+        done += n;
+        rows.push({ student_id: studentId, module_id: m.id, videos_done: n, updated_at: now });
+        if (p.start || p.end) dates[m.id] = { ...dates[m.id], ...(p.start ? { start: p.start } : {}), ...(p.end ? { end: p.end } : {}) };
+      }
+      if (rows.length) await db.upsert("module_progress", rows, "student_id,module_id");
+      if (st) await db.update("students", { id: studentId }, { extra: { ...(st.extra ?? {}), learning_dates: dates } });
+      msg += ` This student has completed ${done} of ${c.videos} videos (${Math.round((100 * done) / c.videos)}%).`;
+    }
   } catch (e) {
     back("error", e instanceof Error ? e.message : "Could not read the catalogue");
   }

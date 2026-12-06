@@ -52,7 +52,7 @@ export interface HrActivity {
 }
 
 export const REQUIREMENT_STATUSES: [string, string][] = [
-  ["pending", "Pending"], ["expected", "Expected"], ["tentative", "Tentative"], ["confirmed", "Confirmed"], ["closed", "Closed"], ["lost", "Lost"],
+  ["pending", "On hold"], ["expected", "Expected"], ["tentative", "Tentative"], ["confirmed", "Confirmed"], ["closed", "Closed"], ["lost", "Lost"],
 ];
 export const requirementTone = (s?: string | null) =>
   (s === "confirmed" ? "green" : s === "tentative" ? "amber" : s === "expected" ? "blue" : s === "lost" ? "red" : "slate") as
@@ -64,6 +64,10 @@ export interface HrRequirement {
   package?: string | null; experience?: string | null; location?: string | null; assigned_to?: string | null;
   status: "pending" | "expected" | "tentative" | "confirmed" | "closed" | "lost";
   notes?: string | null; created_by?: string | null; created_at?: string;
+  /** Interview window and mode; expected_date is the interview start date. */
+  interview_to?: string | null; interview_mode?: string | null;
+  /** Candidate profile: technical domain and the passout-year range. "experience" holds the category (Fresher / Experienced / Both). */
+  domain?: string | null; passout_from?: number | null; passout_to?: number | null;
 }
 
 /** One staff member's relationship with an HR, derived from the communication log. */

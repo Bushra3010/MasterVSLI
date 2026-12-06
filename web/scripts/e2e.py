@@ -138,7 +138,7 @@ def with_edu(form, values):
         if f"edu.{i}.institution" not in form["names"]:
             continue
         need = {"institution": f"E2E Institute {i}", "board": "CBSE" if i < 2 else "VTU", "start": str(a), "year": str(b),
-                "score": "80%", "location": "Bengaluru", "state": "Karnataka"}
+                "score": "80", "scale": "100", "location": "Bengaluru", "state": "Karnataka"}
         if i >= 1:
             need["stream"] = ["", "Science (PCM)", "B.Tech", "M.Tech", "PhD"][i]
         if i >= 2:
@@ -151,7 +151,7 @@ def with_edu(form, values):
     for pre, key in [("family.father_", "father"), ("family.mother_", "mother"), ("spouse.", "spouse")]:
         if f"{pre}name" not in form["names"]:
             continue
-        for k, v in {f"{pre}name": f"E2E {key.title()}", f"{pre}occupation": "Business", f"{pre}phone": "9000000001", f"famemail.{key}": f"{key}@example.com"}.items():
+        for k, v in {f"{pre}name": f"E2E {key.title()}", f"{pre}occupation": "Business", f"{pre}phone": {"father": "9000000001", "mother": "9000000002"}.get(key, "9000000003"), f"famemail.{key}": f"{key}@example.com"}.items():
             if k not in out and not (cur.get(k) or "").strip():
                 out[k] = v
     # Other essential (*) fields of the profile form.
@@ -163,7 +163,7 @@ def with_edu(form, values):
            "current.line": "1 E2E Road", "current.city": "Bengaluru", "current.country": "India", "current.state": "Karnataka", "current.pincode": "560001",
            "admission_date": "2026-01-01", "payment_plan": "1",
            "alt_phone": "9000000010", "native_place": "Mysuru", "extra.native_district": "Mysuru", "languages": "English, Kannada", "linkedin": "NA",
-           "emergency.name": "E2E Guardian", "emergency.phone": "9000000011", "career_objective": "To work in ASIC design verification.",
+           "emergency.name": "E2E Guardian", "emergency.phone": "9000000011", "career_objective": "To work in ASIC design verification.", "pg.stay": "No",
            "ci.department": "ECE", "ci.hod": "Dr HOD", "ci.tpo": "Mr TPO", "ci.faculty": "Ms Faculty",
            "co.employee_id": "E2E-1", "co.tech_knowledge": "UVM", "co.department": "DV", "co.hr_name": "E2E HR", "co.hr_contact": "9000000012",
            "co.manager_name": "E2E Manager", "co.manager_contact": "9000000013"}
@@ -319,6 +319,19 @@ if doc:
 s, loc, body = submit(SP, ADMIN, find_form(prof, must=["kind"], button="Upload"), {"kind": "photo"}, files={"file": ("x.exe", "application/x-msdownload", b"MZ")})
 check("rejects disallowed file type", "Upload a PDF, JPG, PNG, WEBP or Word file" in body, f"status {s}")
 
+# 5b. office video catalogue with this student's progress (Completed / Completed on columns)
+csv = ("Topic,Title,Date,Completed,Completed on\n"
+       "E2E Topic A,Intro,01/07/2026,Yes,05/07/2026\n"
+       "E2E Topic A,Part 2,02/07/2026,Yes,09/07/2026\n"
+       "E2E Topic A,Part 3,03/07/2026,No,\n").encode()
+_, _, prof = get(SP, ADMIN)
+s, loc, body = submit(SP, ADMIN, find_form(prof, button="Upload catalogue"), files={"catalogue": ("videos.csv", "text/csv", csv)})
+msg = urllib.parse.unquote(loc or "")
+check("catalogue upload fills the student's progress", "completed 2 of 3 videos (67%)" in msg, msg or f"status {s}")
+_, _, prof = get(SP, ADMIN)
+row = re.search(r"E2E Topic A</td>.*?</tr>", prof, re.S)
+check("progress row: 2 done, 67%, student dates", bool(row) and 'value="2"' in row[0] and "67%" in text(row[0]).replace(" ", "") and "2026-07-05" in row[0] and "2026-07-09" in row[0], row[0][:400] if row else "row missing")
+
 # 6. fees: payment with reference
 _, _, html = get("/fees", ADMIN)
 f = find_form(html, must=["installment_id", "reference"])
@@ -417,6 +430,15 @@ for p in ["/portal", "/portal/drives", "/portal/documents", "/portal/account"]:
 s, final, _ = get("/dashboard", STU)
 check("student is kept out of admin pages", final.startswith("/portal"), final)
 _, _, html = get("/portal/drives", STU)
+# Placement opens only once enough of the fee is paid (default 75%); a super admin can lower it per student.
+if "Yes, interested" not in html:
+    check("portal drives: locked until the fee % is paid", "of your course fee is paid" in text(html), text(html)[:300])
+    _, _, rec = get("/students/s-002", ADMIN)
+    f = find_form(rec, must=["unlock_pct", "hold_pct", "hold_days"])
+    s, _, _ = submit("/students/s-002", ADMIN, f, {"unlock_pct": "0", "hold_pct": "", "hold_days": ""}, button="Save rule for this student")
+    _, _, rec = get("/students/s-002", ADMIN)
+    check("student record: per-student placement rule saved", re.search(r"Opens at 0 ?% of the course fee paid", text(rec)), "")
+    _, _, html = get("/portal/drives", STU)
 f = find_form(html, button="Yes, interested")
 s, _, _ = submit("/portal/drives", STU, f, button="Yes, interested")
 _, _, html = get("/portal/drives", STU)

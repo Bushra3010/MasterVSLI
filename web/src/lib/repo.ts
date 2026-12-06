@@ -217,8 +217,10 @@ export function createRepo(db: Store) {
           batch_id: input.batch_id || null,
           training_mode: input.training_mode,
           admission_date: input.admission_date,
-          // Validity equals the course duration (e.g. a 4-month course is valid for 4 months).
-          validity_end: course ? addMonths(input.admission_date, course.duration_months) : null,
+          // Validity = compulsory course duration + complimentary months (e.g. 6 + 3). The complimentary part is given
+          // only for good conduct and can be cancelled later, which brings validity back to the compulsory end.
+          validity_end: course ? addMonths(input.admission_date, Math.max(course.duration_months, course.validity_months ?? course.duration_months)) : null,
+          extra: course ? { validity_months: course.duration_months, complementary_months: Math.max(0, (course.validity_months ?? course.duration_months) - course.duration_months) } : {},
           total_fee: input.total_fee,
           payment_plan: String(Math.max(1, ...input.allocations.filter((a) => a.amount > 0).map((a) => a.installments))),
           lead_source: input.lead_source || null,

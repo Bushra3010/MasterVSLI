@@ -1,5 +1,6 @@
 "use server";
 
+import { isFreeMail } from "@/lib/email-rules";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { todayISO } from "@/lib/format";
@@ -15,6 +16,9 @@ const refresh = () => revalidatePath("/", "layout");
 export async function saveRowAction(table: TableName, form: FormData) {
   await requireStaff();
   if (!EDITABLE[table]) throw new Error("Not allowed");
+  const email = String(form.get("email") ?? "");
+  if (table === "hr_contacts" && email && isFreeMail(email))
+    throw new Error("Official email can't be a personal address (Gmail, Yahoo, Outlook…). Put it under Personal email.");
   await (await getRepo()).save(table, Object.fromEntries(form));
   refresh();
 }

@@ -4,6 +4,10 @@ import type { StudentApplication, StudentExtra } from "@/lib/types-profile";
 
 /** Where a placed student was placed, or null when they aren't placed. */
 export function placedAt(student: Pick<Student, "extra"> | null | undefined, applications: Pick<StudentApplication, "status" | "company">[] = []): string | null {
+  // A super admin reopened placement: the placements recorded up to then no longer close it (a new one does).
+  const x = student?.extra as StudentExtra | null | undefined;
+  const count = applications.filter((a) => a.status === "placed").length + (x?.placement?.status && /^placed$/i.test(x.placement.status) ? 1 : 0);
+  if (x?.placement_reopen && count <= x.placement_reopen.placed_count) return null;
   const app = applications.find((a) => a.status === "placed");
   if (app) return app.company || "a company";
   const p = (student?.extra as StudentExtra | null | undefined)?.placement;

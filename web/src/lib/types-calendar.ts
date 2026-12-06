@@ -1,8 +1,8 @@
 /** Staff Calendar & Reminders. Times are stored as UTC timestamps and shown in India time. */
 
 export type CalendarPriority = "low" | "medium" | "high" | "urgent";
-export type ReminderKind = "1d" | "same_day" | "1h";
-export type ReminderChannel = "dashboard" | "whatsapp" | "email";
+export type ReminderKind = "1d" | "same_day" | "1h" | "15m";
+export type ReminderChannel = "dashboard" | "whatsapp" | "email" | "sms";
 
 export interface CalendarEvent {
   id: string;
@@ -53,8 +53,8 @@ export const categoryOf = (c: string) => CALENDAR_CATEGORIES[c] ?? CALENDAR_CATE
 export const PRIORITIES: [CalendarPriority, string][] = [["medium", "Normal"], ["high", "High"], ["urgent", "Urgent"], ["low", "Low"]];
 export const PRIORITY_PILL: Record<CalendarPriority, string> = { low: "bg-slate-100 text-slate-700", medium: "bg-blue-100 text-blue-800", high: "bg-pink-100 text-pink-700", urgent: "bg-red-100 text-red-700" };
 export const priorityLabel = (p: CalendarPriority) => PRIORITIES.find(([k]) => k === p)?.[1] ?? p;
-export const REMINDER_KINDS: [ReminderKind, string][] = [["1d", "1 Day Before"], ["same_day", "On Same Day"], ["1h", "1 Hour Before"]];
-export const REMINDER_CHANNELS: [ReminderChannel, string][] = [["dashboard", "Dashboard"], ["whatsapp", "WhatsApp"], ["email", "Email"]];
+export const REMINDER_KINDS: [ReminderKind, string][] = [["1d", "1 Day Before"], ["same_day", "On Same Day"], ["1h", "1 Hour Before"], ["15m", "15 Minutes Before"]];
+export const REMINDER_CHANNELS: [ReminderChannel, string][] = [["dashboard", "Dashboard"], ["whatsapp", "WhatsApp"], ["sms", "SMS"], ["email", "Email"]];
 
 const IST_MS = 330 * 60_000;
 
@@ -71,6 +71,7 @@ export function reminderAt(e: Pick<CalendarEvent, "start_at" | "all_day">, kind:
   const ref = e.all_day ? nineAm : start;
   if (kind === "1d") return ref - 24 * 3600_000;
   if (kind === "1h") return ref - 3600_000;
+  if (kind === "15m") return ref - 15 * 60_000;
   return Math.min(nineAm, ref);
 }
 

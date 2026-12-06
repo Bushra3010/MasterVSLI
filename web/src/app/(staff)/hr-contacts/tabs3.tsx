@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { HrCsvPicker } from "./csv-picker";
 import type { ReactNode } from "react";
-import { CheckField, FormActions, FormGrid, FormSection, SelectField, TextAreaField, TextField } from "@/components/form-sections";
+import { CheckField, FormActions, FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card } from "@/components/ui";
-import { companyRoster, staffRelationships } from "@/lib/hr";
+import { companyRoster, hrLabel, staffRelationships } from "@/lib/hr";
 import { contributionFor, dailyReport, pipelineFor } from "@/lib/hr-drives";
 import { fmtDate, istDateTime } from "@/lib/format";
 import { CONFIRMATIONS, confirmationTone, HR_SOURCES, HR_STAGES, RELATIONSHIP_STATUSES, relationshipTone, type Drive, type HrContact, type HrDriveTask } from "@/lib/types";
@@ -320,15 +321,12 @@ export function refAdd(c: HCtx) {
   );
 }
 
-/** Bulk Import: paste CSV rows; invalid and duplicate rows are skipped. */
+/** Bulk Import: upload a CSV file (or paste CSV text); invalid and duplicate rows are skipped. */
 export function refBulk() {
   return (
-    <form action={bulkImportHrAction}>
-      <FormSection title="Bulk HR registration" note="One HR per line. A header line starting with “Name” is ignored. Rows without a name, or without a valid email or 10-digit mobile, and rows whose mobile or email is already on file are skipped.">
-        <FormGrid cols={1}>
-          <TextAreaField label="Paste CSV: Name,Company,Email,Mobile" name="csv" rows={10} required placeholder={"Name,Company,Email,Mobile\nPriya Sharma,Qualcomm,priya@example.com,9876543210"} />
-        </FormGrid>
-        <FormActions><button className="btn-primary">Validate and import</button></FormActions>
+    <form action={bulkImportHrAction} data-free>
+      <FormSection title="Bulk HR registration" note="First row = column names, in any order: Name, Company, Designation, Department, Official email, Personal email, Mobile, LinkedIn, Location. Rows without a name, without a mobile or email, or whose mobile / email / LinkedIn is already on file are skipped. A Gmail-type official email is saved as the personal email.">
+        <HrCsvPicker />
       </FormSection>
     </form>
   );
@@ -376,7 +374,7 @@ export function refCreateDrive(c: HCtx) {
           <FormGrid cols={3}>
             <TextField label="Company" name="company" value={co} required />
             <SelectField label="Current HR" name="hr_id" blank={co && !current.length ? "No current HR at this company" : "Current HR…"}>
-              {hrs.map((h) => <option key={h.id} value={h.id}>{h.full_name}{co ? "" : h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+              {hrs.map((h) => <option key={h.id} value={h.id}>{hrLabel(h)}</option>)}
             </SelectField>
             <TextField label="Official email" name="official_email_view" value={co ? emails || "No current HR on file" : "Choose the company first"} readOnly aria-readonly />
             <SelectField label="Coordinator" name="coordinator" blank="Coordinator…">{activeStaff(c).map((s) => <option key={s.id}>{s.full_name}</option>)}</SelectField>

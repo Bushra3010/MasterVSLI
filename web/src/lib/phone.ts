@@ -14,7 +14,12 @@ export const cleanCc = (cc?: string | null) => {
 };
 
 /** Number with its country code for display, e.g. "+1 4155550100". */
-export const withCc = (phone?: string | null, cc?: string | null) => (phone ? `${cleanCc(cc)} ${phone}` : "");
+export const withCc = (phone?: string | null, cc?: string | null) => {
+  const p = (phone ?? "").trim();
+  if (!p) return "";
+  if (/^(na|n\/a)$/i.test(p)) return "NA";
+  return p.startsWith("+") ? p : `${cleanCc(cc)} ${p}`; // typed with its own code (+91 …)
+};
 
 /**
  * Digits for wa.me / the WhatsApp API: country code + number. A +91 number keeps the old rules
@@ -22,8 +27,9 @@ export const withCc = (phone?: string | null, cc?: string | null) => (phone ? `$
  */
 export function waDigits(phone?: string | null, cc?: string | null) {
   const d = String(phone ?? "").replace(/\D/g, "");
-  const code = cleanCc(cc).slice(1);
   if (!d) return null;
+  if (String(phone).trim().startsWith("+")) return d.length >= 8 ? d : null; // typed with its own code
+  const code = cleanCc(cc).slice(1);
   if (code === "91") {
     if (d.length === 10) return "91" + d;
     if (d.length === 12 && d.startsWith("91")) return d;

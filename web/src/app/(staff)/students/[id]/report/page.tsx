@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { withCc } from "@/lib/phone";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -7,6 +8,7 @@ import { addDays, fmtDate, inr, istTime, titleCase, todayISO } from "@/lib/forma
 import { getRepo } from "@/lib/server";
 import { getStore } from "@/lib/session";
 import { DOC_KINDS, docFileName, type AttendanceRecord } from "@/lib/types";
+import { EDU_ROWS, eduRowIndex, experienceOf, guessScale, scoreWithScale, type StudentExtra } from "@/lib/types-profile";
 
 export const metadata = { title: "Student report" };
 
@@ -21,7 +23,7 @@ const KV = ({ rows }: { rows: [string, ReactNode][] }) => (
     {rows.map(([k, v]) => (
       <div key={k} className="flex gap-2 border-b border-line py-1 text-[13px]">
         <dt className="w-40 shrink-0 text-muted">{k}</dt>
-        <dd className="font-medium">{v || "—"}</dd>
+        <dd className="min-w-0 font-medium [overflow-wrap:anywhere]">{v || "—"}</dd>
       </div>
     ))}
   </dl>
@@ -38,6 +40,7 @@ export default async function StudentReport({ params }: { params: Promise<{ id: 
   const days = new Set(att.map((a) => a.session_date)).size;
   const minutes = att.reduce((a, r) => a + Number(r.duration_minutes || 0), 0);
   const pr = s.professional ?? {};
+  const x: StudentExtra = s.extra ?? {};
   const addr = [s.address?.line, s.address?.city, s.address?.district, s.address?.state, s.address?.pincode].filter(Boolean).join(", ");
 
   return (
@@ -73,9 +76,17 @@ export default async function StudentReport({ params }: { params: Promise<{ id: 
         <Section title="Personal & contact">
           <KV rows={[
             ["Date of birth", fmtDate(s.dob)], ["Gender", s.gender], ["Blood group", s.blood_group], ["Marital status", s.marital_status],
-            ["Mobile", s.phone], ["Alternate mobile", s.alt_phone], ["Email", s.email], ["LinkedIn", s.linkedin],
-            ["Address", addr], ["Father", s.family?.father_name ? `${s.family.father_name}${s.family.father_phone ? ` · ${s.family.father_phone}` : ""}` : null],
-            ["Mother", s.family?.mother_name], ["Emergency contact", s.emergency?.phone ? `${s.emergency.name ?? ""} (${s.emergency.relation ?? ""}) · ${s.emergency.phone}` : null],
+            ["Mobile", withCc(s.phone, x.phone_cc)],
+            ["WhatsApp", x.whatsapp_same === false && x.whatsapp ? withCc(x.whatsapp, x.whatsapp_cc) : withCc(s.phone, x.phone_cc)],
+            ["Alternate mobile", withCc(s.alt_phone, x.alt_cc)], ["Email", s.email], ["LinkedIn", s.linkedin],
+            ["Address", addr],
+            ...(x.pg?.stay === "Yes"
+              ? [["PG / hostel", [x.pg.name, x.pg.owner && `Owner: ${x.pg.owner}`].filter(Boolean).join(" · ")],
+                 ["PG owner's numbers", [x.pg.phone && `Mobile ${withCc(x.pg.phone, x.pg.phone_cc)}`, x.pg.alt && `Alternate ${withCc(x.pg.alt, x.pg.alt_cc)}`, x.pg.whatsapp && `WhatsApp ${withCc(x.pg.whatsapp, x.pg.whatsapp_cc)}`].filter(Boolean).join(" · ")]] as [string, ReactNode][]
+              : []), ["Emergency contact", s.emergency?.phone ? `${s.emergency.name ?? ""} (${s.emergency.relation ?? ""}) · ${withCc(s.emergency.phone)}` : null],
+            ["Father's name", s.family?.father_name], ["Father's mobile", withCc(s.family?.father_phone)],
+            ["Mother's name", s.family?.mother_name], ["Mother's mobile", withCc(s.family?.mother_phone)],
+            ...(s.spouse?.name || s.spouse?.phone ? [["Spouse's name", s.spouse?.name], ["Spouse's mobile", withCc(s.spouse?.phone)]] as [string, ReactNode][] : []),
           ]} />
         </Section>
 
@@ -89,15 +100,24 @@ export default async function StudentReport({ params }: { params: Promise<{ id: 
         {p.education.length > 0 && (
           <Section title="Education">
             <table className="table text-[13px]">
-              <thead><tr><th>Qualification</th><th>Institution</th><th>Board / university</th><th>Stream</th><th>Year</th><th>Score</th></tr></thead>
-              <tbody>{p.education.map((e) => <tr key={e.id}><td className="font-medium">{e.level}</td><td>{e.institution}</td><td>{e.board}</td><td>{e.stream}</td><td>{e.year_of_passing}</td><td>{e.score}</td></tr>)}</tbody>
+              <thead><tr><th>Qualification</th><th>Institution</th><th>Board / university</th><th>Degree / stream</th><th>Branch</th><th>Start</th><th>Passed</th><th>Score</th></tr></thead>
+              <tbody>{[...p.education].sort((a, b) => eduRowIndex(a.level) - eduRowIndex(b.level)).map((e) => {
+                const key = EDU_ROWS[eduRowIndex(e.level)]?.key ?? e.level;
+                return (
+                  <tr key={e.id}>
+                    <td className="font-medium">{e.level}</td><td>{e.institution}</td><td>{e.board}</td><td>{e.stream || "—"}</td>
+                    <td>{x.edu_branch?.[key] || "—"}</td><td>{e.start_year ?? "—"}</td><td>{e.year_of_passing ?? "—"}</td>
+                    <td className="whitespace-nowrap">{scoreWithScale(e.score, x.edu_scale?.[key] || guessScale(e.score)) || "—"}</td>
+                  </tr>
+                );
+              })}</tbody>
             </table>
           </Section>
         )}
 
         <Section title="Professional & placement">
           <KV rows={[
-            ["Working status", pr.working_status], ["Company", pr.company], ["Total experience", pr.total_exp], ["Expected CTC", pr.expected_ctc],
+            ["Working status", pr.working_status], ["Company", pr.company], ["Total experience", experienceOf(pr)], ["Expected CTC", pr.expected_ctc],
             ["Notice period", pr.notice_period], ["Preferred location", pr.preferred_location], ["Placement eligible", s.placement_eligible ? "Yes" : "No"], ["Placement consent", s.placement_consent ? "Yes" : "No"],
           ]} />
           {p.responses.length > 0 && (

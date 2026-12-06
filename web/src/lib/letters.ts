@@ -100,4 +100,8 @@ export const TEMPLATES: TemplateMeta[] = [
   },
 ];
 
+/** Government registrations printed on every certificate and letter (MSME number from the Udyam Registration Certificate). */
+export const REGISTRATIONS = ["MSME Registered (UDYAM-KR-03-0479264)", "AICTE Registered", "VTU Registered", "PM Internship Registered"];
+export const REGISTRATIONS_LINE = REGISTRATIONS.join("  ·  ");
+
 export const templateMeta = (id: string) => TEMPLATES.find((t) => t.id === id);

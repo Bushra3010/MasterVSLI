@@ -9,7 +9,9 @@ import Link from "next/link";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { Flash } from "@/components/student360";
 import { BRANDING, brandingImages, type BrandingName } from "@/lib/branding";
-import { getSession, isAdmin } from "@/lib/session";
+import { getSession, isAdmin, isSuperAdmin } from "@/lib/session";
+import { HOLD_PCT_CHOICES, placementSettings } from "@/lib/student-rules";
+import { savePlacementSettingsAction } from "../students/rules-actions";
 import { removeBrandingAction, uploadBrandingAction } from "./branding-actions";
 import { Connections } from "./connections";
 import { testResetEmailAction } from "./email-test-actions";
@@ -36,7 +38,10 @@ const INTEGRATIONS: { name: string; use: string; env: string[]; hook?: string }[
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const sp = await searchParams;
   const has = (k: string) => Boolean(process.env[k]);
-  const admin = isAdmin(await getSession());
+  const session = await getSession();
+  const admin = isAdmin(session);
+  const superAdmin = isSuperAdmin(session);
+  const rule = await placementSettings();
   const brand = admin ? await brandingImages() : {};
   const repo = await getRepo();
   const [branches, terms, consents, students] = await Promise.all([
@@ -63,6 +68,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           </Link>
         ))}
       </div>
+      {superAdmin && (
+        <Card title="Placement fee rule (default for every student)" icon={<ScrollText size={15} />} className="mb-5" bodyClass="p-4">
+          <form action={savePlacementSettingsAction} id="placement-rule">
+            <FormGrid cols={3}>
+              <TextField label="Placement opens at (% of course fee paid)" name="unlock_pct" type="number" min={0} max={100} value={rule.unlock_pct} required />
+              <SelectField label="Then hold the profile if below" name="hold_pct" value={String(rule.hold_pct)} options={HOLD_PCT_CHOICES.map((p) => [String(p), `${p}%`] as const)} required />
+              <TextField label="…this many days after placement opens" name="hold_days" type="number" min={1} max={365} value={rule.hold_days} required />
+            </FormGrid>
+            <p className="mt-2 text-[11px] text-muted">Until the fee paid reaches the opening %, the student can&apos;t see drives or join the placement group. After it opens, the profile goes on hold if the hold level isn&apos;t reached in time, and comes off hold by itself once it is. Each student&apos;s record can override this.{rule.updated_by ? ` Last changed by ${rule.updated_by}.` : ""}</p>
+            <FormActions><button className="btn-primary">Save placement rule</button></FormActions>
+          </form>
+        </Card>
+      )}
       <div className="mb-5 grid gap-5 xl:grid-cols-2">
         <Card title="Branches / domains" icon={<GitBranch size={15} />}>
           {branches.map((b) => (

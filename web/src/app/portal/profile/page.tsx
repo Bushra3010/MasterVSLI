@@ -5,7 +5,7 @@ import { createProfileRepo } from "@/lib/profile";
 import { getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { getStudent360 } from "@/lib/student360";
-import { PhotoUpload, UploadForm } from "@/components/documents-card";
+import { UploadForm } from "@/components/documents-card";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { ShowOnFormTab } from "@/components/form-tabs";
 import { fmtDate } from "@/lib/format";
@@ -40,9 +40,9 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
         name={p.student.full_name}
         code={p.student.enrollment_no}
         photoEdit={
-          <PhotoUpload action={portalUploadAction} stage={portalStageUploadAction}>
+          <div className="size-16 overflow-hidden rounded-[6px] border border-[#dce4ed] bg-slate-50">
             {(() => { const ph = latestPhoto(p.documents); return <ProfilePhoto src={ph ? `/api/documents/${ph.id}` : null} name={p.student.full_name} className="size-full" />; })()}
-          </PhotoUpload>
+          </div>
         }
         completion={d?.completion.pct}
         status={<StatusBadge status={p.student.status} />}
@@ -65,7 +65,8 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
             {!ids.length && <tr><td colSpan={4} className="px-2 py-2 text-muted">Nothing uploaded yet.</td></tr>}
           </tbody>
         </table>
-        <UploadForm action={portalUploadAction} stage={portalStageUploadAction} kinds={["photo", "id_proof", "address_proof"]} />
+        <UploadForm action={portalUploadAction} stage={portalStageUploadAction} kinds={["id_proof", "address_proof"]} />
+        <p className="mt-2 text-[11px] text-muted">Your photo is uploaded by the institute office.</p>
       </Card>
       </ShowOnFormTab>
       <ShowOnFormTab tab="education-tab">

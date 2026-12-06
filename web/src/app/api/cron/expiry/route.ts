@@ -36,9 +36,13 @@ async function run(req: Request) {
     const fin = await getServiceFinance();
     return { rent_dues_raised: await fin.raiseDues(), recurring_bills_created: await fin.generateRecurring(undefined, "daily job") };
   })().catch((e) => ({ error: String(e) }));
+  // Placement fee rule: open the hold clock when placement unlocks, hold students who haven't cleared the dues in time,
+  // and lift fee holds once the dues are cleared (before the Zoom sync, so it follows the new status).
+  const { enforceFeeHolds } = await import("@/lib/student-rules");
+  const feeHolds = await enforceFeeHolds(repo).catch((e) => ({ error: String(e) }));
   // Zoom class registration: approve active students, deny those whose validity ended or who are on hold.
   const zoomRegistrations = (await zoomRegistrationConfigured()) ? await syncRegistrants(getServiceStore()).catch((e) => ({ error: String(e) })) : { skipped: "Zoom not connected" };
-  return NextResponse.json({ ok: true, processed, delivery, alerts, reminders, finance, zoomRegistrations });
+  return NextResponse.json({ ok: true, processed, delivery, alerts, reminders, finance, feeHolds, zoomRegistrations });
 }
 
 export const GET = run;

@@ -7,6 +7,8 @@ import { type CalendarEvent, type ReminderKind, categoryOf, reminderAt, reminder
 const IST_MS = 330 * 60_000;
 /** A reminder is still worth sending for this long after it fell due (the job runs every hour). */
 const SEND_WINDOW_MS = 3 * 3600_000;
+/** A "15 minutes before" alarm is useless much later: skip it once the meeting time itself has passed. */
+const SHORT_WINDOW_MS = 20 * 60_000;
 
 export function createCalendarRepo(db: Store) {
   const all = () => db.select<CalendarEvent>("calendar_events", { order: { column: "start_at" } });
@@ -53,7 +55,7 @@ export function createCalendarRepo(db: Store) {
      * 3 hours late are marked as skipped rather than sent, so a paused job never floods people.
      */
     async sendDue(staff: Staff[], now = Date.now()) {
-      const { emailConfigured, sendEmail, sendWhatsApp, waNumber, whatsappConfigured } = await import("./messaging");
+      const { emailConfigured, sendEmail, sendSms, sendWhatsApp, smsConfigured, waNumber, whatsappConfigured } = await import("./messaging");
       const out = { sent: 0, skipped: 0, failed: 0, not_configured: 0 };
       for (const e of await all()) {
         if (e.done) continue;
@@ -61,7 +63,7 @@ export function createCalendarRepo(db: Store) {
         if (!due.length) continue;
         const who = staff.find((s) => s.id === e.assignee_id);
         for (const kind of due) {
-          if (now - reminderAt(e, kind) > SEND_WINDOW_MS) {
+          if (now - reminderAt(e, kind) > (kind === "15m" ? SHORT_WINDOW_MS : SEND_WINDOW_MS)) {
             out.skipped++;
             continue;
           }
@@ -70,6 +72,10 @@ export function createCalendarRepo(db: Store) {
             const to = waNumber(who?.phone);
             if (!whatsappConfigured() || !to) out.not_configured++;
             else await sendWhatsApp(to, text).then(() => out.sent++, () => out.failed++);
+          }
+          if (e.channels.includes("sms")) {
+            if (!smsConfigured() || !who?.phone) out.not_configured++;
+            else await sendSms(who.phone, text).then(() => out.sent++, () => out.failed++);
           }
           if (e.channels.includes("email")) {
             const to = who?.email ?? e.created_by;

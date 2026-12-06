@@ -10,17 +10,17 @@ import { Badge, PageHeader, StatusBadge } from "@/components/ui";
 import { nowMs } from "@/lib/calendar";
 import { daysBetween, fmtDate, inr, istDateTime, planLabel, titleCase, todayISO } from "@/lib/format";
 import { studentWa } from "@/lib/messaging";
-import { withCc } from "@/lib/phone";
+import { waDigits, withCc } from "@/lib/phone";
 import { createProfileRepo } from "@/lib/profile";
 import { createRewardsRepo } from "@/lib/rewards";
 import { getRepo } from "@/lib/server";
 import { getSession, getStore } from "@/lib/session";
 import { loadStudent360 } from "@/lib/student360";
 import {
-  APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS, latestPhoto,
+  APPLICATION_STATUSES, DOC_KINDS, docFileName, EDU_ALIASES, EDU_ROWS, latestPhoto, RESUME_DOMAINS,
   type Assessment, type Branch, type Channel, type Client, type College, type CourseModule, type ModuleProgress, currentDocs } from "@/lib/types";
 import { KIND_LABEL } from "@/lib/types-rewards";
-import { careerGapRows, employmentRows, formatExperience, monthsBetween } from "@/lib/types-profile";
+import { careerGapRows, employmentRows, experienceOf, formatExperience, monthsBetween } from "@/lib/types-profile";
 import { requestKindLabel } from "@/lib/types-student360";
 import { addNoteAction, removeApplicationAction, saveApplicationAction, saveProfileAction, uploadCatalogueAction, verifyProfileAction } from "../profile-actions";
 import { loadCatalogue } from "@/lib/catalogue";
@@ -28,6 +28,11 @@ import { deleteDocumentAction, renewAction, setStatusAction, stageDocumentAction
 import { enterPaymentAction, reversePaymentAction } from "../../fee-actions";
 import { ENTRY_MODES, finalPaymentId, STAGE_LABEL, STAGE_TONE, stageOf } from "@/lib/fees";
 import { PortalLoginButton } from "./portal-login";
+import { RulesPanel } from "./rules-panel";
+import { placedAt } from "@/lib/placement-freeze";
+import { placementSettings } from "@/lib/student-rules";
+import { ResumeForm } from "@/app/portal/resumes/resume-form";
+import { addStudentResumeAction, setStudentDefaultResumeAction, tagResumeAction } from "../resume-actions";
 
 /** The student record, laid out like ERP 360's Student Management: one tab per part of the student. */
 export const STUDENT_TABS = [
@@ -152,10 +157,14 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const photo = latestPhoto(p.documents);
   const left = s.validity_end ? daysBetween(todayISO(), s.validity_end) : null;
   const canRemove = me?.role === "super_admin" || me?.role === "admin";
+  const placementRules = await placementSettings();
   const edu = (key: string) => p.education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
   const emp = employmentRows(x, pr.company);
   const gaps = careerGapRows(x);
   const validity = x.validity_months ?? p.course?.duration_months ?? null;
+  // Resume library (name · domain · version) and resume files uploaded without those details.
+  const resumes = d360?.resumes ?? [];
+  const untagged = currentDocs(p.documents).filter((d) => d.kind === "resume" && !resumes.some((r) => r.document_id === d.id));
   const access = [...p.access].sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel));
   const offers = applications.filter((a) => a.status === "selected" || a.status === "placed");
   const waOther = x.whatsapp_same === false && Boolean(x.whatsapp);
@@ -204,7 +213,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const installments = (
     <Register
       head={["Installment", "Due date", "Amount", "Paid", "Vendor", "Sub-vendor", "Status"]}
-      rows={p.installments.map((i) => [`#${i.seq}`, fmtDate(i.due_date), inr(i.amount), inr(i.paid_amount), vendorOf(i.allocation_id), i.sub_vendor?.name ?? "Direct", <StatusBadge key="st" status={i.status} />])}
+      // A fee split between vendors / accounts has one schedule per part, so each part has its own #1, #2…
+      rows={p.installments.map((i) => [new Set(p.installments.map((x) => x.allocation_id)).size > 1 ? `#${i.seq} · ${vendorOf(i.allocation_id)}` : `#${i.seq}`, fmtDate(i.due_date), inr(i.amount), inr(i.paid_amount), vendorOf(i.allocation_id), i.sub_vendor?.name ?? "Direct", <StatusBadge key="st" status={i.status} />])}
       empty="No installment plan yet. Set the course and payment plan in Admission."
     />
   );
@@ -230,7 +240,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       >
         {headerActions}
       </RecordHeader>
-      {sp.saved && <div role="status" className="mb-3 rounded-[9px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{sp.saved === "master" ? "Master data saved." : "Profile saved."}</div>}
+      {sp.saved && <div role="status" className="mb-3 rounded-[9px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{sp.saved === "master" ? "Master data saved." : sp.saved === "1" || sp.saved === "profile" ? "Profile saved." : String(sp.saved)}</div>}
+      {typeof sp.error === "string" && <div role="alert" className="mb-3 rounded-[9px] border border-red-200 bg-red-50 p-3 text-sm text-red-800">{sp.error}</div>}
 
       {/* The editable parts (Personal Information, Education, Professional, Admission, Training, Placement, Access) are one form. */}
       <ProfileForm
@@ -285,7 +296,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
                     </tbody>
                   </table>
                 </div>
-                <p className="mt-1 text-[11px] text-muted">{catalogue ? `Catalogue: ${catalogue.videos} videos in ${catalogue.topics.length} topics, uploaded ${fmtDate(catalogue.uploaded_at)}.` : "No catalogue uploaded for this course yet."} Progress = videos completed ÷ total videos.</p>
+                <p className="mt-1 text-[11px] text-muted">{catalogue ? `Catalogue: ${catalogue.videos} videos in ${catalogue.topics.length} topics, uploaded ${fmtDate(catalogue.uploaded_at)}.` : "No catalogue uploaded for this course yet."} Progress = videos completed ÷ total videos. Upload the catalogue with the student&apos;s Completed column below to fill it automatically.</p>
               </Panel>
               <Panel title="Mock tests & assessments">
                 <Register head={["Test", "Date", "Marks obtained", "Total marks"]} rows={tests.map((t) => [t.title, fmtDate(t.taken_on), t.marks, t.max_marks])} empty="No mock tests recorded." />
@@ -296,13 +307,20 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       />
 
       <TabPanel id="personal" className="mb-4">
-        <Panel title="Address proof">
+        {/* The same three documents the student sees on their Personal Information tab. */}
+        <Panel title="Photo, ID proof & address proof">
           <Register
-            head={["File", "Uploaded", "Verified"]}
-            rows={currentDocs(p.documents).filter((d) => d.kind === "address_proof").map((d) => [<a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>, fmtDate(d.uploaded_at), d.verified ? "Verified" : "Pending"])}
-            empty="No attachment selected."
+            head={["Document", "File", "Uploaded", "Verified", ""]}
+            rows={currentDocs(p.documents).filter((d) => ["photo", "id_proof", "address_proof"].includes(d.kind)).map((d) => [
+              DOC_KINDS[d.kind] ?? d.kind,
+              <a key="f" href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{docFileName(d.storage_path)}</a>,
+              fmtDate(d.uploaded_at),
+              d.verified ? "Verified" : "Pending",
+              <form key="v" action={verifyDocumentAction.bind(null, d.id, !d.verified)}><button className="text-[11px] text-muted underline hover:text-brand">{d.verified ? "Unverify" : "Verify"}</button></form>,
+            ])}
+            empty="No photo, ID proof or address proof uploaded yet."
           />
-          <UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["address_proof"]} />
+          <UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["photo", "id_proof", "address_proof"]} />
         </Panel>
       </TabPanel>
 
@@ -310,12 +328,12 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         <Panel title="Office video catalogue">
           {s.course_id ? (
             <form action={uploadCatalogueAction.bind(null, s.course_id, s.id)} className="max-w-3xl text-[13px]">
-              <label className="label" htmlFor="catalogue">Excel-exported CSV (Topic, Title, Date) for {p.course?.name ?? "this course"}</label>
+              <label className="label" htmlFor="catalogue">Excel-exported CSV (Topic, Title, Date, Completed, Completed on) for {p.course?.name ?? "this course"}</label>
               <div className="flex flex-wrap items-stretch gap-3">
                 <input id="catalogue" name="catalogue" type="file" accept=".csv,text/csv" required className="peer min-w-56 flex-1" />
                 <button className="btn-primary px-6 peer-invalid:pointer-events-none peer-invalid:opacity-40">Upload catalogue</button>
               </div>
-              <p className="mt-1.5 text-[11px] text-muted">One row per video. Uploading replaces the existing catalogue.</p>
+              <p className="mt-1.5 text-[11px] text-muted">One row per video. Uploading replaces the course catalogue. Fill <b>Completed</b> (Yes / No) and <b>Completed on</b> for this student and their completed videos, progress % and start / end dates per topic fill in automatically. <a download="video-catalogue-sample.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent("Topic,Title,Date,Completed,Completed on\nVerilog,Introduction,01/07/2026,Yes,05/07/2026\nVerilog,Data types,02/07/2026,No,\n")}`} className="underline hover:text-brand">Download a sample file</a></p>
             </form>
           ) : <p className="text-[13px] text-muted">Set the student&apos;s course in Admission first.</p>}
         </Panel>
@@ -323,6 +341,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
 
       <TabPanel id="overview" className="space-y-3">
         <h2 className="text-[16px] font-bold text-[#23354b]">Complete student overview</h2>
+        <RulesPanel s={s} course={p.course} fee={p.fee} placed={placedAt(s, applications)} settings={placementRules} superAdmin={me?.role === "super_admin"} />
         <div className="grid gap-3 lg:grid-cols-3">
           <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
             <h3 className="text-[15px] font-bold text-[#23354b]">Student reminders ({d360?.actions.length ?? 0})</h3>
@@ -355,6 +374,53 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             <Link href="/communication" className="btn-ghost py-1 text-xs">Reminder / broadcast (Communication)</Link>
           </div>
         </section>
+
+        {/* Parents / spouse: reach them when the student can't be reached or needs a nudge. */}
+        {(() => {
+          const fe = x.family_email ?? {};
+          const people = [
+            { rel: "Father", name: s.family?.father_name, phone: s.family?.father_phone, email: fe.father },
+            { rel: "Mother", name: s.family?.mother_name, phone: s.family?.mother_phone, email: fe.mother },
+            { rel: s.gender === "Female" ? "Husband" : "Spouse", name: s.spouse?.name, phone: s.spouse?.phone, email: fe.spouse },
+          ].filter((g) => g.name || g.phone || g.email);
+          const pending = (d360?.actions ?? []).map((a) => a.title);
+          const note = (who?: string | null) =>
+            `Dear ${who || "Parent"}, greetings from MasterVLSI. This is a reminder regarding ${s.full_name} (${s.enrollment_no})` +
+            (pending.length ? `: ${pending.join("; ")}.` : ".") + " Please contact the institute office if you have any questions.";
+          return (
+            <section className="rounded-[9px] border border-[#dce4ed] bg-white p-3 shadow-sm">
+              <h3 className="mb-2 text-[15px] font-bold text-[#23354b]">Inform student&apos;s guardian</h3>
+              <div className="overflow-x-auto">
+                <table className="grid-edit min-w-[44rem] text-[13px]">
+                  <thead><tr>{["Guardian", "Relation", "Mobile", "Contact"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {people.map((g) => {
+                      const wa = waDigits(g.phone);
+                      return (
+                        <tr key={g.rel}>
+                          <td className="px-2 py-1.5 font-medium">{g.name || "—"}</td>
+                          <td className="px-2 py-1.5">{g.rel}</td>
+                          <td className="px-2 py-1.5">{g.phone ? withCc(g.phone) : "—"}</td>
+                          <td className="px-2 py-1.5">
+                            <span className="flex flex-wrap gap-1.5">
+                              {g.phone && <a href={`tel:${withCc(g.phone).replace(/\s/g, "")}`} className="btn-ghost py-0.5 text-xs">Call</a>}
+                              {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="btn-ghost py-0.5 text-xs">WhatsApp</a>}
+                              {g.email && <a href={`mailto:${g.email}`} className="btn-ghost py-0.5 text-xs">Email</a>}
+                              {wa && <a href={`https://wa.me/${wa}?text=${encodeURIComponent(note(g.name))}`} target="_blank" rel="noreferrer" className="btn-ghost py-0.5 text-xs">Reminder (WhatsApp)</a>}
+                              {g.email && <a href={`mailto:${g.email}?subject=${encodeURIComponent(`Reminder regarding ${s.full_name} — MasterVLSI`)}&body=${encodeURIComponent(note(g.name))}`} className="btn-ghost py-0.5 text-xs">Reminder (email)</a>}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!people.length && <tr><td colSpan={4} className="px-2 py-2 text-muted">No parent or spouse details yet (Personal Information tab).</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-1 text-[11px] text-muted">The reminder opens a ready-to-send message listing this student&apos;s pending items; check it before sending.</p>
+            </section>
+          );
+        })()}
 
         <Block title="Personal information" to="personal">
           <FieldTable rows={[
@@ -437,7 +503,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         </Block>
         <Block title="Professional" to="professional">
           <FieldTable rows={[
-            ["Employment status", pr.working_status], ["Total experience", pr.total_exp],
+            ["Employment status", pr.working_status], ["Total experience", experienceOf(pr)],
             ["Current CTC", pr.current_ctc], ["Expected CTC", pr.expected_ctc],
             ["Notice period", pr.notice_period], ["Preferred location", pr.preferred_location],
           ]} />
@@ -651,30 +717,62 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       </TabPanel>
 
       <TabPanel id="resumes" className="space-y-3">
-        {/* Payment screenshots are checked and approved in Finance (each payment's "View"), so they are not listed here. */}
-        <Panel title="Documents (Photo, Resume, ID Proof)">
+        {/* Payment screenshots are checked and approved in Finance (each payment's "View"); photo, ID and address proof live
+            on the Personal tab — so neither is listed here. */}
+        <Panel title={`Resume library (${resumes.length})`}>
           <div className="overflow-x-auto">
-            <table className="grid-edit min-w-[40rem] text-[13px]">
-              <thead><tr>{["Document", "File", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+            <table className="grid-edit min-w-[48rem] text-[13px]">
+              <thead><tr>{["Resume", "Domain", "Version", "File", "Added", "Status", ""].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
               <tbody>
-                {currentDocs(p.documents).filter((d) => d.kind !== "payment_proof").map((d) => (
-                  <tr key={d.id}>
-                    <td className="px-2 py-1.5"><a href={`/api/documents/${d.id}`} target="_blank" className="font-medium text-navy hover:text-brand">{DOC_KINDS[d.kind] ?? d.kind}</a></td>
-                    <td className="px-2 py-1.5 text-xs text-muted">{docFileName(d.storage_path)}</td>
-                    <td className="px-2 py-1.5"><Badge tone={d.verified ? "green" : "amber"}>{d.verified ? "Verified" : "Pending"}</Badge></td>
-                    <td className="px-2 py-1.5">
-                      <span className="flex gap-2">
-                        <form action={verifyDocumentAction.bind(null, d.id, !d.verified)}><button className="text-[11px] text-muted underline hover:text-brand">{d.verified ? "Unverify" : "Verify"}</button></form>
-                        <form action={deleteDocumentAction.bind(null, d.id)}><button className="text-[11px] text-muted underline hover:text-brand" title="Delete this file">Delete</button></form>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {!p.documents.some((d) => d.kind !== "payment_proof") && <tr><td colSpan={4} className="px-2 py-2 text-muted">No documents uploaded.</td></tr>}
+                {resumes.map((r) => {
+                  const d = r.document_id ? p.documents.find((x) => x.id === r.document_id) : undefined;
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-2 py-1.5 font-medium text-navy">{r.title} {r.is_default && <Badge tone="green">Default</Badge>}</td>
+                      <td className="px-2 py-1.5">{r.domain ?? "—"}</td>
+                      <td className="px-2 py-1.5">{r.version}</td>
+                      <td className="px-2 py-1.5 text-xs">{d ? <a href={`/api/documents/${d.id}`} target="_blank" className="text-brand underline">{docFileName(d.storage_path)}</a> : "—"}</td>
+                      <td className="px-2 py-1.5 text-xs">{fmtDate(r.created_at)}</td>
+                      <td className="px-2 py-1.5">{d ? <Badge tone={d.verified ? "green" : "amber"}>{d.verified ? "Verified" : "Pending"}</Badge> : null}</td>
+                      <td className="px-2 py-1.5">
+                        <span className="flex gap-2">
+                          {d && <form action={verifyDocumentAction.bind(null, d.id, !d.verified)}><button className="text-[11px] text-muted underline hover:text-brand">{d.verified ? "Unverify" : "Verify"}</button></form>}
+                          {!r.is_default && <form action={setStudentDefaultResumeAction.bind(null, s.id, r.id)}><button className="text-[11px] text-muted underline hover:text-brand">Make default</button></form>}
+                          {d && <form action={deleteDocumentAction.bind(null, d.id)}><button className="text-[11px] text-muted underline hover:text-brand" title="Delete this file">Delete</button></form>}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!resumes.length && <tr><td colSpan={7} className="px-2 py-2 text-muted">No resumes yet.</td></tr>}
               </tbody>
             </table>
           </div>
-          <div className="mt-3"><UploadForm action={uploadDocumentAction.bind(null, s.id)} stage={stageDocumentAction.bind(null, s.id)} kinds={["photo", "resume", "id_proof"]} /></div>
+          {untagged.length > 0 && (
+            <div className="mt-3 rounded-[8px] border border-amber-200 bg-amber-50 p-3">
+              <p className="mb-2 text-[12px] font-medium text-amber-900">Resume files without a domain / version ({untagged.length}) — add them to the library:</p>
+              {untagged.map((d) => (
+                <div key={d.id} className="mb-1.5 flex flex-wrap items-center gap-2 text-[12px]">
+                <form action={tagResumeAction.bind(null, s.id, d.id)} data-free className="flex flex-wrap items-center gap-2">
+                  <a href={`/api/documents/${d.id}`} target="_blank" className="min-w-[14rem] text-brand underline">{docFileName(d.storage_path)}</a>
+                  <input name="title" defaultValue="Resume" aria-label="Resume name" className="input w-40 py-1" />
+                  <select name="domain" aria-label="Domain" className="input w-36 py-1" defaultValue=""><option value="">Domain…</option>{RESUME_DOMAINS.filter((x) => x !== "Other").map((x) => <option key={x}>{x}</option>)}</select>
+                  <input name="version" defaultValue="v1" aria-label="Version" className="input w-20 py-1" />
+                  <button className="btn-ghost py-1 text-xs">Add to library</button>
+                  <button formAction={deleteDocumentAction.bind(null, d.id)} className="text-[11px] text-muted underline hover:text-brand">Delete</button>
+                </form>
+                <Badge tone={d.verified ? "green" : "amber"}>{d.verified ? "Verified" : "Pending"}</Badge>
+                <form action={verifyDocumentAction.bind(null, d.id, !d.verified)}><button className="text-[11px] text-muted underline hover:text-brand">{d.verified ? "Unverify" : "Verify"}</button></form>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 border-t border-[#dce4ed] pt-3">
+            <FormGroup title="Add a resume" first>
+              <ResumeForm action={addStudentResumeAction.bind(null, s.id)} domains={RESUME_DOMAINS} />
+            </FormGroup>
+            <p className="mt-2 text-[11px] text-muted">The same library the student sees under Resume Library in their portal. Photo, ID proof and address proof are under Personal Information.</p>
+          </div>
         </Panel>
         <Panel title="Certificates & letters">
           <Register head={["Document type", "Serial no.", "Issued", "Final PDF"]} rows={p.letters.map((l) => [titleCase(l.template), l.serial_no, fmtDate(l.issued_at), <Link key="o" href={`/documents/${l.serial_no}`} className="text-brand underline">Open</Link>])} empty="No letters issued yet." />

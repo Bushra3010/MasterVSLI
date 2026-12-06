@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createCalendarRepo } from "@/lib/calendar";
 import { safeEqual } from "@/lib/integrations/crypto";
 import { importTeamViewerAttendance, importZoomAttendance } from "@/lib/integrations/attendance-import";
 import { integrationSettings } from "@/lib/integrations/settings";
@@ -8,7 +9,8 @@ import { getServiceStore } from "@/lib/session";
 
 /**
  * Every 10 minutes (Cloudflare cron worker, Authorization: Bearer $CRON_SECRET):
- * Zoom registrants approved / denied against admissions, then Zoom and TeamViewer attendance pulled in.
+ * Zoom registrants approved / denied against admissions, then Zoom and TeamViewer attendance pulled in, and due
+ * calendar reminders sent (so "15 minutes before" alarms, e.g. HR follow-ups, go out on time).
  */
 async function run(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -23,7 +25,9 @@ async function run(req: Request) {
     zoomOn ? importZoomAttendance(db, repo, 1).catch(err) : { skipped: "Zoom not connected" },
     tvOn ? importTeamViewerAttendance(db, repo, 1).catch(err) : { skipped: "TeamViewer not connected" },
   ]);
-  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer });
+  // On the hour the hourly job sends them; running both at once could send a reminder twice.
+  const reminders = new Date().getUTCMinutes() < 5 ? { skipped: "hourly job" } : await createCalendarRepo(db).sendDue(await repo.staff()).catch(err);
+  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer, reminders });
 }
 export const GET = run;
 export const POST = run;

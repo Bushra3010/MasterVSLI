@@ -1,3 +1,4 @@
+import { FormGuard } from "@/components/form-guard";
 import { Sidebar } from "@/components/sidebar";
 import { Topbar } from "@/components/topbar";
 import { requireStaff } from "@/lib/session";
@@ -9,6 +10,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     <>
       <Sidebar role={s.role} name={s.name} demo={s.demo} signOut={signOut} />
       <Topbar name={s.name} staff={true} />
+      <FormGuard />
       <main className="min-h-screen p-4 sm:p-6 lg:ml-[170px] lg:px-6 lg:py-5">{children}</main>
     </>
   );

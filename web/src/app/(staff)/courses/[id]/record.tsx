@@ -29,6 +29,9 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
   ]);
   const c = courses.find((x) => x.id === id);
   if (!c) notFound();
+  // Validity = compulsory course duration + complimentary months (given for good conduct, can be cancelled).
+  const comp = Math.max(0, (c.validity_months ?? c.duration_months) - c.duration_months);
+  const validityText = comp ? `${c.duration_months} months compulsory + ${comp} complimentary` : `${c.duration_months} months (no complimentary period)`;
   const today = todayISO();
   const batches = allBatches.filter((b) => b.course_id === id);
   const students = allStudents.filter((s) => s.course_id === id);
@@ -91,7 +94,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         tabs={<RecordTabStrip label="Course sections" />}
       />
       <RecordHeader name={c.name} code={c.code} status={<Badge tone="blue">{c.duration_months} months</Badge>}>
-        <span className="text-[12px] text-[#475569]">Fee <b>{inr(c.fee)}</b> · valid {c.duration_months} months (= duration)</span>
+        <span className="text-[12px] text-[#475569]">Fee <b>{inr(c.fee)}</b> · valid {validityText}</span>
         <span className="text-[12px] text-[#475569]"><b>{active.length}</b> active / {students.length} students</span>
         <TabLink to="details" className="btn-ghost py-1 text-xs">Edit</TabLink>
         <TabLink to="batches" className="btn-ghost py-1 text-xs">+ Batch</TabLink>
@@ -119,7 +122,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         <Block title="Course details" to="details">
           <FieldTable rows={[
             ["Code", c.code], ["Course name", c.name],
-            ["Duration", `${c.duration_months} months`], ["Validity", `${c.duration_months} months (= duration)`],
+            ["Duration", `${c.duration_months} months`], ["Validity", validityText],
             ["Fee", inr(c.fee)], ["Batches", batches.length],
           ]} />
         </Block>
@@ -133,7 +136,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
           <Register head={["#", "Module", "Videos"]} rows={mods.map((m) => [m.seq, m.name, m.total_videos])} empty="No video modules yet." min="24rem" />
         </Block>
         <Block title="Fees & validity" to="fees">
-          <FieldTable rows={[["Course fee", inr(c.fee)], ["Validity", `${c.duration_months} months (= duration)`], ["Collected", inr(paid)], ["Pending", inr(balance)], ["Expiring in 30 days", expiring.length], ["Expired", expired.length]]} />
+          <FieldTable rows={[["Course fee", inr(c.fee)], ["Validity", validityText], ["Collected", inr(paid)], ["Pending", inr(balance)], ["Expiring in 30 days", expiring.length], ["Expired", expired.length]]} />
         </Block>
       </TabPanel>
 
@@ -150,7 +153,8 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
             </FormGroup>
             <FormGroup title="Duration & fee">
               <FormGrid cols={3}>
-                <TextField label="Duration (months)" name="duration_months" type="number" value={c.duration_months} />
+                <TextField label="Compulsory duration (months)" name="duration_months" type="number" value={c.duration_months} hint="The course itself" />
+                <TextField label="Complimentary (months)" name="complimentary_months" type="number" min={0} max={12} value={comp} hint="Extra months given only for good conduct; can be cancelled" />
                 <TextField label="Fee (₹)" name="fee" type="number" value={c.fee} />
               </FormGrid>
             </FormGroup>
@@ -289,7 +293,7 @@ export async function CourseRecord({ id, initial }: { id: string; initial?: stri
         <Block title="Fees & validity" to="details">
           <FieldTable rows={[
             ["Course fee", inr(c.fee)], ["Duration", `${c.duration_months} months`],
-            ["Validity", `${c.duration_months} months from admission (= duration)`], ["Students", students.length],
+            ["Validity", `${validityText} from admission`], ["Students", students.length],
             ["Fees collected", inr(paid)], ["Fees pending", inr(balance)],
             ["Expiring in 30 days", expiring.length], ["Expired", expired.length],
           ]} />

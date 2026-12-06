@@ -25,7 +25,10 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
       const t = list.find((x) => x.id === h) ?? list.find((x) => el?.querySelector(`[data-tab="${x.id}"] #${CSS.escape(h)}`));
       if (t) setActive(t.id);
     };
+    // A required field left empty in a hidden section: forms that show their own "please fill" list
+    // (the profile form) stay put; other forms open that section.
     const onInvalid = (e: Event) => {
+      if (form?.querySelector("[data-missing-notice]")) return;
       const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
       if (panel && el?.contains(panel) && panel.hidden) setActive(panel.dataset.tab!);
     };

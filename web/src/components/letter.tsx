@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import type { ReactNode } from "react";
 import { brandingImages } from "@/lib/branding";
 import { fmtDate, inr } from "@/lib/format";
-import { templateMeta } from "@/lib/letters";
+import { REGISTRATIONS_LINE, templateMeta } from "@/lib/letters";
 import { TrainingCertificate } from "./training-certificate";
 import { CardPhoto } from "./card-photo";
 import type { Repo } from "@/lib/repo";
@@ -111,6 +111,9 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl
       <div className="text-right text-[11px] text-muted">{INSTITUTE.address}<br />{INSTITUTE.email} · {INSTITUTE.web}</div>
     </div>
   );
+  const Regs = (
+    <div className="mt-1.5 text-center text-[10.5px] font-semibold tracking-wide text-navy">{REGISTRATIONS_LINE}</div>
+  );
 
   if (l.template === "training_certificate")
     return <TrainingCertificate letter={l} student={s} course={c} qr={qr} seal={seal} signature={branding.signature} verifyUrl={verifyUrl} />;
@@ -176,6 +179,7 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl
   return (
     <div className="mx-auto max-w-3xl bg-white p-10 shadow-sm">
       {Header}
+      {Regs}
       <div className="mt-6 flex justify-between text-sm text-muted">
         <span>Ref: {l.serial_no}</span>
         {/* An internship offer is dated on the day the internship starts, a completion letter on the day it ends. */}

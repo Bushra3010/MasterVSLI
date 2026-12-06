@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { fmtDate } from "@/lib/format";
+import { REGISTRATIONS_LINE } from "@/lib/letters";
 import type { Course, Letter, Student } from "@/lib/types";
 
 /**
@@ -143,6 +144,7 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
         {/* eslint-disable-next-line @next/next/no-img-element -- static brand logo */}
         <img src="/logo-official.png" alt="MasterVLSI — Leader In Semiconductor Industry" style={{ position: "absolute", top: "6.5%", left: "50%", transform: "translateX(-50%)", height: "9%" }} />
 
+        <div style={at(38, { fontFamily: "Arial, sans-serif", fontSize: u(14), fontWeight: 700, color: "#7f0a1a", letterSpacing: "0.03em" })}>{REGISTRATIONS_LINE}</div>
         <div style={at(168, { fontSize: u(64), fontWeight: 700, letterSpacing: "-0.01em" })}>Certificate of Completion</div>
         <div style={at(280, { fontSize: u(28), fontStyle: "italic", fontWeight: 600, letterSpacing: "0.04em" })}>This is to certify that</div>
         <div style={at(316, { fontSize: u(60), fontWeight: 800, color: RED, letterSpacing: "0.02em", textTransform: "uppercase" })}>{name}</div>

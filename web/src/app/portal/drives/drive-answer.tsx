@@ -9,6 +9,7 @@ const ERRORS: Record<string, string> = {
   terms: "Accept the Placement Terms & Conditions first (Placement Agreement in the menu).",
   closed: "That drive is no longer accepting answers.",
   placed: "You are already placed, so further placement drives are closed for you.",
+  fees: "Placement opens once the required share of your course fee is paid. Please clear the dues.",
 };
 
 /**

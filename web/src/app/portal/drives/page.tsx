@@ -5,7 +5,7 @@ import Link from "next/link";
 import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { createStudent360Repo } from "@/lib/student360";
-import { placedAt } from "@/lib/placement-freeze";
+import { placementGateFor } from "@/lib/student-rules";
 import { answerDriveAction, respondAction } from "../actions";
 import { DriveAnswer } from "./drive-answer";
 
@@ -16,16 +16,18 @@ const MESSAGES: Record<string, string> = {
   terms: "Accept the Placement Terms & Conditions first (Placement Agreement in the menu).",
   closed: "That drive is no longer accepting answers.",
   placed: "You are already placed, so further placement drives are closed for you.",
+  fees: "Placement opens once the required share of your course fee is paid. Please clear the dues.",
 };
 
 export default async function PortalDrives({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const s = await requireStudent();
   const p = await (await getStudentReadRepo()).profile(s.studentId);
-  const agreed = !(await getServiceRepo().consentFor(s.studentId, "placement")).required;
-  const apps = await getServiceStore().select<{ status: "placed"; company: string }>("student_applications", { eq: { student_id: s.studentId } });
-  const placed = placedAt(p?.student, apps);
-  const allowed = !placed && agreed && p?.student.status === "active" && p.access.find((a) => a.channel === "placement")?.enabled;
+  // Placed, on hold, fee below the unlock %, or terms not accepted → no drives (see lib/student-rules).
+  const gate = await placementGateFor(getServiceRepo(), getServiceStore(), s.studentId);
+  const agreed = gate?.reason !== "terms";
+  const placed = gate?.placed ?? null;
+  const allowed = Boolean(gate?.open);
   const drives = allowed ? (await getServiceRepo().drives()).filter((d) => d.status !== "closed") : [];
   const mine = new Map(p?.responses.map((r) => [r.drive_id, r]) ?? []);
   const resumes = allowed ? await createStudent360Repo(getServiceStore()).resumes(s.studentId) : [];
@@ -48,7 +50,7 @@ export default async function PortalDrives({ searchParams }: { searchParams: Pro
       ) : !allowed ? (
         <div className="flex items-center gap-3 rounded-[9px] border border-red-200 bg-red-50 p-5 text-sm text-red-800">
           <Lock size={18} />
-          {agreed ? "Placement applications are blocked for your account. Please contact the admin office." : <span>Your placement profile is not active yet. <Link href="/portal/agreement" className="font-medium underline">Accept the Placement Terms &amp; Conditions</Link> to apply for drives.</span>}
+          {agreed ? gate?.message || "Placement applications are blocked for your account. Please contact the admin office." : <span>Your placement profile is not active yet. <Link href="/portal/agreement" className="font-medium underline">Accept the Placement Terms &amp; Conditions</Link> to apply for drives.</span>}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

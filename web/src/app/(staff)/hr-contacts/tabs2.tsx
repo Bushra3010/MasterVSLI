@@ -5,7 +5,7 @@ import { Kpi } from "@/components/student360";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty } from "@/components/ui";
 import { company360, contributionFor, dailyReport, pipelineFor, SEQUENCE } from "@/lib/hr-drives";
-import { companyRoster, excelRecipients } from "@/lib/hr";
+import { companyRoster, excelRecipients, hrLabel } from "@/lib/hr";
 import { fmtDate, istDateTime } from "@/lib/format";
 import {
   CONFIRMATIONS,
@@ -79,7 +79,7 @@ function DriveConfig({ c, d }: { c: HCtx; d: Drive }) {
                 <FormGroup title="Contacts & status" first>
                   <FormGrid cols={3}>
                     <SelectField label="Current HR" name="hr_id" value={d.hr_id ?? ""} blank>
-                      {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+                      {c.contacts.map((h) => <option key={h.id} value={h.id}>{hrLabel(h)}</option>)}
                     </SelectField>
                     <SelectField label="Assigned coordinator" name="coordinator" value={d.coordinator ?? ""} blank>
                       {c.staff.filter((s) => s.active !== false).map((s) => <option key={s.id}>{s.full_name}</option>)}
@@ -324,7 +324,7 @@ export function interest(c: HCtx) {
                 <p className="mb-2 text-[11px] text-muted">Only a current HR at {sel.company} with a verified official email can receive it.</p>
                 <FormGrid cols={1}>
                   <SelectField label="Recipient" name="hr_id">
-                    {recipients.map((h) => <option key={h.id} value={h.id}>{h.full_name} — {h.email}</option>)}
+                    {recipients.map((h) => <option key={h.id} value={h.id}>{hrLabel(h)} — {h.email}</option>)}
                     {!recipients.length && <option value="">No eligible recipient</option>}
                   </SelectField>
                 </FormGrid>
@@ -564,7 +564,7 @@ export function feedback(c: HCtx) {
           <FormGroup title="Feedback" first>
             <FormGrid cols={3}>
               <SelectField label="HR" name="hr_id" required blank="HR…">
-                {c.contacts.map((h) => <option key={h.id} value={h.id}>{h.full_name}{h.current_company ? ` — ${h.current_company}` : ""}</option>)}
+                {c.contacts.map((h) => <option key={h.id} value={h.id}>{hrLabel(h)}</option>)}
               </SelectField>
               <SelectField label="Drive" name="drive_id" blank="Drive (optional)…">{c.drives.map((d) => <option key={d.id} value={d.id}>{d.company} — {fmtDate(d.drive_date)}</option>)}</SelectField>
               <SelectField label="Sentiment" name="sentiment" options={SENTIMENTS} />
