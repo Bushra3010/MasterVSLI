@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Card, Field, PageHeader, Progress } from "@/components/ui";
 import { daysBetween, fmtDate, planLabel, todayISO } from "@/lib/format";
 import { getStudentReadRepo } from "@/lib/server";

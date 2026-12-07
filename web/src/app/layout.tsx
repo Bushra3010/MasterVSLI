@@ -9,6 +9,8 @@ export const metadata: Metadata = {
   title: { default: "MasterVLSI ERP", template: "%s · MasterVLSI ERP" },
   description: "Training institute ERP — students, attendance, fees, placements and certificates.",
   icons: { icon: [{ url: "/logo-mark.png", type: "image/png" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
+  // A static file (public/), so loading it never runs the server.
+  manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "MasterVLSI", statusBarStyle: "default" },
 };
 

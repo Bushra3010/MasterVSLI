@@ -1,5 +1,5 @@
 import { Bell, CalendarClock, RefreshCcw } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDate, titleCase } from "@/lib/format";

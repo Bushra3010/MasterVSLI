@@ -12,7 +12,7 @@ import {
   Send,
   Wallet,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { EntityBadge, Kpi } from "@/components/finance-bits";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { balanceSheet, expenseLines, incomeLines, lastMonths, monthOf, receivablesPayables, refLabel, sumLines, upcomingPayments } from "@/lib/finance";

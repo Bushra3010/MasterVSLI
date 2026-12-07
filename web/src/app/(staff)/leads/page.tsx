@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Plus } from "lucide-react";
 import { Flash } from "@/components/student360";
 import { ModuleTabs, PageHeader } from "@/components/ui";

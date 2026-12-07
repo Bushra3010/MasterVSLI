@@ -1,5 +1,5 @@
 import { Plus, Repeat } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
 import { Bar, EntityBadge, FIELD, Kpi, SubTabs } from "@/components/finance-bits";

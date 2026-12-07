@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { Badge, PageHeader } from "@/components/ui";
 import { addDays, addMonths, daysBetween, fmtDate, inr, istDate, todayISO } from "@/lib/format";

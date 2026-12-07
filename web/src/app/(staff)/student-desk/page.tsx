@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { Flash } from "@/components/student360";
 import { DataGrid } from "@/components/data-grid";

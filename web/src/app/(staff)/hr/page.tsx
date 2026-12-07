@@ -1,5 +1,5 @@
 import { CalendarCheck, CalendarOff, UserRound, Wallet } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, SelectField, TextField } from "@/components/form-sections";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty, PageHeader, Stat, StatusBadge } from "@/components/ui";

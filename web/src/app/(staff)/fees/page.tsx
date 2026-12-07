@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, ModuleTabs, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate, inr, todayISO } from "@/lib/format";

@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Card, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate } from "@/lib/format";

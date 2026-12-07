@@ -1,5 +1,5 @@
 import { AlertTriangle, BadgeCheck, CalendarDays, CheckCircle2, ClipboardCheck, Clock, Coins, Eye, Gift, GraduationCap, Info, Lock, MessageSquareText, Send, Share2, ShieldAlert, Star, Trophy, Upload, UserPlus, Users } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { fmtDate, inr, todayISO } from "@/lib/format";
 import { createRewardsRepo, rewardsSummary, VERIFIED } from "@/lib/rewards";

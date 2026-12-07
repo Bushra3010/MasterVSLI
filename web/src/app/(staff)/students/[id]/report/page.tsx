@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { withCc } from "@/lib/phone";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";

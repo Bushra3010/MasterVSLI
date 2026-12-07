@@ -5,7 +5,7 @@ import { getRepo } from "@/lib/server";
 import type { Branch, CompanyProfile, Consent, TermsDoc } from "@/lib/types";
 import { DEFAULT_GENERAL_TERMS, DEFAULT_PLACEMENT_TERMS } from "@/lib/store/seed-crm";
 import { deleteRowAction, saveCompanyProfileAction, saveRowAction, saveTermsAction } from "../crm-actions";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { Flash } from "@/components/student360";
 import { BRANDING, brandingImages, type BrandingName } from "@/lib/branding";

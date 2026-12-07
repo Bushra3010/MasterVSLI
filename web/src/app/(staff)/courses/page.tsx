@@ -1,5 +1,5 @@
 import { BookOpen, Layers, ListChecks } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Card, PageHeader, Progress, Stat } from "@/components/ui";

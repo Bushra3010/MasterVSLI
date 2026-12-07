@@ -1,5 +1,5 @@
 import { Download, Search } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ModuleTabs } from "@/components/ui";
 
 /** Module title shared by every finance page (the page's own name goes first in the subtitle). */

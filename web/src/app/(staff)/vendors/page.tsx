@@ -1,5 +1,5 @@
 import { Building2, Network } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, TextField } from "@/components/form-sections";
 import { Card, PageHeader, Stat } from "@/components/ui";

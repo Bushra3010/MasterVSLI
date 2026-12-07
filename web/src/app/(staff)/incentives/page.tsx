@@ -1,5 +1,5 @@
 import { Award, BarChart3, CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, Filter, Gift, GraduationCap, Handshake, IndianRupee, Layers, ListChecks, Star, Target, Trophy, Users, Video } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { FormSection, RecordHeader } from "@/components/form-sections";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { createIncentiveRepo, currentMonth, monthName, shiftMonthKey } from "@/lib/incentives";

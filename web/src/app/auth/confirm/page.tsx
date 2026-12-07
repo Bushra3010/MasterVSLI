@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/link";
 import { confirmResetAction } from "./actions";
 
 export const metadata = { title: "Reset your password" };

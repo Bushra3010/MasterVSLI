@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { QuickSelect } from "@/components/quick-select";
 import { GraduationCap, MessageCircle, Phone, X } from "lucide-react";
 import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";

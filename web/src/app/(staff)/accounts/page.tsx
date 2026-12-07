@@ -1,5 +1,5 @@
 import { ArrowDownCircle, ArrowUpCircle, Handshake, Landmark } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { Badge, Card, ModuleTabs, PageHeader, Stat } from "@/components/ui";

@@ -1,5 +1,5 @@
 import { CalendarClock, ClipboardList, Droplets, FileText, History, Home, IndianRupee, Plus, Settings } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { ActionForm } from "@/components/finance-ui";
 import { FIELD, Kpi, RefSelect } from "@/components/finance-bits";

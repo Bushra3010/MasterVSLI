@@ -1,5 +1,5 @@
 import { GraduationCap, MessageCircle, Phone } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { QuickSelect } from "@/components/quick-select";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";

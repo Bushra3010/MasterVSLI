@@ -12,7 +12,7 @@ import { fmtDate } from "@/lib/format";
 import { DOC_KINDS, currentDocs, docFileName, latestPhoto } from "@/lib/types";
 import type { CollegeSubmission } from "@/lib/types-colleges";
 import type { CourseModule, ModuleProgress } from "@/lib/types";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Flash } from "@/components/student360";
 import { CollegeContactCard } from "./college-contact";
 import { portalStageUploadAction, portalUploadAction, saveOwnProfileAction } from "../actions";

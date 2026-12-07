@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import { Badge, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
-import Link from "next/link";
+import Link from "@/components/link";
 import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { createStudent360Repo } from "@/lib/student360";

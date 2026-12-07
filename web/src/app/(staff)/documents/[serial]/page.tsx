@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { LetterView, loadLetter } from "@/components/letter";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";

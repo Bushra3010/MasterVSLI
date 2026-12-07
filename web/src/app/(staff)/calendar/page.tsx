@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowRight, Bell, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Lightbulb, PlusCircle, RotateCcw, Save, Search, User } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { createCalendarRepo, nowMs, whenText } from "@/lib/calendar";
 import { addDays, fmtDate, istDate, istTime, todayISO } from "@/lib/format";

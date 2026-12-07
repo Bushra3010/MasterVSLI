@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormActions, FormGrid, FormGroup, FormSection, RecordEditor, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { LearningView, learningSummary } from "@/components/learning-view";

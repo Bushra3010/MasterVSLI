@@ -1,5 +1,5 @@
 import { ArchiveRestore } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { EntityBadge } from "@/components/finance-bits";
 import { Badge, Card, PageHeader } from "@/components/ui";

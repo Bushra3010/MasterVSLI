@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { EntityBadge } from "@/components/finance-bits";
 import { fmtDate, inr } from "@/lib/format";

@@ -1,5 +1,5 @@
 import { Building2, History, Link2, Mail, MapPin, Phone } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextAreaField, TextField } from "@/components/form-sections";
 import { Kpi } from "@/components/student360";

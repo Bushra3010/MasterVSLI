@@ -1,5 +1,5 @@
 import { BarChart3, Check, Crown, Download, Gift, GraduationCap, Hourglass, Layers, Settings2, SlidersHorizontal, Target, Trophy, Users, Wallet } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { ambTone } from "@/components/ambassador";
 import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";

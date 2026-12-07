@@ -1,5 +1,5 @@
 import { FileText, GraduationCap, UserRound } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { fmtDate, todayISO } from "@/lib/format";

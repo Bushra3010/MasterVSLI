@@ -1,5 +1,5 @@
 import { Briefcase, Download, FileText, GraduationCap, Trophy, Users } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { learningSummary } from "@/components/learning-view";
 import { Badge, Card, PageHeader, Progress, Stat, StatusBadge } from "@/components/ui";
 import { daysBetween, fmtDate, todayISO } from "@/lib/format";

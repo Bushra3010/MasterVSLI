@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowLeft, CalendarClock, FileText, IndianRupee, LogOut, Phone, Plug, User, Users, Wrench } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/finance-ui";
 import { FIELD, RefSelect } from "@/components/finance-bits";

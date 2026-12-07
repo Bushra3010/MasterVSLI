@@ -1,5 +1,5 @@
 import { Bell, Mail, MessageCircle, Send } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { FormSection } from "@/components/form-sections";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";

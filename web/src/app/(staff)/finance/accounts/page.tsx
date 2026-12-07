@@ -1,5 +1,5 @@
 import { ArrowLeftRight, CheckCheck, Landmark } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { EntityBadge, Kpi, SubTabs } from "@/components/finance-bits";
 import { CheckField, FormActions, FormGrid, FormGroup, RecordEditor, SelectField, TextField } from "@/components/form-sections";

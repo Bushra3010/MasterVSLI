@@ -1,5 +1,5 @@
 import { Bell, CalendarCheck, CalendarOff, CheckSquare, GraduationCap, Square } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { FormActions, FormGrid, FormGroup, SelectField, TextField } from "@/components/form-sections";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty, PageHeader, Progress, Stat } from "@/components/ui";

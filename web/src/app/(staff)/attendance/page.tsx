@@ -1,5 +1,5 @@
 import { AlertTriangle, Download, Fingerprint, MonitorPlay, Video } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, PageHeader, Progress, Stat } from "@/components/ui";
 import { addDays, fmtDate, istTime, todayISO } from "@/lib/format";

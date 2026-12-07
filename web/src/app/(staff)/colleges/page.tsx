@@ -1,5 +1,5 @@
 import { FileText, Mail, MessageCircle, Phone, Trophy } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextField } from "@/components/form-sections";
 import { DataGrid } from "@/components/data-grid";

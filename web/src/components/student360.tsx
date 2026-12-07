@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { BellRing, CheckCircle2 } from "lucide-react";
 import clsx from "clsx";
 import type { ActionItem } from "@/lib/types";

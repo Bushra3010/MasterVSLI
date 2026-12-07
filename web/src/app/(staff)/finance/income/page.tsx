@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ActionForm } from "@/components/finance-ui";
 import { Bar, FIELD, Kpi, RefSelect, SubTabs } from "@/components/finance-bits";
 import { FormGrid, FormGroup, SelectField } from "@/components/form-sections";

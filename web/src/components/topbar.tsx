@@ -1,5 +1,5 @@
 import { Bell, CalendarRange, Maximize2, MessageSquare, Search, Settings } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 /** Top header bar (desktop): search, date & time, academic year, shortcuts and the signed-in user. */
 export function Topbar({ name, staff }: { name: string; staff: boolean }) {

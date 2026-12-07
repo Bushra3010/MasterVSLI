@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { HrCsvPicker } from "./csv-picker";
 import type { ReactNode } from "react";
 import { CheckField, FormActions, FormGrid, FormSection, SelectField, TextField } from "@/components/form-sections";

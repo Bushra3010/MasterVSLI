@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { EntityBadge, Kpi, SubTabs } from "@/components/finance-bits";
 import { Badge, Card, PageHeader } from "@/components/ui";

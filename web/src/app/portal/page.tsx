@@ -1,5 +1,5 @@
 import { AlertTriangle, Bell, Briefcase, CalendarClock, ListChecks } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { noticeText } from "@/lib/notify";
 import { ProfilePhoto } from "@/components/profile-photo";

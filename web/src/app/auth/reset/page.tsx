@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/link";
 import { isSupabaseConfigured, supabaseServer } from "@/lib/supabase/clients";
 import { ResetForm } from "./reset-form";
 import { TabSignIn } from "@/components/tab-session";

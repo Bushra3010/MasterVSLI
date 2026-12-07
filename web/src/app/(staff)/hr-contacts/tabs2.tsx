@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CheckField, FormActions, FormGrid, FormGroup, FormSection, RecordHeader, SelectField, TextField } from "@/components/form-sections";
 import { FormTabs } from "@/components/form-tabs";
 import { Kpi } from "@/components/student360";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { UploadForm } from "@/components/documents-card";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { DOC_KINDS, docFileName } from "@/lib/types";
