@@ -26,7 +26,7 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
       // Only a super admin may route money to a Kacha (other) account.
       account: (form.get(`alloc_account_${i}`) === "kacha" && me.role === "super_admin" ? "kacha" : "paka") as "paka" | "kacha",
     }))
-    .filter((a) => a.vendor_id && a.amount > 0);
+    .filter((a) => a.vendor_id && a.amount > 0 && form.get("category") !== "corporate"); // corporate: billed company-wise
 
   const input = z
     .object({
@@ -38,7 +38,7 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
       course_id: z.string().min(1),
       batch_id: z.string().optional(),
       training_mode: z.enum(["online", "offline", "hybrid"]),
-      admission_date: z.string().min(10),
+      admission_date: z.string().min(10).refine((d) => d <= new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10), "The joining date can't be in the future."),
       total_fee: money,
       lead_source: z.string().optional(),
       referred_by: z.string().optional(),
@@ -50,6 +50,7 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
       client_id: z.string().optional(),
     })
     .parse(Object.fromEntries(form));
+  if (input.category === "corporate") input.total_fee = 0;
   const repo = await getRepo();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   // One email, one student: the portal login is made from it.

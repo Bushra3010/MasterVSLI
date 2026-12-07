@@ -13,7 +13,11 @@ const checkFile = (kind: string, allowedKinds: string[], size: number, type: str
     : size === 0 ? "Choose a file to upload."
     : size > MAX_UPLOAD_BYTES ? "Files must be 5 MB or smaller."
     : !ALLOWED_TYPES[type] ? "Upload a PDF, JPG, PNG, WEBP or Word file."
+    : kind === "photo" && !PHOTO_TYPES.includes(type) ? PHOTO_ONLY
     : null;
+/** The photo goes on the ID card and visiting card, so only an image is accepted (for staff and students alike). */
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PHOTO_ONLY = "The photo must be a JPG or PNG image — PDF and Word files can't be used as a photo.";
 
 /**
  * Step 1 of a direct upload: checks the file's details and returns where to put it and a one-time upload link,
@@ -52,6 +56,7 @@ export async function uploadStudentDocument(repo: Repo, studentId: string, form:
   // Some Windows setups send no type for .jpg / .pdf files; work it out from the name.
   const type = ALLOWED_TYPES[file.type] ? file.type : contentTypeFor(file.name.replace(/\.jpeg$/i, ".jpg"));
   if (!ALLOWED_TYPES[type]) return { ok: false, message: "Upload a PDF, JPG, PNG, WEBP or Word file." };
+  if (kind === "photo" && !PHOTO_TYPES.includes(type)) return { ok: false, message: PHOTO_ONLY };
   const path = `${studentId}/${kind}/${Date.now()}-${safeFileName(file.name)}`;
   try {
     await putFile(path, file.type === type ? file : new File([file], file.name, { type }));

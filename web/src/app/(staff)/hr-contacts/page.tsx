@@ -150,7 +150,7 @@ function hrTabs({ hr, staff }: { hr?: HrContact; staff: Staff[] }): FormTab[] {
             <TextField label="Designation" name="designation" value={f("designation")} />
             <TextField label="Department" name="department" value={f("department")} />
             <TextField label="Location" name="city" value={f("city")} />
-            <TextField label="Joining date" name="joined_on" type="date" value={f("joined_on")} />
+            <TextField label="Joining date" name="joined_on" type="date" value={f("joined_on")} max={todayISO()} />
           </FormGrid>
         </FormGroup>
       ),

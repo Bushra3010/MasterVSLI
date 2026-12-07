@@ -71,8 +71,8 @@ export function AddLeadForm({ counsellors, admin, me, lead, details = {}, action
       <FormGrid cols={cols}>
         <TextField label="Name" name="full_name" required value={lead?.full_name} />
         <TextField label="Mobile" name="phone" value={lead?.phone} hint={lead ? undefined : "Checked against all leads and registered students."} />
-        <TextField label="Email" name="email" type="email" value={lead?.email} />
-        <TextField label="Alternate mobile" name="alt_phone" value={details.alt_phone} />
+        <TextField label="Email" name="email" type="email" value={lead?.email} data-optional="" />
+        <TextField label="Alternate mobile" name="alt_phone" value={details.alt_phone} data-optional="" hint="Optional." />
         <TextField label="City" name="city" value={lead?.city} />
         <TextField label="Qualification" name="education" value={lead?.education} />
         <TextField label="College / Company" name="org" value={details.org} />

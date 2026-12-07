@@ -8,7 +8,7 @@ import { useRecordTabs } from "@/components/record-tabs";
 import { MasterSelect } from "@/components/master-select";
 import { QuickSelect } from "@/components/quick-select";
 import { Counter } from "@/components/counter-field";
-import { addMonths } from "@/lib/format";
+import { addMonths, todayISO } from "@/lib/format";
 import { isNextSignal, SAVE_FAILED, submitKeeping } from "@/lib/keep-form";
 import type { Address, Batch, Branch, Client, College, Course, Education, MasterCategory, Student, TpoContact } from "@/lib/types";
 import {
@@ -182,7 +182,8 @@ function tabOfError(msg: string): string | null {
       : /Academic reference/.test(msg) && !/^Same [^:]*: (Mobile|Alternate|WhatsApp|Email|LinkedIn profile|Father|Mother|Spouse|Emergency)/.test(msg) ? "education" : "personal";
   if (/^(LinkedIn profile:|PG \/ hostel:)/.test(msg)) return "personal";
   if (/^Previous training/i.test(msg)) return "training";
-  if (/^(Employment|Corporate referral|Career gap|Career objective)/i.test(msg)) return "professional";
+  if (/^Career gap/i.test(msg)) return "education";
+  if (/^(Employment|Corporate referral|Career objective)/i.test(msg)) return "professional";
   if (/education|passing year|start year|score|reference|^(10th|12th|SSLC|PUC|Diploma|UG|PG|PhD|B\.|M\.)/i.test(msg)) return "education";
   if (/family|^Full name/i.test(msg)) return "personal";
   return null;
@@ -195,6 +196,21 @@ function tabOfError(msg: string): string | null {
 function MissingNotice({ go }: { go: (tab: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [missing, setMissing] = useState<{ tab: string; fields: string[] }[]>([]);
+  // Which tab is open: the details show under their own tab only; other tabs get a short "N to fix" button.
+  const [openTab, setOpenTab] = useState<string | null>(null);
+  useEffect(() => {
+    const form = ref.current?.closest("form");
+    if (!form) return;
+    const read = () => {
+      const panel = Array.from(form.querySelectorAll<HTMLElement>("[data-tab],[data-record-tab]")).find((p) => !p.closest("[hidden]") && p.offsetParent !== null);
+      setOpenTab(panel ? (panel.dataset.recordTab ?? panel.dataset.tab ?? "").replace(/-tab$/, "") : null);
+    };
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(form, { subtree: true, attributes: true, attributeFilter: ["hidden", "class", "style"] });
+    return () => mo.disconnect();
+  }, []);
+  const isOpen = (tab: string) => !tab || openTab === null || tab === openTab;
   useEffect(() => {
     const form = ref.current?.closest("form");
     if (!form) return;
@@ -225,14 +241,21 @@ function MissingNotice({ go }: { go: (tab: string) => void }) {
       {missing.length > 0 && (
         <div role="alert" className="rounded-[9px] border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">
           <b>Please fill these before saving:</b>
-          <ul className="mt-1 space-y-1">
-            {missing.map((m) => (
-              <li key={m.tab} className="flex flex-wrap items-center gap-2">
-                {m.tab && <button type="button" onClick={() => go(m.tab)} className="rounded border border-red-300 bg-white px-2 py-0.5 text-[12px] font-medium hover:bg-red-100">{PROFILE_TAB_LABEL[m.tab] ?? m.tab} →</button>}
-                <span>{m.fields.slice(0, 6).join(", ")}{m.fields.length > 6 ? ` and ${m.fields.length - 6} more` : ""}</span>
-              </li>
-            ))}
-          </ul>
+          {missing.filter((m) => isOpen(m.tab)).map((m) => (
+            <ul key={m.tab} className="mt-1 list-disc space-y-0.5 pl-5">
+              {m.fields.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+          ))}
+          {missing.some((m) => !isOpen(m.tab)) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+              <span>{missing.some((m) => isOpen(m.tab)) ? "Also on other tabs:" : "On other tabs:"}</span>
+              {missing.filter((m) => !isOpen(m.tab)).map((m) => (
+                <button key={m.tab} type="button" onClick={() => go(m.tab)} className="rounded border border-red-300 bg-white px-2 py-0.5 font-medium hover:bg-red-100">
+                  {PROFILE_TAB_LABEL[m.tab] ?? m.tab} — {m.fields.length} to fix →
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -326,7 +349,7 @@ export function ProfileForm({
   const category = s.category ?? "normal";
   const [gender, setGender] = useState(s.gender ?? "");
   const [marital, setMarital] = useState(s.marital_status ?? "");
-  const [working, setWorking] = useState(pr.working_status || "Fresher");
+  const [working, setWorking] = useState(staff ? pr.working_status || (category === "corporate" ? "Experienced" : "Fresher") : category === "corporate" ? "Experienced" : "Fresher");
   const [courseId, setCourseId] = useState(s.course_id ?? "");
   const course = courses.find((c) => c.id === courseId);
   const [months, setMonths] = useState(String(x.validity_months ?? course?.duration_months ?? ""));
@@ -334,8 +357,10 @@ export function ProfileForm({
   const [joined, setJoined] = useState(s.admission_date);
   // Training expiry = joining date + validity months (+ complementary months). It is worked out, never typed;
   // a renewal ("Renew +N months") moves it on, and it is recalculated when the joining date or validity changes.
-  const calcExpiry = (m: string, j?: string | null) => (Number(m) > 0 && j ? addMonths(j, Number(m) + Number(comp || 0)) : "");
-  const [validUntil, setValidUntil] = useState(s.validity_end || calcExpiry(months, s.admission_date));
+  const renewed = Number(x.renewed_months ?? 0);
+  const calcExpiry = (m: string, j?: string | null) => (Number(m) > 0 && j ? addMonths(j, Number(m) + Number(comp || 0) + renewed) : "");
+  // Always the formula, so the expiry matches the validity the office set (an old stored date that disagrees is shown below).
+  const [validUntil, setValidUntil] = useState(calcExpiry(months, s.admission_date) || s.validity_end || "");
   const recompute = (m = months, j = joined) => {
     const v = calcExpiry(m, j);
     if (v) setValidUntil(v);
@@ -727,6 +752,25 @@ export function ProfileForm({
             {rows < 5 && <button type="button" onClick={() => setRows((r) => r + 1)} className={`mt-2 ${BTN}`}>+ Add another contact</button>}
           </Section>
         )}
+        {/* Career gaps: freshers and experienced students alike (e.g. a year off before the first job). */}
+        <Section id="career-gaps" title="Career gaps">
+          <input type="hidden" name="gaps.present" value="1" />
+          <RowsGrid<CareerGapRow & Record<string, string | undefined>>
+            prefix="gap"
+            present={false}
+            max={5}
+            rows={gapRows as (CareerGapRow & Record<string, string | undefined>)[]}
+            requireAll
+            onChange={setGapRows}
+            minWidth="min-w-[36rem]"
+            note="Add any break of a few months or more in your studies or career, with the reason. Leave it empty if there was none."
+            cols={[
+              { key: "from", label: "Start date", type: "month", w: "w-40" },
+              { key: "to", label: "End date", type: "month", w: "w-40" },
+              { key: "reason", label: "Reason" },
+            ]}
+          />
+        </Section>
         {slots.education}
       </div>
     ) },
@@ -735,8 +779,17 @@ export function ProfileForm({
       <div className="space-y-4">
         <Section id="professional" title="Professional">
           <Grid cols={4}>
-            <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)}
-              onChange={(v) => { setWorking(v); if (v === "Experienced" && !empRows.length) setEmpRows([{}]); }} />
+            {staff ? (
+              <S label="Employment status" name="pro.working_status" value={working} blank={false} options={withCurrent(["Fresher", "Experienced"], pr.working_status)}
+                onChange={(v) => { setWorking(v); if (v === "Experienced" && !empRows.length) setEmpRows([{}]); }} />
+            ) : (
+              // Students can't change it: corporate students are experienced, college and normal students are freshers.
+              <div>
+                <span className="label">Employment status</span>
+                <input type="hidden" name="pro.working_status" value={working} />
+                <p className="input bg-slate-50 text-[#23354b]">{working} <span className="text-[11px] text-muted">({category === "corporate" ? "corporate student" : "set by the institute"})</span></p>
+              </div>
+            )}
           </Grid>
           <div hidden={working === "Fresher"} className="mt-4">
             <SUB>Employment history</SUB>
@@ -764,23 +817,6 @@ export function ProfileForm({
                 { key: "reason", label: "Reason for leaving" },
               ]}
             />
-            <div className="mt-4">
-              <SUB>Career gaps</SUB>
-              <RowsGrid<CareerGapRow & Record<string, string | undefined>>
-                prefix="gap"
-                present={false}
-                max={5}
-                rows={gapRows as (CareerGapRow & Record<string, string | undefined>)[]}
-                requireAll
-                onChange={setGapRows}
-                minWidth="min-w-[36rem]"
-                cols={[
-                  { key: "from", label: "Start date", type: "month", w: "w-40" },
-                  { key: "to", label: "End date", type: "month", w: "w-40" },
-                  { key: "reason", label: "Reason" },
-                ]}
-              />
-            </div>
           </div>
           {/* Career objective: every student, fresher or experienced. */}
           <div className="mt-4">
@@ -797,9 +833,10 @@ export function ProfileForm({
           <Keep name="pro.interview_mode" value={pr.interview_mode} />
           {pr.relocate && <input type="hidden" name="pro.relocate" value="on" />}
         </Section>
-        {category === "corporate" && (
+        {/* Company referrals (HR / recruiter / manager) for every experienced student, one row per company worked at. */}
+        {(
           <div hidden={working === "Fresher"}>
-          <Section id="corporate-hr" title="Corporate referrals">
+          <Section id="corporate-hr" title="Company referrals — HR / Recruiter / Manager">
             <RowsGrid<HrRow>
               prefix="chr"
               max={8}
@@ -847,13 +884,14 @@ export function ProfileForm({
             />
             <div>
               <label className="label" htmlFor="admission_date">Joining date<span className="text-red-600"> *</span></label>
-              <input id="admission_date" name="admission_date" type="date" required value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
+              <input id="admission_date" name="admission_date" type="date" required max={todayISO()} value={joined} onChange={(e) => { setJoined(e.target.value); recompute(months, e.target.value); }} className="input" />
             </div>
             <MasterSelect name="validity_months" category="validity_months" label="Validity months" options={options.validity_months} defaultValue={months} required canRemove={canRemove} onChange={(v) => { setMonths(v); recompute(v); }} />
             <div>
               <label className="label" htmlFor="validity_end">Training expiry</label>
               <input id="validity_end" name="validity_end" type="date" value={validUntil} readOnly tabIndex={-1} title="Worked out from the joining date and validity" className="input cursor-not-allowed bg-slate-50" />
-              <p className="mt-1 text-[11px] text-muted">Joining date + validity{Number(comp) > 0 ? ` + ${comp} complementary month(s)` : ""}</p>
+              <p className="mt-1 text-[11px] text-muted">Joining date + validity{Number(comp) > 0 ? ` + ${comp} complementary month(s)` : ""}{renewed > 0 ? ` + ${renewed} renewed month(s)` : ""}</p>
+              {s.validity_end && validUntil && s.validity_end !== validUntil && <p className="mt-1 text-[11px] text-amber-700">Saved expiry was {s.validity_end} — saving sets it to {validUntil}.</p>}
             </div>
             <F label="Remarks" name="extra.admission_remarks" value={x.admission_remarks} />
             <div>
@@ -902,7 +940,8 @@ export function ProfileForm({
 
     { id: "training", content: (
       <div className="space-y-4">
-        <Section id="prev-training" title="Previous training">
+        {slots.training}
+        <Section id="prev-training" title="Previous training (before MasterVLSI)">
           <RowsGrid<PrevTrainingRow>
             prefix="ptr"
             max={6}
@@ -925,7 +964,6 @@ export function ProfileForm({
             ]}
           />
         </Section>
-        {slots.training}
       </div>
     ) },
 
@@ -974,7 +1012,7 @@ export function ProfileForm({
     <div className="form-actions sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
       <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save All"}</button>
       {state && !state.ok && (errTab && PROFILE_TAB_LABEL[errTab]
-        ? <span className="text-sm text-red-600">Not saved — see the {PROFILE_TAB_LABEL[errTab]} tab. <button type="button" onClick={() => goTab(errTab)} className="font-medium underline">Open {PROFILE_TAB_LABEL[errTab]} →</button></span>
+        ? <span role="alert" className="text-sm text-red-600"><b>Not saved:</b> {state.message} <button type="button" onClick={() => goTab(errTab)} className="font-medium underline">Open {PROFILE_TAB_LABEL[errTab]} →</button></span>
         : <span role="alert" className="text-sm text-red-600">{state.message}</span>)}
       {state?.ok && <span role="status" className="text-sm text-emerald-700">{state.message}</span>}
     </div>

@@ -215,7 +215,7 @@ export function createStudent360Repo(db: Store) {
         const [s] = await db.select<Student>("students", { eq: { id: r.student_id } });
         if (s) {
           const base = s.validity_end && s.validity_end > todayISO() ? s.validity_end : todayISO();
-          await db.update<Student>("students", { id: s.id }, { validity_end: addMonths(base, months) });
+          await db.update<Student>("students", { id: s.id }, { validity_end: addMonths(base, months), extra: { ...(s.extra ?? {}), renewed_months: Number(s.extra?.renewed_months ?? 0) + months } });
           if (s.status !== "active") await createRepo(db).setStatus(s.id, "active", `Validity extended ${months} months (request approved)`);
         }
       }

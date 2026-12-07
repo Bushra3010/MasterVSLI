@@ -290,7 +290,7 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
               <TextField label="Designation" name="designation" value={f("designation")} />
               <TextField label="Department" name="department" value={f("department")} />
               <TextField label="Location" name="city" value={f("city")} />
-              <TextField label="Joining date" name="joined_on" type="date" value={f("joined_on")} />
+              <TextField label="Joining date" name="joined_on" type="date" value={f("joined_on")} max={todayISO()} />
               <ReadField label="Permanent HR ID">{hr.hr_code ?? "—"}</ReadField>
             </FormGrid>
           </Panel>
@@ -481,10 +481,10 @@ export async function HrRecord({ id, sp, initial }: { id: string; sp: Record<str
             <FormGroup title="Preserve employment history" first>
               <p className="mb-2 text-[11px] text-muted">The current stint is closed on the last working date and keeps its own email and designation. Nothing already recorded is overwritten.</p>
               <FormGrid cols={3}>
-                <TextField label="Last working date" name="end_date" type="date" />
+                <TextField label="Last working date" name="end_date" type="date" max={todayISO()} />
                 <TextField label="New company" name="company" required />
                 <TextField label="New official email" name="email" />
-                <TextField label="Joining date" name="from_date" type="date" required />
+                <TextField label="Joining date" name="from_date" type="date" required max={todayISO()} />
                 <TextField label="New designation" name="designation" />
                 <SelectField label="Replacement HR reference" name="replacement_hr_id" blank="Replacement HR at old company…">
                   <option value="NA">NA — no replacement HR yet</option>

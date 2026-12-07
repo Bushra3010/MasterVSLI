@@ -8,8 +8,8 @@ import { isFreeMail } from "@/lib/email-rules";
  *
  *  - Every field shown is required, with a red * on its label (or its table column). "NA" (not applicable) is accepted
  *    in text, email, phone and number fields. A field can opt out with data-optional (e.g. the end date of a current job).
- *  - Phone numbers carry a country code: a plain 10-digit Indian number gets "+91 " when the field is left; anything
- *    else without a "+" code is refused.
+ *  - Phone numbers carry a country code, picked from a small box in front of the field (+91 by default), so only the
+ *    number is typed. It is saved as "+91 9876543210". An Indian number must have 10 digits.
  *  - An "Official email" can't be a free mail address (Gmail, Yahoo, Outlook…).
  *
  * Search / filter forms (no server action) are left alone. Fields hidden because a choice made them irrelevant are not
@@ -70,6 +70,66 @@ const isPhone = (el: Field) =>
 
 const isOfficialEmail = (el: Field) => /official/i.test(labelOf(el)) && (el.dataset.guardType === "email" || /mail/i.test(el.name) || /mail/i.test(labelOf(el)));
 
+/**
+ * Turns an email / number / phone field into a text field (so "NA" can be typed) for good. React sets input.type on
+ * every re-render, and each switch back to "email" threw the cursor to the start, so "abcd" was typed as "dcba";
+ * the field ignores those writes from now on.
+ */
+function keepText(el: HTMLInputElement) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "type")!.set!.call(el, "text");
+  Object.defineProperty(el, "type", { configurable: true, get: () => "text", set: () => {} });
+}
+
+/** Country codes offered in front of every phone field (India first). */
+const CODES = ["+91", "+1", "+44", "+971", "+966", "+974", "+968", "+965", "+973", "+65", "+60", "+61", "+64", "+49", "+33", "+31", "+353", "+46", "+41", "+81", "+82", "+86", "+27", "+880", "+977", "+94", "+92"];
+const ccOf = new WeakMap<HTMLInputElement, HTMLSelectElement>();
+const setValue = (el: HTMLInputElement, v: string, notify = true) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
+  if (notify) el.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+/** "+91 98765 43210" → { cc: "+91", num: "9876543210" }; a plain number keeps +91 (a leading 0 / 91 is dropped). */
+function splitCode(v: string): { cc: string; num: string } {
+  const t = v.trim();
+  if (!t || NA.test(t)) return { cc: "+91", num: t };
+  if (!t.startsWith("+")) {
+    const d = t.replace(/[\s-]/g, "");
+    const m = d.match(/^(?:0|91)?([6-9]\d{9})$/);
+    return { cc: "+91", num: m ? m[1] : t };
+  }
+  const spaced = t.match(/^(\+\d{1,4})[\s-]+(.*)$/);
+  if (spaced) return { cc: spaced[1], num: spaced[2].replace(/[\s-]/g, "") };
+  const d = t.slice(1).replace(/[\s-]/g, "");
+  const code = [...CODES].sort((a, b) => b.length - a.length).find((c) => d.startsWith(c.slice(1)));
+  return code ? { cc: code, num: d.slice(code.length - 1) } : { cc: `+${d.slice(0, 2)}`, num: d.slice(2) };
+}
+
+/** Puts the country-code box in front of a phone field (once) and moves any code typed in the field into it. */
+function attachCode(el: HTMLInputElement) {
+  const have = ccOf.get(el);
+  if (have?.isConnected && have.nextElementSibling === el) return have;
+  const sel = document.createElement("select");
+  sel.className = "input";
+  sel.dataset.guardCc = "1";
+  sel.setAttribute("aria-label", `${labelOf(el) || "Phone"} country code`);
+  sel.style.cssText = "display:inline-block;width:4.6rem;margin-right:0.25rem;padding-left:0.35rem;padding-right:1.1rem;vertical-align:top";
+  for (const c of CODES) sel.add(new Option(c, c));
+  const { cc, num } = splitCode(el.value);
+  if (!CODES.includes(cc)) sel.add(new Option(cc, cc));
+  sel.value = cc;
+  if (num !== el.value) setValue(el, num);
+  el.style.display = "inline-block";
+  el.style.width = "calc(100% - 4.85rem)";
+  el.style.minWidth = "8.5rem";
+  // In a table the cell grows to fit both, side by side.
+  if (el.parentElement?.tagName === "TD") el.parentElement.style.whiteSpace = "nowrap";
+  if (!el.placeholder || el.placeholder.startsWith("+")) el.placeholder = "98765 43210";
+  sel.addEventListener("change", () => check(el));
+  el.before(sel);
+  ccOf.set(el, sel);
+  return sel;
+}
+
 /** "9876543210" / "919876543210" → "+91 9876543210"; values that already have a code are left alone. */
 function withIndiaCode(v: string) {
   const t = v.trim();
@@ -86,7 +146,12 @@ function check(el: Field) {
   const v = el.value.trim();
   let msg = "";
   if (v && !NA.test(v)) {
-    if (isPhone(el) && !/^\+\d{1,4}[\s-]?\d[\d\s-]{5,15}$/.test(withIndiaCode(v))) msg = "Add the country code before the number, e.g. +91 98765 43210 (or NA).";
+    if (el instanceof HTMLInputElement && isPhone(el) && ccOf.has(el)) {
+      const cc = ccOf.get(el)!.value;
+      const num = v.startsWith("+") ? splitCode(v).num : v.replace(/[\s-]/g, "").replace(cc === "+91" ? /^0/ : /^$/, "");
+      if (!/^\d{6,15}$/.test(num)) msg = "Enter the phone number in digits only — the country code is in the box in front (or NA).";
+      else if (cc === "+91" && !/^[6-9]\d{9}$/.test(num)) msg = "An Indian mobile number has 10 digits (or NA).";
+    } else if (isPhone(el) && !/^\+\d{1,4}[\s-]?\d[\d\s-]{5,15}$/.test(withIndiaCode(v))) msg = "Add the country code before the number, e.g. +91 98765 43210 (or NA).";
     else if (el.dataset.guardType === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) msg = "Enter a valid email address (or NA).";
     else if (el.dataset.guardType === "number" && !/^-?\d+([.,]\d+)?$/.test(v.replace(/,/g, ""))) msg = "Enter a number (or NA).";
     if (!msg && isOfficialEmail(el) && /@/.test(v) && isFreeMail(v)) msg = "An official email can't be a personal address (Gmail, Yahoo, Outlook…). Enter the work / institution email, or NA.";
@@ -96,6 +161,11 @@ function check(el: Field) {
 }
 
 function scan() {
+  // A code box whose phone field is gone (re-rendered away) goes too.
+  for (const sel of Array.from(document.querySelectorAll<HTMLSelectElement>("select[data-guard-cc]"))) {
+    const n = sel.nextElementSibling;
+    if (!(n instanceof HTMLInputElement) || ccOf.get(n) !== sel) sel.remove();
+  }
   for (const form of Array.from(document.forms)) {
     if (!isDataForm(form)) continue;
     for (const el of Array.from(form.elements) as Field[]) {
@@ -109,13 +179,13 @@ function scan() {
         if (el.type === "email") el.inputMode = "email";
         if (el.type === "number") el.inputMode = "decimal";
         if (el.type === "tel") el.inputMode = "tel";
-        el.type = "text";
+        keepText(el);
       }
       const want = shown(el, form);
       if (want && !el.required) { el.required = true; el.dataset.autoReq = "1"; }
       else if (!want && el.dataset.autoReq) { el.required = false; delete el.dataset.autoReq; }
       if (el.required) addStar(starTarget(el));
-      if (el instanceof HTMLInputElement && isPhone(el) && !el.placeholder) el.placeholder = "+91 98765 43210";
+      if (el instanceof HTMLInputElement && isPhone(el) && el.type === "text" && want) attachCode(el);
       check(el);
     }
   }
@@ -137,6 +207,17 @@ export function FormGuard() {
     const onBlur = (e: Event) => {
       const el = e.target as Field;
       if (!(el instanceof HTMLInputElement) || !el.form || !isDataForm(el.form) || !isPhone(el)) return;
+      const box = ccOf.get(el);
+      if (box) {
+        if (el.value.trim().startsWith("+") || /^(0|91)[6-9]\d{9}$/.test(el.value.replace(/[\s-]/g, ""))) {
+          const { cc, num } = splitCode(el.value);
+          if (![...box.options].some((o) => o.value === cc)) box.add(new Option(cc, cc));
+          box.value = cc;
+          setValue(el, num);
+        }
+        check(el);
+        return;
+      }
       const next = withIndiaCode(el.value);
       if (next !== el.value) {
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -153,7 +234,17 @@ export function FormGuard() {
       const keepNA = form.hasAttribute("data-keep-na");
       for (const el of Array.from(form.elements) as Field[]) {
         if (!(el instanceof HTMLInputElement) || !el.dataset.guardType && !isPhone(el)) continue;
-        if (isPhone(el)) el.value = withIndiaCode(el.value);
+        const box = isPhone(el) ? ccOf.get(el) : undefined;
+        if (box) {
+          // Sent as "+91 9876543210"; the field shows the number alone again right after.
+          const typed = el.value;
+          const t = typed.trim();
+          if (t && !NA.test(t)) {
+            const { cc, num } = t.startsWith("+") ? splitCode(t) : { cc: box.value, num: t.replace(/[\s-]/g, "").replace(box.value === "+91" ? /^0/ : /^$/, "") };
+            setValue(el, `${cc} ${num}`, false);
+            window.setTimeout(() => { if (el.isConnected && el.value === `${cc} ${num}`) setValue(el, typed, false); }, 0);
+          }
+        } else if (isPhone(el)) el.value = withIndiaCode(el.value);
         if (!keepNA && NA.test(el.value)) el.value = "";
       }
     };

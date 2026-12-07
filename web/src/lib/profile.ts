@@ -4,6 +4,7 @@ import type { Store } from "./store/types";
 import type { Education, MasterCategory, MasterOption, Student, StudentApplication, StudentExtra, StudentNote, TpoContact } from "./types";
 import { cleanCc } from "./phone";
 import type { AcademicRefRow, PrevTrainingRow } from "./types-profile";
+import { todayISO } from "./format";
 import { EDU_ROWS, SECONDARY_LEVELS, eduRowMissing, familyRowMissing, formatExperience, monthsBetween, totalExperienceMonths, type CareerGapRow, type EmploymentRow } from "./types-profile";
 
 export type ProfileMode = "staff" | "student";
@@ -26,6 +27,8 @@ export function whatsappFields(form: FormData): Pick<StudentExtra, "whatsapp_sam
 }
 
 export function parseProfileForm(form: FormData, mode: ProfileMode, current: Student) {
+  // A student can't pick their employment status: corporate students are experienced, the rest are freshers.
+  if (mode === "student" && form.has("pro.working_status")) form.set("pro.working_status", current.category === "corporate" ? "Experienced" : "Fresher");
   const g = (k: string) => {
     const v = form.get(k);
     return v === null ? undefined : String(v).trim();
@@ -60,7 +63,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       const need: [string, string][] = [["faculty", "faculty name"], ["designation", "designation"], ["college", "college name"], ["department", "department"], ["phone", "mobile number"], ["email", "official email ID"]];
       const missing = need.filter(([k]) => !g(`bgv.${i}.${k}`)).map(([, l]) => l);
       if (missing.length) throw new Error(`${ref}: fill in ${missing.join(", ")}.`);
-      if ((g(`bgv.${i}.phone`) ?? "").replace(/\D/g, "").length < 10) throw new Error(`${ref}: enter a valid mobile number.`);
+      if (!validPhone(g(`bgv.${i}.phone`) ?? "")) throw new Error(`${ref}: enter a valid mobile number (an Indian number has 10 digits starting with 6, 7, 8 or 9).`);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: enter a valid official email ID.`);
       if (isFreeMail(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: the official email ID can't be a personal address (Gmail, Yahoo, Outlook…). Give the college email.`);
     }
@@ -72,7 +75,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       const missing = ([["pg.name", "PG / hostel name"], ["pg.owner", "owner / landlord name"], ["pg.phone", "owner's mobile"], ["pg.whatsapp", "owner's WhatsApp number"]] as const).filter(([k]) => !g(k)).map(([, l]) => l);
       if (missing.length) throw new Error(`PG / hostel: fill in ${missing.join(", ")}.`);
       for (const [k, l] of [["pg.phone", "owner's mobile"], ["pg.alt", "owner's alternate mobile"], ["pg.whatsapp", "owner's WhatsApp number"]] as const)
-        if (g(k) && (g(k) ?? "").replace(/\D/g, "").length < 7) throw new Error(`PG / hostel: enter a valid ${l}.`);
+        if (g(k) && !isNA(g(k) ?? "") && !validPhone(g(k) ?? "", g(`${k}_cc`))) throw new Error(`PG / hostel: enter a valid ${l} (an Indian number has 10 digits starting with 6, 7, 8 or 9).`);
     }
   }
   checkContactsDiffer(g, current.category);
@@ -138,13 +141,15 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
         throw new Error(`Employment history: ${spans[k].name} (from ${spans[k].from}) overlaps ${spans[k - 1].name} (${spans[k - 1].from} to ${spans[k - 1].to === "9999-12" ? "present" : spans[k - 1].to}). Check the dates.`);
   }
   // Corporate HR contacts (corporate students who are not freshers): every field of every row, at least one row.
-  if (form.has("chr.present") && (g("category") || current.category) === "corporate" && g("pro.working_status") !== "Fresher") {
+  if (form.has("chr.present") && g("pro.working_status") && g("pro.working_status") !== "Fresher") {
     const rows = Array.from({ length: 8 }, (_, i) => i).filter((i) => !on(`chr.${i}.remove`) && ["name", "phone", "email", "linkedin"].some((k) => g(`chr.${i}.${k}`)));
-    if (!rows.length) throw new Error("Corporate referrals: add at least one contact (HR, recruiter or manager).");
-    // One referral from each company in the employment history.
+    // Required for corporate students; other experienced students may add them (optional).
+    const need = current.category === "corporate";
+    if (!rows.length && need) throw new Error("Company referrals: add at least one contact (HR, recruiter or manager).");
+    // Corporate: one referral from each company in the employment history.
     const given = new Set(rows.map((i) => (g(`chr.${i}.company`) ?? "").trim().toLowerCase()));
     const without = [...new Set(employment.map((r) => (r.company ?? "").trim()).filter(Boolean))].filter((c) => !given.has(c.toLowerCase()));
-    if (without.length) throw new Error(`Corporate referrals: add a contact for ${without.join(", ")} (one referral from each company you worked at).`);
+    if (need && without.length) throw new Error(`Corporate referrals: add a contact for ${without.join(", ")} (one referral from each company you worked at).`);
     for (const i of rows) {
       const missing = ([["company", "Company"], ["role", "Role"], ["name", "Name"], ["phone", "Mobile"], ["email", "Email"], ["linkedin", "LinkedIn profile"]] as const).filter(([k]) => !g(`chr.${i}.${k}`)).map(([, l]) => l);
       if (missing.length) throw new Error(`Corporate referral ${i + 1}: fill in ${missing.join(", ")} (type NA if not applicable).`);
@@ -201,7 +206,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       : {}),
     ...(form.has("emp.present") ? { employment } : {}),
     ...(form.has("career_objective") ? { career_objective: g("career_objective")?.slice(0, 500) || undefined } : {}),
-    ...(form.has("emp.present") ? { career_gaps } : {}),
+    ...(form.has("emp.present") || form.has("gaps.present") ? { career_gaps } : {}),
     ...(form.has("gap.from") ? { career_gap: group("gap", ["from", "to", "reason"]) } : {}),
     ...(form.has("extra.native_district") ? { native_district: g("extra.native_district") || undefined, native_state: g("extra.native_state") || undefined } : {}),
     ...(form.has("edu.present")
@@ -233,6 +238,7 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
   if (mode === "staff") {
     extra.admin_contact = g("extra.admin_contact") || undefined;
     extra.complementary_months = g("extra.complementary_months") ? Number(g("extra.complementary_months")) : 0;
+    if (Number(g("validity_months")) > 0) extra.validity_months = Number(g("validity_months"));
     extra.validity_type = g("extra.validity_type") === "extendable" ? "extendable" : "fixed";
     extra.company_designation = g("extra.company_designation") || undefined;
     extra.placement = group("after", ["status", "company", "designation", "package", "doj", "hr_name", "hr_email", "location"]);
@@ -277,7 +283,8 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       course_id: opt("course_id"),
       batch_id: opt("batch_id"),
       training_mode: (g("training_mode") as Student["training_mode"]) || "hybrid",
-      admission_date: g("admission_date") || current.admission_date,
+      admission_date: (() => { const d = g("admission_date"); if (d && d > todayISO()) throw new Error("Joining date can't be in the future."); return d || current.admission_date; })(),
+      // The form works this out (joining date + validity + complimentary + renewed months).
       validity_end: opt("validity_end"),
       payment_plan: opt("payment_plan"),
       referred_by: opt("referred_by"),
@@ -422,6 +429,18 @@ export function createProfileRepo(db: Store) {
 /** A LinkedIn link reduced to "linkedin.com/in/name" for comparing; "" for blank or NA. */
 const linkedinKey = (v: string) =>
   v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[?#]/)[0].replace(/\/+$/, "");
+/**
+ * A real phone number: an Indian one (+91 or no code) has 10 digits starting 6–9 (a leading 0 or 91 is fine);
+ * another country's number has 8–15 digits with its code. "cc" is the code from a separate country-code box.
+ */
+export function validPhone(v: string, cc?: string) {
+  const t = v.trim();
+  const d = t.replace(/\D/g, "");
+  const india = t.startsWith("+") ? /^\+91(\D|$)|^\+91[6-9]\d{9}$/.test(t.replace(/\s|-/g, " ").replace(/^\+91 ?(?=[6-9]\d{9}$)/, "+91 ")) || /^\+91[6-9]\d{9}$/.test(t.replace(/[\s-]/g, "")) : !cc || cc.replace(/\s/g, "") === "+91";
+  if (india) return /^(?:91|0)?[6-9]\d{9}$/.test(d);
+  return d.length >= 8 && d.length <= 15;
+}
+
 const isNA = (v: string) => ["", "na", "n/a", "-"].includes(v.trim().toLowerCase());
 
 /**
@@ -429,7 +448,7 @@ const isNA = (v: string) => ["", "na", "n/a", "-"].includes(v.trim().toLowerCase
  * and WhatsApp numbers, parents, spouse, an emergency contact who is not family, academic references and corporate
  * referrals can't repeat one another ("NA" aside). The student's LinkedIn must be a profile link.
  */
-export function checkContactsDiffer(g: (k: string) => string | undefined, category?: string | null) {
+export function checkContactsDiffer(g: (k: string) => string | undefined, _category?: string | null) {
   const v = (k: string) => g(k) ?? "";
   const phones: [string, string][] = [["Mobile", v("phone")], ["Alternate mobile", v("alt_phone")]];
   if (v("extra.whatsapp_same") === "no") phones.push(["WhatsApp number", v("extra.whatsapp")]);
@@ -456,7 +475,7 @@ export function checkContactsDiffer(g: (k: string) => string | undefined, catego
     phones.push([`${who} mobile`, v(`bgv.${i}.phone`)]);
     emails.push([`${who} email`, v(`bgv.${i}.email`)]);
   }
-  if ((v("category") || category) === "corporate" && v("pro.working_status") !== "Fresher")
+  if (v("pro.working_status") && v("pro.working_status") !== "Fresher")
     for (let i = 0; i < 8; i++) {
       if (v(`chr.${i}.remove`) === "on" || !["name", "phone", "email", "linkedin"].some((k) => v(`chr.${i}.${k}`))) continue;
       const who = `Corporate referral ${v(`chr.${i}.name`) || i + 1}${v(`chr.${i}.company`) ? ` (${v(`chr.${i}.company`)})` : ""}`;
@@ -474,7 +493,7 @@ export function checkContactsDiffer(g: (k: string) => string | undefined, catego
       const k = key(raw);
       if (!k) continue;
       const first = seen.get(k);
-      if (first) throw new Error(`Same ${what} used twice: ${first} and ${label} (${raw.trim()}). Each one must be different.`);
+      if (first) throw new Error(`Same ${what} used twice: ${first} and ${label} (${raw.trim()}). Each one must be different — write NA if there is no other ${what}.`);
       seen.set(k, label);
     }
   };

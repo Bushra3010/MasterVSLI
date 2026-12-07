@@ -274,7 +274,7 @@ export function createRepo(db: Store) {
       const [s] = await db.select<Student>("students", { eq: { id } });
       if (!s) return;
       const base = s.validity_end && s.validity_end > todayISO() ? s.validity_end : todayISO();
-      await db.update<Student>("students", { id }, { validity_end: addMonths(base, months) });
+      await db.update<Student>("students", { id }, { validity_end: addMonths(base, months), extra: { ...(s.extra ?? {}), renewed_months: Number(s.extra?.renewed_months ?? 0) + months } });
       await repo.setStatus(id, "active", `Renewed for ${months} months`);
     },
 

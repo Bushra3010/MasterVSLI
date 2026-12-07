@@ -86,8 +86,6 @@ export async function portalUploadAction(_: unknown, form: FormData) {
   const s = await requireStudent();
   const { uploadStudentDocument } = await import("@/lib/documents");
   const { getStudentReadRepo } = await import("@/lib/server");
-  // The photo (ID card, visiting card) is uploaded by the office only.
-  if (String(form.get("kind") ?? "") === "photo") return { ok: false as const, message: "Your photo is uploaded by the institute office. Please contact them to change it." };
   // Writes go through the service role because students have read-only access to their document rows.
   const res = await uploadStudentDocument(await getStudentReadRepo(), s.studentId, form);
   if (res.ok) revalidatePath("/portal", "layout");
@@ -98,7 +96,6 @@ export async function portalUploadAction(_: unknown, form: FormData) {
 export async function portalStageUploadAction(kind: string, name: string, size: number, type: string) {
   const s = await requireStudent();
   const { stageStudentDocument } = await import("@/lib/documents");
-  if (kind === "photo") return { ok: false as const, message: "Your photo is uploaded by the institute office. Please contact them to change it." };
   return stageStudentDocument(s.studentId, kind, name, size, type);
 }
 

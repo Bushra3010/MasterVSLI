@@ -26,6 +26,8 @@ export interface StudentExtra {
   current_same?: boolean;
   current_address?: Address;
   complementary_months?: number;
+  /** Months added by renewals / approved extension requests (validity = joining + validity + complimentary + renewed). */
+  renewed_months?: number;
   /** The complimentary months were taken away (misconduct / office decision): validity is back to the compulsory end. */
   complimentary_cancelled?: { on: string; by: string; reason: string; months: number };
   /** Why the profile is on hold, when the ERP or the office put it there. */

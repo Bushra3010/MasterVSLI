@@ -1,6 +1,7 @@
 "use server";
 
 import { isFreeMail } from "@/lib/email-rules";
+import { todayISO } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { companyRoster, createHrRepo, excelRecipients, findDuplicates } from "@/lib/hr";
@@ -47,6 +48,7 @@ export async function addHrAction(form: FormData) {
   if (phone.replace(/\D/g, "").length < 10 && !email) go(retry, "Give a 10-digit mobile number or an official email.", false);
   if (email && isFreeMail(email)) go(retry, "Official email can't be a personal address (Gmail, Yahoo, Outlook…). Put that under Personal email and give the work email, or leave Official email as NA.", false);
 
+  if (str(form, "joined_on") > todayISO()) go(retry, "The joining date can't be in the future.", false);
   const res = await (await repo()).create(
     {
       full_name, phone: phone || null, email: email || null,
@@ -137,6 +139,7 @@ export async function changeCompanyAction(id: string, form: FormData) {
   const qs = back(form, `tab=database&id=${id}`);
   const from = str(form, "from_date");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) go(qs, "Give the joining date at the new company.", false);
+  if (from > todayISO() || str(form, "end_date") > todayISO()) go(qs, "Joining and last working dates can't be in the future.", false);
   if (str(form, "email") && isFreeMail(str(form, "email"))) go(qs, "Official email at the new company can't be a personal address (Gmail, Yahoo, Outlook…).", false);
   try {
     await (await repo()).changeCompany(id, {

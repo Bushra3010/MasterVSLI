@@ -136,14 +136,17 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                 <FormGroup title="Course" first>
                   <FormGrid cols={4}>
                     <QuickSelect className="sm:col-span-2" label="Course" required name="course_id" value={courseId} blank={false} kind="course" placeholder="New course name"
-                      options={courses.map((c) => [c.id, `${c.name} — ${inr(c.fee)}`] as [string, string])} onChange={changeCourse} />
+                      options={courses.map((c) => [c.id, category === "corporate" ? c.name : `${c.name} — ${inr(c.fee)}`] as [string, string])} onChange={changeCourse} />
                     <QuickSelect key={courseId} label="Batch" name="batch_id" blank="—" kind="batch" courseId={courseId || undefined} placeholder="New batch name" options={courseBatches.map((b) => [b.id, b.name] as [string, string])} canRemove={canRemove} />
                     <SelectField label="Training mode" name="training_mode" value="hybrid" options={[["online", "Online (Zoom + recordings)"], ["offline", "Offline (biometric)"], ["hybrid", "Hybrid"]]} />
-                    <TextField label="Admission date" name="admission_date" type="date" value={defaults.admission_date || todayISO()} />
-                    <div>
-                      <label className="label" htmlFor="adm-total-fee">Total fee (₹)</label>
-                      <input id="adm-total-fee" name="total_fee" type="number" value={fee} onChange={(e) => setFee(Number(e.target.value))} className="input" />
-                    </div>
+                    <TextField label="Admission date" name="admission_date" type="date" value={defaults.admission_date || todayISO()} max={todayISO()} />
+                    {/* Corporate students are billed company-wise: no fee or fee split on their admission. */}
+                    {category === "corporate" ? <input type="hidden" name="total_fee" value="0" /> : (
+                      <div>
+                        <label className="label" htmlFor="adm-total-fee">Total fee (₹)</label>
+                        <input id="adm-total-fee" name="total_fee" type="number" value={fee} onChange={(e) => setFee(Number(e.target.value))} className="input" />
+                      </div>
+                    )}
                   </FormGrid>
                   <p className="mt-2 text-xs text-muted">
                     Validity: {course ? `${course.duration_months} months compulsory${(course.validity_months ?? course.duration_months) > course.duration_months ? ` + ${(course.validity_months ?? course.duration_months) - course.duration_months} months complimentary (for good conduct; can be cancelled)` : ""}` : "—"} from admission. Expiry reminders go out 30, 15, 7 and 1 day before.
@@ -164,7 +167,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
               </FormSection>
             ),
           },
-          {
+          ...(category === "corporate" ? [] : [{
             id: "adm-fees",
             label: "Fee Split",
             content: (
@@ -220,11 +223,11 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                 </FormGroup>
               </FormSection>
             ),
-          },
+          }]),
         ]}
       />
-      <FormActions note={feeNote} className="sticky bottom-0 z-10 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
-        <button className="btn-primary" disabled={allocated !== fee || saving}>{saving ? "Creating…" : "Create admission"}</button>
+      <FormActions note={category === "corporate" ? <span className="text-sm text-muted">Corporate student — billed company-wise, no fee split.</span> : feeNote} className="sticky bottom-0 z-10 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
+        <button className="btn-primary" disabled={(category !== "corporate" && allocated !== fee) || saving}>{saving ? "Creating…" : "Create admission"}</button>
         {saveErr && <p role="alert" className="text-[12px] text-brand">{saveErr}</p>}
       </FormActions>
     </form>

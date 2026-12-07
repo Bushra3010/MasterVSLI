@@ -2,7 +2,8 @@ import { CheckCircle2, FileCheck2, Lock, MessageCircle, ShieldCheck, UserCheck, 
 import { TermsForm } from "@/components/terms-form";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
-import { requireStudent } from "@/lib/session";
+import { getServiceStore, requireStudent } from "@/lib/session";
+import { placementGateFor } from "@/lib/student-rules";
 import { acceptTermsAction } from "../actions";
 
 export const metadata = { title: "Placement agreement" };
@@ -10,14 +11,21 @@ export const metadata = { title: "Placement agreement" };
 export default async function AgreementPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   const s = await requireStudent();
-  const [{ terms, consent }, p] = await Promise.all([getServiceRepo().consentFor(s.studentId, "placement"), (await getStudentReadRepo()).profile(s.studentId)]);
-  const active = Boolean(consent) || !terms;
+  const [{ terms, consent }, p, gate] = await Promise.all([
+    getServiceRepo().consentFor(s.studentId, "placement"), (await getStudentReadRepo()).profile(s.studentId),
+    placementGateFor(getServiceRepo(), getServiceStore(), s.studentId).catch(() => null),
+  ]);
+  const accepted = Boolean(consent) || !terms;
+  // Terms accepted, but the profile is on hold, placed or waiting for fees: the placement profile shows red, not active.
+  const stop = accepted && gate && gate.reason && gate.reason !== "terms" ? gate : null;
+  const stopLabel = stop?.reason === "placed" ? "Closed — placed" : stop?.reason === "fees" ? "Locked — fees due" : "On hold";
+  const active = accepted && !stop;
   const group = p?.student.placement_group ?? "none";
   const steps = [
     { n: 1, label: "Review Placement Terms & Conditions", icon: FileCheck2, done: active },
     { n: 2, label: "Accept All Declarations (Mandatory)", icon: CheckCircle2, done: active },
-    { n: 3, label: "Placement Profile Activated", icon: UserCheck, done: active },
-    { n: 4, label: "Join Placement Group (One-Click)", icon: MessageCircle, done: active && group !== "none" },
+    { n: 3, label: stop ? `Placement Profile ${stopLabel}` : "Placement Profile Activated", icon: UserCheck, done: active, bad: Boolean(stop) },
+    { n: 4, label: "Join Placement Group (One-Click)", icon: MessageCircle, done: active && group !== "none", bad: Boolean(stop) },
   ];
 
   return (
@@ -28,11 +36,11 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
           const inner = (
             <>
               <span className="grid size-7 place-items-center rounded-full bg-amber-100 text-sm font-medium text-amber-800">{st.n}</span>
-              <st.icon size={22} className={st.done ? "text-emerald-600" : "text-brand"} />
+              <st.icon size={22} className={"bad" in st && st.bad ? "text-red-600" : st.done ? "text-emerald-600" : "text-brand"} />
               <span className="text-[13px] font-medium text-navy">{st.label}</span>
             </>
           );
-          const box = `flex items-center gap-3 rounded-[5px] border p-3 ${st.done ? "border-emerald-300 bg-emerald-50" : "border-line bg-white"}`;
+          const box = `flex items-center gap-3 rounded-[5px] border p-3 ${"bad" in st && st.bad ? "border-red-300 bg-red-50" : st.done ? "border-emerald-300 bg-emerald-50" : "border-line bg-white"}`;
           // Step 4 is the one-click join itself once the profile is active.
           return (
             <li key={st.n}>
@@ -54,6 +62,15 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
             <p className="mb-3 text-xs text-muted">{terms.title} · version {terms.version}. Tap a term to read it in full.</p>
             <TermsForm items={terms.items} action={acceptTermsAction.bind(null, "placement")} cta="Agree & Activate Placement Profile" />
           </Card>
+        ) : stop ? (
+          <Card title={`Placement Profile ${stopLabel}`}>
+            <div className="rounded-[9px] border border-red-200 bg-red-50 py-6 text-center">
+              <XCircle size={48} className="mx-auto text-red-600" />
+              <h2 className="mt-2 text-xl font-medium text-red-800">Placement profile {stopLabel.toLowerCase()}</h2>
+              <p className="mx-auto max-w-md text-sm text-red-800">{stop.message}</p>
+              <p className="mt-2 text-xs text-red-700">You can&apos;t apply for company drives or open the placement group until this is cleared. Please contact the admin office.</p>
+            </div>
+          </Card>
         ) : (
           <Card title="Success – Profile Activated">
             <div className="py-6 text-center">
@@ -66,10 +83,10 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
         )}
 
         <div className="space-y-5">
-          <Card title={active ? "After Agreement (Activated)" : "Before Agreement"}>
+          <Card title={stop ? `Placement Profile — ${stopLabel}` : active ? "After Agreement (Activated)" : "Before Agreement"}>
             <div className="mb-3 text-center">
               <div className="text-sm font-medium text-navy">Placement Profile</div>
-              <Badge tone={active ? "green" : "red"}>{active ? "Active" : "Not Active"}</Badge>
+              <Badge tone={active ? "green" : "red"}>{active ? "Active" : stop ? stopLabel : "Not Active"}</Badge>
             </div>
             <ul className="space-y-2 text-[13px]">
               {(active
@@ -83,7 +100,7 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
 
           <Card title="Join Placement Group">
             {!active ? (
-              <p className="flex items-center gap-2 text-sm text-muted"><Lock size={15} /> Accept the placement terms to unlock.</p>
+              <p className={`flex items-center gap-2 text-sm ${stop ? "text-red-700" : "text-muted"}`}><Lock size={15} /> {stop ? "Closed while your placement profile is " + stopLabel.toLowerCase() + "." : "Accept the placement terms to unlock."}</p>
             ) : (
               <div className="space-y-2 text-center">
                 <p className="text-sm text-muted">

@@ -45,6 +45,15 @@ export function UploadForm({ action, stage, kinds = Object.keys(DOC_KINDS) }: { 
   const [served, run, posting] = useActionState(action, null);
   const [kind, setKind] = useState(kinds[0]);
   const [local, setLocal] = useState<UploadState>(null);
+  // A photo must be an image: warn as soon as a PDF / Word file is picked, and clear it.
+  const [fileWarn, setFileWarn] = useState("");
+  const isPhoto = kind === "photo";
+  const checkPick = (input: HTMLInputElement | null) => {
+    const f = input?.files?.[0];
+    const ok = !f || !isPhoto || /\.(jpe?g|png|webp)$/i.test(f.name) || /^image\/(jpeg|png|webp)$/.test(f.type);
+    setFileWarn(ok ? "" : `"${f!.name}" is not a JPG or PNG image. The photo must be a JPG or PNG — please choose another file.`);
+    if (!ok && input) input.value = "";
+  };
   const [sending, setSending] = useState(false);
   const state = local ?? served;
   const pending = posting || sending;
@@ -69,22 +78,23 @@ export function UploadForm({ action, stage, kinds = Object.keys(DOC_KINDS) }: { 
     if (state?.ok) ref.current?.reset();
   }, [state]);
   return (
-    <form ref={ref} action={run} onSubmit={onSubmit} onReset={() => setKind(kinds[0])} className="mt-3 border-t border-line pt-3">
+    <form ref={ref} action={run} onSubmit={onSubmit} onReset={() => { setKind(kinds[0]); setFileWarn(""); }} className="mt-3 border-t border-line pt-3">
       <FormGroup title="Upload a document" first>
         <FormGrid cols={1}>
           <div>
-            <SelectField label="Document type" name="kind" aria-label="Document type" value={kinds[0]} options={kinds.map((k) => [k, DOC_KINDS[k]] as const)} onValue={setKind} />
+            <SelectField label="Document type" name="kind" aria-label="Document type" value={kinds[0]} options={kinds.map((k) => [k, DOC_KINDS[k]] as const)} onValue={(k) => { setKind(k); setFileWarn(""); }} />
             {DOC_HINTS[kind] && <p className="mt-1 rounded-md bg-[#eef5fc] px-2.5 py-1.5 text-[12px] text-[#23354b]">{DOC_HINTS[kind]}{SINGLE_DOC_KINDS.includes(kind) ? " Uploading again replaces the previous one." : ""}</p>}
           </div>
           <div>
             <label className="label" htmlFor={`${uid}-file`}>File</label>
-            <input id={`${uid}-file`} name="file" type="file" required aria-label="File" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" />
+            <input id={`${uid}-file`} key={isPhoto ? "photo" : "doc"} name="file" type="file" required aria-label="File" accept={isPhoto ? ".jpg,.jpeg,.png,.webp" : ".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"} onChange={(e) => checkPick(e.currentTarget)} />
+            {fileWarn && <p role="alert" className="mt-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[12px] font-medium text-red-800">{fileWarn}</p>}
           </div>
         </FormGrid>
       </FormGroup>
       {state && !state.ok && <p className="mt-2 text-xs text-brand">{state.message}</p>}
       {state?.ok && <p className="mt-2 text-xs text-emerald-700">Uploaded.</p>}
-      <FormActions note="PDF, image or Word · up to 5 MB">
+      <FormActions note={isPhoto ? "Photo: JPG or PNG · up to 5 MB" : "PDF, image or Word · up to 5 MB"}>
         <button className="btn-primary" disabled={pending}><FileUp size={13} /> {pending ? "Uploading…" : "Upload"}</button>
       </FormActions>
     </form>

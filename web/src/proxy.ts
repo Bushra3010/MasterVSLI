@@ -29,7 +29,13 @@ export async function proxy(request: NextRequest) {
 }
 
 async function route(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
+  // A password-reset link that Supabase sent to the wrong page (its Site URL) still reaches the reset page.
+  if (!pathname.startsWith("/auth") && !pathname.startsWith("/api") && (searchParams.get("token_hash") || (searchParams.get("code") && pathname === "/"))) {
+    const to = request.nextUrl.clone();
+    to.pathname = "/auth/confirm";
+    return NextResponse.redirect(to);
+  }
   const isPublic = PUBLIC.some((p) => pathname.startsWith(p));
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

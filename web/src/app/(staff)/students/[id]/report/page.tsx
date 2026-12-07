@@ -79,10 +79,14 @@ export default async function StudentReport({ params }: { params: Promise<{ id: 
             ["Mobile", withCc(s.phone, x.phone_cc)],
             ["WhatsApp", x.whatsapp_same === false && x.whatsapp ? withCc(x.whatsapp, x.whatsapp_cc) : withCc(s.phone, x.phone_cc)],
             ["Alternate mobile", withCc(s.alt_phone, x.alt_cc)], ["Email", s.email], ["LinkedIn", s.linkedin],
-            ["Address", addr],
+            ["Permanent address", addr],
+            ["Current address", x.current_same !== false && !x.current_address?.line ? (addr ? "Same as permanent address" : null)
+              : [x.current_address?.line, x.current_address?.city, x.current_address?.district, x.current_address?.state, x.current_address?.pincode].filter(Boolean).join(", ")],
+            ["Staying in PG / hostel / rented room", x.pg?.stay ?? null],
             ...(x.pg?.stay === "Yes"
-              ? [["PG / hostel", [x.pg.name, x.pg.owner && `Owner: ${x.pg.owner}`].filter(Boolean).join(" · ")],
-                 ["PG owner's numbers", [x.pg.phone && `Mobile ${withCc(x.pg.phone, x.pg.phone_cc)}`, x.pg.alt && `Alternate ${withCc(x.pg.alt, x.pg.alt_cc)}`, x.pg.whatsapp && `WhatsApp ${withCc(x.pg.whatsapp, x.pg.whatsapp_cc)}`].filter(Boolean).join(" · ")]] as [string, ReactNode][]
+              ? [["PG / hostel name", x.pg.name], ["Landlord / owner", x.pg.owner],
+                 ["Landlord's mobile", withCc(x.pg.phone, x.pg.phone_cc)], ["Landlord's alternate mobile", withCc(x.pg.alt, x.pg.alt_cc)],
+                 ["Landlord's WhatsApp", withCc(x.pg.whatsapp, x.pg.whatsapp_cc)]] as [string, ReactNode][]
               : []), ["Emergency contact", s.emergency?.phone ? `${s.emergency.name ?? ""} (${s.emergency.relation ?? ""}) · ${withCc(s.emergency.phone)}` : null],
             ["Father's name", s.family?.father_name], ["Father's mobile", withCc(s.family?.father_phone)],
             ["Mother's name", s.family?.mother_name], ["Mother's mobile", withCc(s.family?.mother_phone)],

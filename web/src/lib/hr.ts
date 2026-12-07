@@ -18,7 +18,7 @@ export const hrLabel = (h: { full_name: string; current_company?: string | null 
 
 /**
  * The follow-up alarm: one calendar reminder per HR (replaced by the latest follow-up), for the HR's owner (or whoever
- * logged the call). It goes out by WhatsApp and SMS one day before and 15 minutes before, and shows on the dashboard.
+ * logged the call). It goes out by WhatsApp and SMS one day before, one hour before and 15 minutes before, and shows on the dashboard.
  */
 async function scheduleFollowUpAlarm(db: Store, hr: HrContact, nextAt: string | null, note: string, by: string) {
   const href = `/hr-contacts/${hr.id}`;
@@ -36,7 +36,7 @@ async function scheduleFollowUpAlarm(db: Store, hr: HrContact, nextAt: string | 
     description: [note && `Action: ${note}`, hr.phone && `Phone: ${hr.phone}`, hr.email && `Email: ${hr.email}`].filter(Boolean).join("\n") || null,
     category: "follow_up", priority: "high", start_at: nextAt, end_at: null, all_day: false,
     assignee_id: owner?.id ?? null, linked_label: `HR · ${hr.full_name}`, linked_href: href,
-    reminders: ["1d", "15m"], channels: ["dashboard", "whatsapp", "sms"], reminders_sent: [], done: false,
+    reminders: ["1d", "1h", "15m"], channels: ["dashboard", "whatsapp", "sms"], reminders_sent: [], done: false,
     created_by: by, updated_at: now,
   };
   if (open[0]) {

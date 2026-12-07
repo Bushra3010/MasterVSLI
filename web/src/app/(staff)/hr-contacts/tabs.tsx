@@ -7,7 +7,7 @@ import { DataGrid } from "@/components/data-grid";
 import { Badge, Card, Empty, Field, Stat } from "@/components/ui";
 import { RequirementForm } from "./requirement-form";
 import { hrLabel, hrReminders, REMINDER_GROUPS, staffRelationships } from "@/lib/hr";
-import { fmtDate, istDateTime } from "@/lib/format";
+import { fmtDate, istDateTime, todayISO } from "@/lib/format";
 import {
   CONTACT_MODES,
   HR_SOURCES,
@@ -350,7 +350,7 @@ export function Employment({ c, hr }: { c: HCtx; hr: HrContact }) {
             <TextField label="New company" name="company" required />
             <TextField label="New designation" name="designation" />
             <TextField label="New official email" name="email" />
-            <TextField label="Joined on" name="from_date" type="date" required />
+            <TextField label="Joined on" name="from_date" type="date" required max={todayISO()} />
             <TextField label="Location" name="location" />
             <SelectField label="Replacement HR at the old company" name="replacement_hr_id" blank="Replacement HR at old company…">
               <option value="NA">NA — no replacement HR yet</option>
