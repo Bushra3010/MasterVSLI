@@ -837,6 +837,19 @@ _, _, html = get(CS, ADMIN)
 check("profile verified by staff", "Profile verified by" in text(html))
 check("documents limited to photo, resume, ID proof", 'value="photo"' in html and 'value="certificate"' not in html.split("Documents")[-1][:3000])
 
+# registration step 1: follow every official social page before the profile unlocks
+s, final, html = get("/portal/profile", STU)
+check("profile locked behind social step", s == 200 and "Follow MasterVLSI on social media" in html and "Save All" not in html)
+check("all 7 official pages listed", all(f'/api/social/{k}' in html for k in ["youtube", "facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]))
+s, _, body = submit("/portal/profile", STU, find_form(html, must=["confirm"]), {"confirm": "on"})
+check("cannot confirm before opening pages", "Open and follow these first" in body, err(body))
+st, h, _ = http("GET", "/api/social/youtube", STU)
+check("social link records and redirects", st == 302 and "youtube.com/@mastervlsi2526" in (h.get("Location") or h.get("location") or ""))
+for k in ["facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]:
+    http("GET", f"/api/social/{k}", STU)
+_, _, html = get("/portal/profile", STU)
+submit("/portal/profile", STU, find_form(html, must=["confirm"]), {"confirm": "on"})
+
 # student edits own profile from the portal; office re-verifies
 s, final, html = get("/portal/profile", STU)
 check("student can open My Profile", s == 200 and final == "/portal/profile" and "Save All" in html)

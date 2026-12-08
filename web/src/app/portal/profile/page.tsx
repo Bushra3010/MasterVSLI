@@ -15,6 +15,8 @@ import type { CourseModule, ModuleProgress } from "@/lib/types";
 import Link from "@/components/link";
 import { Flash } from "@/components/student360";
 import { CollegeContactCard } from "./college-contact";
+import { SocialStep } from "./social-step";
+import { socialDone } from "@/lib/social";
 import { portalStageUploadAction, portalUploadAction, saveOwnProfileAction } from "../actions";
 
 export const metadata = { title: "My profile" };
@@ -36,6 +38,13 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
   ]);
   if (!p) return <p>Profile not found.</p>;
   const ids = currentDocs(p.documents).filter((x) => ["photo", "id_proof", "address_proof"].includes(x.kind));
+  // Step 1: the official social pages must be followed before the profile can be filled in.
+  if (!socialDone(p.student.extra)) return (
+    <>
+      <PageHeader title="My Profile" subtitle="Complete step 1 to continue your registration." />
+      <SocialStep opened={p.student.extra?.social?.opened ?? {}} />
+    </>
+  );
   const shared = submissions.filter((r) => r.source !== "public_form" && r.submitted_by?.endsWith(`(${p.student.enrollment_no})`));
   return (
     <>

@@ -266,6 +266,8 @@ export async function saveOwnProfileAction(_: { ok: boolean; message: string } |
   const repo = await getStudentReadRepo();
   const p = await repo.profile(s.studentId);
   if (!p) return { ok: false, message: "Profile not found" };
+  const { socialDone } = await import("@/lib/social");
+  if (!socialDone(p.student.extra)) return { ok: false, message: "Step 1 first: follow all official MasterVLSI social media pages (reload this page)." };
   try {
     const { patch, education } = parseProfileForm(form, "student", p.student);
     const { studentWithEmail } = await import("@/lib/unique-email");
@@ -280,4 +282,20 @@ export async function saveOwnProfileAction(_: { ok: boolean; message: string } |
   }
   revalidatePath("/portal", "layout");
   return { ok: true, message: "Saved. The office will review and verify your profile." };
+}
+
+/** Registration step 1 done: every page opened and the student confirms following all of them. */
+export async function socialConfirmAction(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
+  const s = await requireStudent();
+  const { SOCIAL_LINKS } = await import("@/lib/social");
+  const repo = await getStudentReadRepo();
+  const p = await repo.profile(s.studentId);
+  if (!p) return { ok: false, message: "Profile not found" };
+  const x = p.student.extra ?? {};
+  const missing = SOCIAL_LINKS.filter((l) => !x.social?.opened?.[l.key]).map((l) => l.label);
+  if (missing.length) return { ok: false, message: `Open and follow these first: ${missing.join(", ")}.` };
+  if (form.get("confirm") !== "on") return { ok: false, message: "Tick the box to confirm you have followed / subscribed to all the pages." };
+  await repo.updateStudent(s.studentId, { extra: { ...x, social: { ...x.social, confirmed_at: new Date().toISOString() } } });
+  revalidatePath("/portal/profile");
+  redirect("/portal/profile");
 }

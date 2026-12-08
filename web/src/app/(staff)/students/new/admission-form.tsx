@@ -4,7 +4,7 @@ import { ADMISSION_COMMISSION } from "@/lib/types-incentives";
 import { useMemo, useState } from "react";
 import { FormActions, FormGrid, FormGroup, FormSection, SelectField, TextField } from "@/components/form-sections";
 import { PhoneField, WhatsAppField } from "@/components/whatsapp-field";
-import { FormTabs } from "@/components/form-tabs";
+import { FormTabs, ShowOnFormTab } from "@/components/form-tabs";
 import { QuickSelect } from "@/components/quick-select";
 import { inr, todayISO } from "@/lib/format";
 import type {
@@ -64,6 +64,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
       {defaults.enquiry_id && <input type="hidden" name="enquiry_id" value={defaults.enquiry_id} />}
       {defaults.lead_id && <input type="hidden" name="lead_id" value={defaults.lead_id} />}
       <FormTabs
+        sequential
         tabs={[
           {
             id: "adm-category",
@@ -227,7 +228,10 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
         ]}
       />
       <FormActions note={category === "corporate" ? <span className="text-sm text-muted">Corporate student — billed company-wise, no fee split.</span> : feeNote} className="sticky bottom-0 z-10 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
-        <button className="btn-primary" disabled={(category !== "corporate" && allocated !== fee) || saving}>{saving ? "Creating…" : "Create admission"}</button>
+        {/* Steps go in order: Create admission appears on the last step only. */}
+        <ShowOnFormTab tab={category === "corporate" ? "adm-course" : "adm-fees"}>
+          <button className="btn-primary" disabled={(category !== "corporate" && allocated !== fee) || saving}>{saving ? "Creating…" : "Create admission"}</button>
+        </ShowOnFormTab>
         {saveErr && <p role="alert" className="text-[12px] text-brand">{saveErr}</p>}
       </FormActions>
     </form>

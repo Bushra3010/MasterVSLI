@@ -10,11 +10,30 @@ export type FormTab = { id: string; label: ReactNode; content: ReactNode };
  * Every section stays in the form (inactive ones are only hidden), so one "Save All" saves them together.
  * If the browser blocks submit on a required field in a hidden section, that section is opened.
  */
-export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string }) {
+export function FormTabs({ tabs, initial, sequential = false }: { tabs: FormTab[]; initial?: string; sequential?: boolean }) {
   const list = tabs.filter(Boolean);
   const [active, setActive] = useState(initial && list.some((t) => t.id === initial) ? initial : list[0]?.id);
   const root = useRef<HTMLDivElement>(null);
   const uid = useId();
+  const idx = Math.max(0, list.findIndex((t) => t.id === active));
+
+  /** Sequential forms: a later step opens only when every required field of the steps before it is filled. */
+  const goTo = (id: string) => {
+    const to = list.findIndex((t) => t.id === id);
+    if (!sequential || to <= idx) return setActive(id);
+    for (const t of list.slice(0, to)) {
+      const panel = root.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(t.id)}"]`);
+      const bad = panel && [...panel.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")]
+        .find((f) => !f.disabled && f.type !== "hidden" && !f.checkValidity());
+      if (bad) {
+        setActive(t.id);
+        requestAnimationFrame(() => bad.reportValidity());
+        return;
+      }
+    }
+    setActive(id);
+    requestAnimationFrame(() => root.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   useEffect(() => {
     const el = root.current;
@@ -27,8 +46,12 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
     };
     // A required field left empty in a hidden section: forms that show their own "please fill" list
     // (the profile form) stay put; other forms open that section.
+    // The browser reports every empty field at once: open the section of the first one, not the last.
+    let handled = false;
     const onInvalid = (e: Event) => {
-      if (form?.querySelector("[data-missing-notice]")) return;
+      if (form?.querySelector("[data-missing-notice]") || handled) return;
+      handled = true;
+      setTimeout(() => (handled = false), 0);
       const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
       if (panel && el?.contains(panel) && panel.hidden) setActive(panel.dataset.tab!);
     };
@@ -58,7 +81,7 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
             id={`${uid}-${t.id}-tab`}
             aria-selected={active === t.id}
             aria-controls={`${uid}-${t.id}`}
-            onClick={() => setActive(t.id)}
+            onClick={() => goTo(t.id)}
             className={clsx("rounded-[6px] px-2.5 py-1 text-[12px] whitespace-nowrap", active === t.id ? "bg-[#e1ebf5] font-medium text-[#20354b]" : "text-white hover:bg-white/10")}
           >
             {t.label}
@@ -68,6 +91,11 @@ export function FormTabs({ tabs, initial }: { tabs: FormTab[]; initial?: string 
       {list.map((t) => (
         <div key={t.id} id={`${uid}-${t.id}`} data-tab={t.id} role="tabpanel" aria-labelledby={`${uid}-${t.id}-tab`} hidden={active !== t.id}>
           {t.content}
+          {sequential && list[list.indexOf(t) + 1] && (
+            <div className="mt-3 flex justify-end">
+              <button type="button" className="btn-primary" onClick={() => goTo(list[list.indexOf(t) + 1].id)}>Next: {list[list.indexOf(t) + 1].label} →</button>
+            </div>
+          )}
         </div>
       ))}
     </div>
