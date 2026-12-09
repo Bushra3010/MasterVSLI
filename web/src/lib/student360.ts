@@ -1,4 +1,5 @@
 import "server-only";
+import { socialDone } from "./social";
 import { cache } from "react";
 import { getServiceStore } from "./session";
 import { addDays, addMonths, daysBetween, todayISO } from "./format";
@@ -85,6 +86,7 @@ export function profileCompletion(s: Student, education: Education[], resumes: S
           { section: "Corporate", label: "Reporting manager", ok: has(x.corporate?.manager_name), href: `${P}#corporate` },
         ]
       : []),
+    { section: "Social media", label: "Follow all MasterVLSI social media", ok: socialDone(x), href: "/portal/profile" },
     { section: "Resume", label: "At least one resume", ok: resumes.length > 0 || docs.some((d) => d.kind === "resume"), href: "/portal/resumes" },
     { section: "Photo", label: "Profile photo", ok: docs.some((d) => d.kind === "photo"), href: "/portal/documents" },
   ];

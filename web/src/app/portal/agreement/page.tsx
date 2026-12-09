@@ -5,6 +5,8 @@ import { getServiceRepo, getStudentReadRepo } from "@/lib/server";
 import { getServiceStore, requireStudent } from "@/lib/session";
 import { placementGateFor } from "@/lib/student-rules";
 import { acceptTermsAction } from "../actions";
+import { SOCIAL_LINKS, socialDone } from "@/lib/social";
+import { SocialFirst } from "@/components/social-first";
 
 export const metadata = { title: "Placement agreement" };
 
@@ -60,7 +62,11 @@ export default async function AgreementPage({ searchParams }: { searchParams: Pr
         {terms && !consent ? (
           <Card title="Placement Registration & Consent">
             <p className="mb-3 text-xs text-muted">{terms.title} · version {terms.version}. Tap a term to read it in full.</p>
-            <TermsForm items={terms.items} action={acceptTermsAction.bind(null, "placement")} cta="Agree & Activate Placement Profile" />
+            {socialDone(p?.student.extra) ? (
+              <TermsForm items={terms.items} action={acceptTermsAction.bind(null, "placement")} cta="Agree & Activate Placement Profile" />
+            ) : (
+              <SocialFirst opened={SOCIAL_LINKS.filter((l) => p?.student.extra?.social?.opened?.[l.key]).length} />
+            )}
           </Card>
         ) : stop ? (
           <Card title={`Placement Profile ${stopLabel}`}>

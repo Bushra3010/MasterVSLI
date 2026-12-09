@@ -12,7 +12,7 @@ import type { AcademicRefRow, StudentExtra } from "./types-profile";
 type Row = { id: string; full_name: string; enrollment_no: string; phone?: string | null; alt_phone?: string | null; email?: string | null; extra?: StudentExtra | null };
 
 const TITLES = /\b(dr|prof|professor|mr|mrs|ms|miss|sir|madam|smt|shri|sri)\b\.?/g;
-export const normName = (n?: string | null) => (n ?? "").toLowerCase().replace(TITLES, " ").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+export const normName = (n?: string | null) => (n ?? "").toLowerCase().replace(TITLES, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 const normPhone = (p?: string | null) => (p ?? "").replace(/\D/g, "").slice(-10);
 const normEmail = (e?: string | null) => (e ?? "").trim().toLowerCase();
 const isNA = (v?: string | null) => ["", "na", "n/a", "-"].includes((v ?? "").trim().toLowerCase());
@@ -59,9 +59,17 @@ export type RefNote = { tone: "green" | "amber" | "red"; text: string };
 /** What the office should know about each reference, for verification (same order as the student's references). */
 export async function referenceNotes(db: Store, studentId: string, refs: AcademicRefRow[] | undefined): Promise<RefNote[][]> {
   const rest = await others(db, studentId);
-  return (refs ?? []).map((r) => {
+  const all = refs ?? [];
+  const count: Record<string, number> = {};
+  const labels = all.map((r) => `${r.level} reference ${(count[r.level ?? ""] = (count[r.level ?? ""] ?? 0) + 1)}`);
+  return all.map((r, idx) => {
     const notes: RefNote[] = [];
     const p = normPhone(r.phone), e = normEmail(r.email), n = normName(r.faculty);
+    // Same name as another of this student's references: allowed (two professors can share a name), but verify.
+    all.forEach((o, j) => {
+      if (j !== idx && n && normName(o.faculty) === n)
+        notes.push({ tone: "amber", text: `Same name as ${labels[j]} — verify these are two different professors (not an alternate number)` });
+    });
     const student = rest.find((s) => [s.phone, s.alt_phone, s.extra?.whatsapp].map(normPhone).includes(p) && p.length === 10) ?? rest.find((s) => e && normEmail(s.email) === e);
     if (student) notes.push({ tone: "red", text: `Mobile / email belongs to student ${student.full_name} (${student.enrollment_no})` });
     let same = 0;

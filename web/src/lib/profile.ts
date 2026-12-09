@@ -67,6 +67,21 @@ export function parseProfileForm(form: FormData, mode: ProfileMode, current: Stu
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: enter a valid official email ID.`);
       if (isFreeMail(g(`bgv.${i}.email`) ?? "")) throw new Error(`${ref}: the official email ID can't be a personal address (Gmail, Yahoo, Outlook…). Give the college email.`);
     }
+  // The student's references must be different people: no two may share a mobile number or an email. Two professors
+  // can share a name (two "Shashwat Das" at one university), so a repeated name is allowed and flagged for the office instead.
+  if (form.has("bgv.present")) {
+    const refs = Array.from({ length: 6 }, (_, i) => ({ i, lvl: g(`bgv.${i}.level`) })).filter((r) => r.lvl);
+    const label = (r: { i: number; lvl?: string }) => `${r.lvl} reference ${r.i % 2 + 1}`;
+    const same = (a: string | undefined, b: string | undefined, key: (x: string) => string) => !!a && !!b && !!key(a) && key(a) === key(b);
+    for (let a = 0; a < refs.length; a++)
+      for (let b = a + 1; b < refs.length; b++) {
+        const [x, y] = [refs[a], refs[b]];
+        const pair = `${label(x)} and ${label(y)}`;
+        const field = (k: string) => [g(`bgv.${x.i}.${k}`), g(`bgv.${y.i}.${k}`)] as const;
+        if (same(...field("phone"), (p) => p.replace(/\D/g, "").slice(-10))) throw new Error(`Academic references: ${pair} have the same mobile number (${g(`bgv.${x.i}.phone`)}). Each professor must have their own mobile number.`);
+        if (same(...field("email"), (e) => e.trim().toLowerCase())) throw new Error(`Academic references: ${pair} have the same email (${g(`bgv.${x.i}.email`)}). Each professor must have their own official email ID.`);
+      }
+  }
   const blanks = ESSENTIAL.filter(([k]) => form.has(k) && !g(k)).map(([, l]) => l);
   if (blanks.length) throw new Error(`Please fill in every required (*) field. Missing — ${blanks.join(", ")}.`);
   if (form.has("pg.stay")) {

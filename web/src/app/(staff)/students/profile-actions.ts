@@ -134,6 +134,10 @@ export async function addNoteAction(studentId: string, form: FormData) {
 
 export async function verifyProfileAction(studentId: string) {
   const me = await requireStaff();
+  const [st] = await (await getStore()).select<Student>("students", { eq: { id: studentId } });
+  const { socialDone } = await import("@/lib/social");
+  // Enrollment isn't complete until the student has followed every official MasterVLSI social page.
+  if (!socialDone(st?.extra)) redirect(`/students/${studentId}?error=${encodeURIComponent("Can't verify yet: the student hasn't followed all MasterVLSI social media pages (step 1 in their portal profile).")}`);
   await (await getRepo()).updateStudent(studentId, { profile_verified_by: me.name, profile_verified_at: new Date().toISOString() });
   revalidatePath(`/students/${studentId}`);
 }

@@ -238,6 +238,11 @@ export async function acceptTermsAction(kind: "general" | "placement", form: For
   const repo = getServiceRepo();
   const { terms } = await repo.consentFor(s.studentId, kind);
   if (!terms) return;
+  // Enrollment step 1 is following every official MasterVLSI social page.
+  const { socialDone } = await import("@/lib/social");
+  const { getServiceStore } = await import("@/lib/session");
+  const [me] = await getServiceStore().select<{ extra?: { social?: { opened?: Record<string, string>; confirmed_at?: string } } | null }>("students", { eq: { id: s.studentId } });
+  if (!socialDone(me?.extra)) redirect("/portal/profile");
   const all = terms.items.every((_, i) => form.get(`t_${i}`) === "on") && form.get("final") === "on";
   if (!all) throw new Error("Please tick every declaration to continue.");
   const { headers } = await import("next/headers");

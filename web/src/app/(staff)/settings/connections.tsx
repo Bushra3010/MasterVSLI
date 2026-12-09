@@ -23,16 +23,56 @@ export async function Connections() {
         <form action={saveIntegrationsAction} className="space-y-4">
           <FormGroup title={<span className="flex items-center gap-2">Zoom — class registrations &amp; attendance {zoomOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}</span>} first>
             <ol className={step}>
-              <li>Sign in at <b>marketplace.zoom.us</b> with the account that hosts the class meeting → <b>Develop → Build App → Server-to-Server OAuth</b>, name it “MasterVLSI ERP”.</li>
-              <li>Copy the <b>Account ID</b>, <b>Client ID</b> and <b>Client Secret</b> into the boxes below.</li>
-              <li><b>Scopes</b> → add: <i>meeting:read:list_registrants:admin</i>, <i>meeting:update:registrant_status:admin</i>, <i>meeting:read:list_past_instances:admin</i>, <i>report:read:list_meeting_participants:admin</i> → <b>Activate</b> the app.</li>
-              <li>Save here, then press <b>Test Zoom</b>. From then on, every 10 minutes: registrants whose email matches an active admitted student are approved, on hold / validity completed are denied, and class attendance is pulled in.</li>
+              <li>Sign in at <b>marketplace.zoom.us</b> as the <b>owner or an admin</b> of the Zoom account that hosts the class meeting (a <b>paid plan</b> — Pro or above — is needed for attendance reports) → <b>Develop → Build App → Server-to-Server OAuth App</b>, name it “MasterVLSI ERP”. <span className="text-muted">(Option missing? The account owner enables it under Zoom web portal → User Management → Roles → “Server-to-Server OAuth app”.)</span></li>
+              <li><b>Scopes</b> → add: <i>meeting:read:list_past_instances:admin</i> and <i>report:read:list_meeting_participants:admin</i> (attendance), <i>meeting:read:meeting:admin</i> (shows the meeting&apos;s name here), and for automatic approvals <i>meeting:read:list_registrants:admin</i>, <i>meeting:update:registrant_status:admin</i> → <b>Activate</b> the app.</li>
+              <li>From <b>App Credentials</b>, copy the <b>Account ID</b>, <b>Client ID</b> and <b>Client Secret</b> into the boxes below, with the class meeting&apos;s ID (Zoom → Meetings).</li>
+              <li><b>Save</b>, then press <b>Test Zoom</b> and fix anything marked ✗. From then on, every 10 minutes: class attendance is pulled in, registrants who are active admitted students are approved and those on hold / validity completed are denied.</li>
             </ol>
             <FormGrid cols={4}>
               <TextField label="Account ID" name="zoom_account_id" value={s.zoom_account_id ?? ""} readOnly={ro("zoom_account_id")} autoComplete="off" />
               <TextField label="Client ID" name="zoom_client_id" value={s.zoom_client_id ?? ""} readOnly={ro("zoom_client_id")} autoComplete="off" />
               <TextField label={`Client Secret${s.zoom_client_secret ? " (saved — leave blank to keep)" : ""}`} name="zoom_client_secret" type="password" placeholder={s.zoom_client_secret ? "••••••••" : ""} readOnly={ro("zoom_client_secret")} autoComplete="new-password" />
               <TextField label="Class meeting ID" name="zoom_meeting_id" value={s.zoom_meeting_id ?? ""} readOnly={ro("zoom_meeting_id")} />
+            </FormGrid>
+            {s.zoom_meeting_id && (
+              <p className={`mt-2 rounded-[7px] px-3 py-2 text-xs ${s.zoom_meeting_topic ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                {s.zoom_meeting_topic
+                  ? <>Zoom says meeting <b className="font-mono">{s.zoom_meeting_id}</b> is <b>“{s.zoom_meeting_topic}”</b>. Make sure this is the meeting students attend.</>
+                  : <>Meeting <b className="font-mono">{s.zoom_meeting_id}</b> not confirmed yet — save the Zoom details and press <b>Test Zoom</b> to see its name.</>}
+              </p>
+            )}
+            {s.zoom_last_test && (
+              <div className="mt-3">
+                <div className="mb-1 text-xs font-semibold text-navy">Last Zoom test · {istDateTime(s.zoom_last_test.at)}</div>
+                <ul className="space-y-1 text-xs">
+                  {s.zoom_last_test.checks.map((c) => (
+                    <li key={c.label} className="flex gap-2">
+                      <span className={c.status === "ok" ? "text-emerald-600" : c.status === "warn" ? "text-amber-600" : "text-red-600"}>{c.status === "ok" ? "✓" : c.status === "warn" ? "!" : "✗"}</span>
+                      <span><b>{c.label}:</b> {c.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {s.zoom_last_sync && (
+              <p className={`mt-3 rounded-[7px] px-3 py-2 text-xs ${s.zoom_last_sync.ok && !s.zoom_last_sync.error ? "bg-slate-50 text-[#334155]" : "bg-red-50 text-red-800"}`}>
+                <b>Last Zoom import</b> · {istDateTime(s.zoom_last_sync.at)} ({s.zoom_last_sync.by}):{" "}
+                {s.zoom_last_sync.saved !== undefined ? `${s.zoom_last_sync.saved} attendance record${s.zoom_last_sync.saved === 1 ? "" : "s"} from ${s.zoom_last_sync.meetings ?? 0} class(es), ${s.zoom_last_sync.unknown ?? 0} participant(s) not matched to a student` : "no attendance read"}
+                {s.zoom_last_sync.approved !== undefined ? ` · ${s.zoom_last_sync.approved} approved, ${s.zoom_last_sync.denied ?? 0} denied` : ""}
+                {s.zoom_last_sync.error ? <><br />Problem: {s.zoom_last_sync.error}</> : null}
+              </p>
+            )}
+          </FormGroup>
+
+          <FormGroup title={<span className="flex items-center gap-2">Zoom — real-time attendance (optional) {s.zoom_webhook_secret ? <Badge tone="green">Secret saved</Badge> : <Badge tone="slate">Not set</Badge>}</span>}>
+            <ol className={step}>
+              <li>Not needed for attendance — the 10-minute import above already brings it in. Set this up only if you want join / leave times the moment they happen.</li>
+              <li>In the same Zoom app → <b>Features → Event Subscriptions</b> → add one. Endpoint URL: <b className="font-mono">{url}/api/webhooks/zoom</b>. Events: <i>Meeting → Participant/Host joined meeting</i>, <i>Participant/Host left meeting</i> and (for instant approvals) <i>Registration → Registration created</i>.</li>
+              <li>Copy the subscription&apos;s <b>Secret Token</b> into the box below, <b>Save</b>, then press <b>Validate</b> next to the endpoint in Zoom.</li>
+            </ol>
+            <FormGrid cols={2}>
+              <TextField label={`Secret Token${s.zoom_webhook_secret ? " (saved — leave blank to keep)" : ""}`} name="zoom_webhook_secret" type="password" placeholder={s.zoom_webhook_secret ? "••••••••" : ""} autoComplete="new-password" data-optional="" />
+              <TextField label="Meeting name(s) that count for attendance" name="zoom_attendance_meetings" value={s.zoom_attendance_meetings ?? ""} placeholder="Regular Meeting" hint="Comma-separated. The class meeting ID above always counts." data-optional="" />
             </FormGrid>
           </FormGroup>
 

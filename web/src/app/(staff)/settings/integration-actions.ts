@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { importTeamViewerAttendance, importZoomAttendance, teamviewerPing } from "@/lib/integrations/attendance-import";
 import { saveIntegrationSettings } from "@/lib/integrations/settings";
-import { listRegistrants, syncRegistrants, zoomConfig } from "@/lib/integrations/zoom-registrants";
+import { syncRegistrants, zoomConfig } from "@/lib/integrations/zoom-registrants";
+import { lookupMeetingTopic, recordZoomSync, runZoomCheck } from "@/lib/integrations/zoom-check";
 import { getServiceRepo } from "@/lib/server";
 import { getServiceStore, isAdmin, requireStaff } from "@/lib/session";
 
@@ -27,6 +28,8 @@ export async function saveIntegrationsAction(form: FormData) {
         zoom_account_id: g("zoom_account_id"), zoom_client_id: g("zoom_client_id"), zoom_client_secret: g("zoom_client_secret"),
         zoom_meeting_id: g("zoom_meeting_id").replace(/\D/g, ""), teamviewer_token: g("teamviewer_token"),
         biometric_devices: g("biometric_devices").toUpperCase(),
+        zoom_webhook_secret: g("zoom_webhook_secret"),
+        zoom_attendance_meetings: g("zoom_attendance_meetings").split(",").map((x) => x.trim()).filter(Boolean).join(", "),
       },
       s.name ?? s.email ?? "admin",
     );
@@ -34,32 +37,34 @@ export async function saveIntegrationsAction(form: FormData) {
     back("error", `Could not save: ${why(e)}`);
   }
   revalidatePath("/settings");
-  back("saved", "Connections saved. Use “Test” to check each one.");
+  // Confirm the class meeting by its name in Zoom, so a wrong meeting ID is noticed straight away.
+  const c = await zoomConfig();
+  const topic = c ? await lookupMeetingTopic() : null;
+  back("saved", c
+    ? topic ? `Connections saved. Zoom meeting ${c.meetingId} is “${topic}” — press Test Zoom to check everything.` : `Connections saved. Press Test Zoom to check the connection and the meeting.`
+    : "Connections saved. Use “Test” to check each one.");
 }
 
-/** Signs in to Zoom and reads the class meeting's registrants. */
+/** Checks every part of the Zoom connection; the results stay on the Settings page. */
 export async function testZoomAction() {
   await admin();
-  let msg = "";
-  try {
-    if (!(await zoomConfig())) back("error", "Fill in the Zoom Account ID, Client ID, Client Secret and meeting ID first.");
-    const [p, a] = await Promise.all([listRegistrants("pending"), listRegistrants("approved")]);
-    msg = `Zoom connected: ${p.length} pending and ${a.length} approved registrants on the class meeting.`;
-  } catch (e) {
-    back("error", `Zoom test failed: ${why(e)}`);
-  }
-  back("saved", msg);
+  const checks = await runZoomCheck();
+  revalidatePath("/settings");
+  const fails = checks.filter((c) => c.status === "fail").length;
+  back(fails ? "error" : "saved", fails ? `Zoom test: ${fails} problem${fails > 1 ? "s" : ""} to fix — see the results below.` : "Zoom test passed — see the results below.");
 }
 
 /** Runs the 10-minute job now: approvals, then attendance for the last few days. */
 export async function syncNowAction(kind: "zoom" | "teamviewer") {
-  await admin();
+  const s = await admin();
   const db = getServiceStore();
   let msg = "";
   try {
     if (kind === "zoom") {
-      const r = await syncRegistrants(db);
+      const r = await syncRegistrants(db).catch((e) => ({ error: why(e) }) as const);
       const a = await importZoomAttendance(db, getServiceRepo(), 7).catch((e) => ({ error: why(e) }));
+      await recordZoomSync(s.name ?? "admin", r, a);
+      if ("error" in r) throw new Error(r.error);
       msg = `Zoom: ${r.approved} approved, ${r.denied} denied, ${r.waiting} waiting (not in admissions). Attendance: ${"error" in a ? `could not read the report — ${a.error}` : `${a.saved} saved from ${a.meetings} class(es) in the last 7 days, ${a.unknown} participants not matched`}.`;
     } else {
       await teamviewerPing();

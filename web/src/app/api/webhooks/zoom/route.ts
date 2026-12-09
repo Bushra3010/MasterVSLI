@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { istDate } from "@/lib/format";
 import { hmacHex, safeEqual } from "@/lib/integrations/crypto";
 import { attendanceMeetings, norm } from "@/lib/integrations/zoom";
+import { integrationSettings } from "@/lib/integrations/settings";
 import { loadMatchData, registrationMeetingId, setRegistrantStatus, verdictFor, zoomRegistrationConfigured } from "@/lib/integrations/zoom-registrants";
 import { getServiceRepo } from "@/lib/server";
 import { getServiceStore } from "@/lib/session";
@@ -16,12 +17,13 @@ import { getServiceStore } from "@/lib/session";
  */
 
 export async function POST(req: Request) {
-  const secret = process.env.ZOOM_WEBHOOK_SECRET;
+  // Secret Token from the Zoom app's Event Subscriptions (entered in Settings), else the older Cloudflare secret.
+  const secret = (await integrationSettings()).zoom_webhook_secret;
   const raw = await req.text();
   const body = JSON.parse(raw || "{}");
 
   if (body.event === "endpoint.url_validation") {
-    if (!secret) return NextResponse.json({ error: "ZOOM_WEBHOOK_SECRET not set" }, { status: 500 });
+    if (!secret) return NextResponse.json({ error: "Zoom webhook secret not set (Settings → Attendance & Zoom connections)" }, { status: 500 });
     const plainToken = body.payload?.plainToken;
     return NextResponse.json({ plainToken, encryptedToken: await hmacHex(secret, plainToken) });
   }
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
     if (!safeEqual(req.headers.get("x-zm-signature") ?? "", expected)) return NextResponse.json({ error: "bad signature" }, { status: 401 });
     if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return NextResponse.json({ error: "stale" }, { status: 401 });
   } else if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    return NextResponse.json({ error: "ZOOM_WEBHOOK_SECRET not set" }, { status: 500 });
+    return NextResponse.json({ error: "Zoom webhook secret not set (Settings → Attendance & Zoom connections)" }, { status: 500 });
   }
 
   // A new registration for the class meeting: approve an active admitted student at once, deny on hold / expired.
@@ -52,7 +54,7 @@ export async function POST(req: Request) {
   const obj = body.payload?.object ?? {};
   // Attendance is taken only from the class meeting(s), e.g. "Regular Meeting".
   const isClassMeeting = String(obj.id ?? "").replace(/\D/g, "") === (await registrationMeetingId());
-  if (!isClassMeeting && !attendanceMeetings().includes(norm(obj.topic))) return NextResponse.json({ ignored: `meeting "${obj.topic ?? ""}" is not an attendance meeting` });
+  if (!isClassMeeting && !(await attendanceMeetings()).includes(norm(obj.topic))) return NextResponse.json({ ignored: `meeting "${obj.topic ?? ""}" is not an attendance meeting` });
   const p = obj.participant ?? {};
   const email: string | undefined = p.email || undefined;
   const display: string = p.user_name ?? "";

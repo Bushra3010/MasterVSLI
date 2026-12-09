@@ -29,6 +29,20 @@ function isDataForm(f: HTMLFormElement) {
   return action.startsWith("javascript:") || f.method.toLowerCase() === "post" || !!f.querySelector('input[name^="$ACTION_"]');
 }
 
+/**
+ * A dropdown whose empty-value option is a real answer ("Direct", "Unassigned", "Me", "— Free —", "All batches")
+ * rather than a prompt ("Select…", "—", "Choose a company…", "HR…"). Choosing it is a valid answer, so the dropdown
+ * is not made required automatically. Dropdowns the page itself marks required stay required.
+ */
+function blankIsAnswer(el: HTMLSelectElement) {
+  const blank = Array.from(el.options).find((o) => o.value === "");
+  if (!blank) return false;
+  const t = (blank.textContent ?? "").trim();
+  if (/\(optional\)/i.test(t)) return true;
+  const prompt = t === "" || /^[—–-]+$/.test(t) || /^(select|choose|pick)\b/i.test(t) || /(…|\.\.\.)$/.test(t);
+  return !prompt;
+}
+
 /** Shown, or only hidden because its tab is not open. */
 function shown(el: HTMLElement, form: HTMLFormElement) {
   for (let n: HTMLElement | null = el; n && n !== form; n = n.parentElement) {
@@ -173,6 +187,7 @@ function scan() {
       if (!el.name || el.name.startsWith("$ACTION")) continue;
       if (el instanceof HTMLInputElement && SKIP_TYPES.has(el.dataset.guardType ?? el.type)) continue;
       if (el.disabled || (el as HTMLInputElement).readOnly || el.hasAttribute("data-optional")) continue;
+      if (el instanceof HTMLSelectElement && !el.dataset.autoReq && !el.required && blankIsAnswer(el)) continue;
       // Email / number fields become text fields so "NA" can be typed; the checks above keep the format.
       if (el instanceof HTMLInputElement && (el.type === "email" || el.type === "number" || el.type === "url" || el.type === "tel")) {
         el.dataset.guardType = el.type;

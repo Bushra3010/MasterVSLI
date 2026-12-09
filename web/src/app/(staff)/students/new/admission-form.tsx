@@ -156,7 +156,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                 <FormGroup title="Source & counsellor">
                   <FormGrid cols={4}>
                     <QuickSelect label="Lead source" name="lead_source" value={defaults.source} blank={false} placeholder="New lead source" options={[...new Set([...(defaults.source ? [defaults.source] : []), "Website", "WhatsApp", "Google", "Instagram", "LinkedIn", "Referral", "Walk-in", "College / TPO"])].map((x) => [x, x] as [string, string])} canRemove={canRemove} />
-                    <TextField label="Referred by" name="referred_by" />
+                    <TextField label="Referred by" name="referred_by" data-optional="" placeholder="Optional" />
                     <QuickSelect label="Admitted by (HR / counsellor)" name="counsellor_id" value={defaults.counsellor_id ?? meStaffId ?? ""} blank="—" kind="staff" placeholder="Full name of the staff member" options={hrStaff.map((h) => [h.id, h.full_name] as [string, string])} canRemove={canRemove} />
                     {defaults.lead_id ? (
                       <p className="self-end text-[11px] text-muted">Commission for this lead is credited automatically to the HR it is assigned to (Lead → Interested → Visited → Admission).</p>
@@ -196,7 +196,7 @@ export function AdmissionForm({ courses, batches, vendors, defaults = {}, branch
                               </select>
                             </td>
                             <td>
-                              <select id={`alloc-sub-${i}`} name={`alloc_sub_${i}`} aria-label={`Paid via sub-vendor ${i + 1}`} value={a.sub} onChange={(e) => setRow(i, { sub: e.target.value })} className="input">
+                              <select id={`alloc-sub-${i}`} name={`alloc_sub_${i}`} data-optional="" aria-label={`Paid via sub-vendor ${i + 1}`} value={a.sub} onChange={(e) => setRow(i, { sub: e.target.value })} className="input">
                                 <option value="">Direct</option>
                                 {vendors.filter((v) => v.parent_id === a.vendor).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                               </select>

@@ -7,6 +7,7 @@ import { IRREGULAR_THRESHOLD } from "@/lib/repo";
 import { getRepo } from "@/lib/server";
 import type { AttendanceSource } from "@/lib/types";
 import { attendanceMeetingNames } from "@/lib/integrations/zoom";
+import { integrationSettings } from "@/lib/integrations/settings";
 
 export const metadata = { title: "Attendance" };
 
@@ -15,7 +16,10 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
   const to = typeof sp.to === "string" ? sp.to : todayISO();
   const from = typeof sp.from === "string" ? sp.from : addDays(to, -13);
   const repo = await getRepo();
-  const [records, students] = await Promise.all([repo.attendance(from, to), repo.students()]);
+  const [records, students, zs, zoomNames] = await Promise.all([repo.attendance(from, to), repo.students(), integrationSettings(), attendanceMeetingNames()]);
+  // Connected either way: the 10-minute import (Zoom app keys) or real-time events (webhook secret).
+  const zoomConnected = Boolean((zs.zoom_account_id && zs.zoom_client_id && zs.zoom_client_secret) || zs.zoom_webhook_secret);
+  const zoomTopic = zs.zoom_meeting_topic;
   const name = new Map(students.map((s) => [s.id, s]));
 
   const days = [...new Set(records.map((r) => r.session_date))].sort().reverse();
@@ -78,7 +82,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           <thead><tr><th>Source</th><th>Status</th><th>What counts</th><th>Address to connect</th></tr></thead>
           <tbody>
             {[
-              ["Zoom (live classes)", Boolean(process.env.ZOOM_WEBHOOK_SECRET), `Only meetings named ${attendanceMeetingNames().map((m) => `“${m}”`).join(" or ")}. Students are matched by email, enrollment no. in their Zoom name, or exact full name.`, "/api/webhooks/zoom"],
+              ["Zoom (live classes)", zoomConnected, `Only the class meeting${zoomTopic ? ` (${zoomTopic})` : ""} and meetings named ${zoomNames.map((m) => `“${m}”`).join(" or ")}. Students are matched by email, enrollment no. in their Zoom name, or exact full name.`, "/api/webhooks/zoom"],
               ["TeamViewer (recorded classes)", Boolean(process.env.TEAMVIEWER_API_KEY), "Each recorded session watched, with minutes.", "/api/webhooks/teamviewer"],
               ["Biometric (classroom)", Boolean(process.env.BIOMETRIC_API_KEY), "First punch of the day is check-in; later punches extend check-out.", "/api/webhooks/biometric"],
             ].map(([name, on, what, path]) => (

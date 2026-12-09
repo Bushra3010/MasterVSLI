@@ -832,6 +832,20 @@ submit(CS, ADMIN, find_form(html, must=["note"]), {"note": "E2E note: strong in 
 _, _, html = get(CS, ADMIN)
 check("note added", "E2E note: strong in UVM" in html)
 check("profile starts unverified", "Profile not verified" in text(html))
+check("office record shows social media not done", "Social media: 0/7 pages" in text(html))
+s, loc, _ = submit(CS, ADMIN, find_form(html, button="Mark profile verified"), button="Mark profile verified")
+check("office can't verify before the student follows all social pages", "error=" in (loc or "") and "social media" in urllib.parse.unquote(loc or ""), loc)
+# the student follows every official page (registration step 1), then the office verifies
+CSTU = f"mvl_demo=student:{org_ids['college']}"
+_, _, thtml = get("/portal/terms", CSTU)
+check("terms ask for the social step first", "Step 1 first: follow MasterVLSI on social media" in thtml and "I Agree" not in thtml)
+for k in ["youtube", "facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]:
+    http("GET", f"/api/social/{k}", CSTU)
+_, _, phtml = get("/portal/profile", CSTU)
+submit("/portal/profile", CSTU, find_form(phtml, must=["confirm"]), {"confirm": "on"})
+check("terms open once the social step is done", "Step 1 first" not in get("/portal/terms", CSTU)[2])
+_, _, html = get(CS, ADMIN)
+check("office record shows social media followed", "Social media followed" in text(html))
 submit(CS, ADMIN, find_form(html, button="Mark profile verified"), button="Mark profile verified")
 _, _, html = get(CS, ADMIN)
 check("profile verified by staff", "Profile verified by" in text(html))

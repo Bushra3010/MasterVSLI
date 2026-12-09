@@ -8,6 +8,7 @@ import { ProfilePhoto } from "@/components/profile-photo";
 import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
 import { Badge, PageHeader, StatusBadge } from "@/components/ui";
 import { referenceNotes } from "@/lib/reference-check";
+import { SOCIAL_LINKS, socialDone } from "@/lib/social";
 import { nowMs } from "@/lib/calendar";
 import { daysBetween, fmtDate, inr, istDateTime, planLabel, titleCase, todayISO } from "@/lib/format";
 import { studentWa } from "@/lib/messaging";
@@ -194,6 +195,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         </Badge>
       )}
       {s.profile_verified_by ? <Badge tone="green">Profile verified by {s.profile_verified_by}</Badge> : <Badge tone="amber">Profile not verified</Badge>}
+      {socialDone(x) ? <Badge tone="green">Social media followed</Badge> : <Badge tone="red">{`Social media: ${SOCIAL_LINKS.filter((l) => x.social?.opened?.[l.key]).length}/${SOCIAL_LINKS.length} pages — not done`}</Badge>}
       {s.status === "active" ? (
         <form action={setStatusAction.bind(null, s.id, "on_hold", "Put on hold by admin")}>
           <button className="btn border border-amber-300 bg-amber-50 py-1 text-xs text-amber-800 hover:bg-amber-100">Put on hold</button>
