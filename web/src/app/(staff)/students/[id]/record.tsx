@@ -7,6 +7,7 @@ import { ProfileForm } from "@/components/profile-form";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
 import { Badge, PageHeader, StatusBadge } from "@/components/ui";
+import { referenceNotes } from "@/lib/reference-check";
 import { nowMs } from "@/lib/calendar";
 import { daysBetween, fmtDate, inr, istDateTime, planLabel, titleCase, todayISO } from "@/lib/format";
 import { studentWa } from "@/lib/messaging";
@@ -158,6 +159,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
   const left = s.validity_end ? daysBetween(todayISO(), s.validity_end) : null;
   const canRemove = me?.role === "super_admin" || me?.role === "admin";
   const placementRules = await placementSettings();
+  // Office verification of academic references against every other student's records.
+  const refNotes = x.academic_refs?.length ? await referenceNotes(store, s.id, x.academic_refs).catch(() => []) : [];
   const edu = (key: string) => p.education.find((e) => e.level === key || EDU_ALIASES[e.level] === key);
   const emp = employmentRows(x, pr.company);
   const gaps = careerGapRows(x);
@@ -464,7 +467,8 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
             empty=""
           />
           {(x.academic_refs?.length ?? 0) > 0 && (
-            <div className="mt-2"><Register head={["Level", "Faculty name", "Designation", "College", "Mobile", "Email"]} rows={x.academic_refs!.map((r) => [r.level, r.faculty, r.designation, r.college, r.phone, r.email])} empty="" /></div>
+            <div className="mt-2"><Register head={["Level", "Faculty name", "Designation", "College", "Mobile", "Email", "Reference check"]} rows={x.academic_refs!.map((r, i) => [r.level, r.faculty, r.designation, r.college, r.phone, r.email,
+              refNotes[i]?.length ? <span key="c" className="flex flex-col gap-1">{refNotes[i].map((n, k) => <Badge key={k} tone={n.tone}>{n.text}</Badge>)}</span> : <span key="c" className="text-xs text-muted">No match with other records</span>])} empty="" /></div>
           )}
           {s.category === "college" && contacts.length > 0 && (
             <div className="mt-2"><Register head={["College contact", "Name", "Mobile", "Email"]} rows={contacts.map((c) => [c.designation, c.name, c.phone, c.email])} empty="" /></div>

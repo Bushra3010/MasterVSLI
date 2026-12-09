@@ -274,6 +274,10 @@ export async function saveOwnProfileAction(_: { ok: boolean; message: string } |
     const { getServiceStore } = await import("@/lib/session");
     const other = patch.email ? await studentWithEmail(getServiceStore(), patch.email, s.studentId) : null;
     if (other) return { ok: false, message: "This email is already used by another student. Please use your own email address." };
+    // Academic references must be real, distinct professors: not a student's number, not another professor's contact.
+    const { referenceConflict } = await import("@/lib/reference-check");
+    const refIssue = await referenceConflict(getServiceStore(), s.studentId, patch.extra?.academic_refs);
+    if (refIssue) return { ok: false, message: refIssue };
     // A student's own edit needs the office to verify the profile again.
     await repo.updateStudent(s.studentId, { ...patch, profile_verified_by: null, profile_verified_at: null });
     await repo.replaceEducation(s.studentId, education);

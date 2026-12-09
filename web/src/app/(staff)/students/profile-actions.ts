@@ -23,6 +23,9 @@ export async function saveProfileAction(id: string, _: ProfileResult, form: Form
     const { emailTakenMessage, studentWithEmail } = await import("@/lib/unique-email");
     const other = patch.email ? await studentWithEmail(await getStore(), patch.email, id) : null;
     if (other) return { ok: false, message: emailTakenMessage(patch.email!, other) };
+    const { referenceConflict } = await import("@/lib/reference-check");
+    const refIssue = await referenceConflict(await getStore(), id, patch.extra?.academic_refs, true);
+    if (refIssue) return { ok: false, message: refIssue };
     await repo.updateStudent(id, patch);
     await repo.replaceEducation(id, education);
     if (refs) await repo.setExternalRefs(id, refs);
