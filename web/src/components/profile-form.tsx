@@ -658,7 +658,7 @@ export function ProfileForm({
                       {category === "college" && (r.key === rollKey ? (
                         <>
                           {cell("Roll No.", "ci.roll_no", x.college_info?.roll_no, "text", undefined, "w-32")}
-                          <td className="w-20"><select name="ci.semester" defaultValue={x.college_info?.semester ?? ""} aria-label="Current semester" className="input"><option value="">—</option>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map((n) => <option key={n} value={n}>{n}</option>)}</select></td>
+                          <td className="w-20"><select name="ci.semester" defaultValue={x.college_info?.semester ?? ""} aria-label="Current semester" className="input"><option value="">—</option>{[...new Set(["1", "2", "3", "4", x.college_info?.semester ?? ""])].filter(Boolean).map((n) => <option key={n} value={n}>{n}</option>)}</select></td>
                         </>
                       ) : <><td className="text-center text-muted">NA</td><td className="text-center text-muted">NA</td></>)}
                       <td className="w-10 text-center">{!OPTIONAL_ROWS.includes(r.key) ? null : <button type="button" onClick={() => removeEdu(r.key)} aria-label={`Remove ${r.label}`} className={MINUS}>−</button>}</td>

@@ -6,7 +6,7 @@ import { todayISO } from "@/lib/format";
 import { after } from "next/server";
 import { syncAfterChange } from "@/lib/integrations/zoom-registrants";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getServiceStore, requireStaff } from "@/lib/session";
 import { getRepo } from "@/lib/server";
@@ -15,7 +15,30 @@ import type { Channel, DriveStatus, LetterTemplate, StudentStatus } from "@/lib/
 
 const money = z.coerce.number().min(0);
 
+const ADMISSION_FIELD: Record<string, string> = {
+  full_name: "Full name (at least 2 letters)", email: "Email", course_id: "Course", training_mode: "Training mode",
+  admission_date: "Joining date", total_fee: "Total fee", category: "Student category",
+};
+
+/** New admission. Any problem comes back as a plain message naming the field, never a blank failure. */
 export async function createStudentAction(form: FormData): Promise<{ error: string } | void> {
+  try {
+    return await createStudent(form);
+  } catch (e) {
+    unstable_rethrow(e); // the redirect to the new student's page
+    if (e instanceof z.ZodError) {
+      const parts = e.issues.map((i) => {
+        const label = ADMISSION_FIELD[String(i.path[0])] ?? String(i.path[0]);
+        return i.message.startsWith("The ") ? i.message : `${label}: please check it`;
+      });
+      return { error: `The admission was not created. ${[...new Set(parts)].join(" · ")}` };
+    }
+    console.error("createStudentAction failed:", e);
+    return { error: `The admission was not created: ${e instanceof Error ? e.message.slice(0, 200) : "unknown problem"}. Please check the details and press Create admission again.` };
+  }
+}
+
+async function createStudent(form: FormData): Promise<{ error: string } | void> {
   const me = await requireStaff();
   const allocations = [0, 1, 2]
     .map((i) => ({
@@ -123,6 +146,8 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
   const { whatsappFields } = await import("@/lib/profile");
   Object.assign(studentExtra, whatsappFields(form));
   if (Object.keys(studentExtra).length) patch.extra = studentExtra;
+  // The student exists from here on: a failed follow-up must not report "not created" (a retry would then be refused
+  // as a duplicate email), so follow-ups are logged and the office lands on the new student's page.
   await Promise.all([
     Object.keys(patch).length ? repo.updateStudent(s.id, patch) : null,
     enquiryId ? repo.setEnquiry(enquiryId, { status: "admitted", student_id: s.id }) : null,
@@ -136,7 +161,7 @@ export async function createStudentAction(form: FormData): Promise<{ error: stri
         await store.update("leads", { id: leadId }, { student_id: s.id });
       }
     })(),
-  ]);
+  ]).catch((e) => console.error("Admission follow-up failed for", s.enrollment_no, e));
   // A student who already registered on Zoom is approved now that they are in the admission list.
   after(() => syncAfterChange(getServiceStore()));
   revalidatePath("/students");

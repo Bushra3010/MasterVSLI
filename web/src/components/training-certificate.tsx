@@ -97,6 +97,9 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
 }) {
   const d = l.data;
   const name = s?.full_name ?? "—";
+  // His / Her from the gender in the student's record; "Their" when it is Other or not filled in.
+  const g = (s?.gender ?? "").trim().toLowerCase();
+  const possessive = g === "male" ? "His" : g === "female" ? "Her" : "Their";
   const programme = d.programme || c?.name || "VLSI Training Program";
   const subtitle = d.subtitle || "Advanced Industry-Oriented Training";
   const focus = d.focus || focusOf(c?.name);
@@ -171,7 +174,7 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
           <Medal x={205} y={680} />
           <Medal x={W - 205} y={680} />
         </svg>
-        <div style={at(746, { fontSize: u(25), fontStyle: "italic", fontWeight: 700 })}>Their dedication and exceptional work are truly commendable.</div>
+        <div style={at(746, { fontSize: u(25), fontStyle: "italic", fontWeight: 700 })}>{possessive} dedication and exceptional work are truly commendable.</div>
 
         {/* Signatory */}
         <div style={{ position: "absolute", left: "8.5%", width: "19%", top: "79%", textAlign: "center", fontWeight: 700, fontSize: u(21), lineHeight: 1.3 }}>

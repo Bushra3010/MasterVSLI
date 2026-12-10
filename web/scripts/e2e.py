@@ -594,7 +594,7 @@ for cat in ["college", "corporate"]:
 _, _, html = get("/students/new", ADMIN)
 f = find_form(html, must=["full_name", "course_id"])
 # The owner asked for college students to need only their register (roll) number and semester — no college city/state.
-s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "roll_no": "4MV22EC099", "semester": "5", "program": "B.Tech", "passout_year": "2027", "college_name": "E2E Engineering College"})
+s, loc, body = submit("/students/new", ADMIN, f, {"full_name": "E2E No City", "category": "college", "course_id": f["selects"]["course_id"]["options"][0], "roll_no": "4MV22EC099", "semester": "4", "program": "B.Tech", "passout_year": "2027", "college_name": "E2E Engineering College"})
 check("college admission needs only roll no. and semester", s in (302, 303, 307) and "/students/" in (loc or ""), f"status {s} loc {loc}")
 _, _, html = get("/hr-contacts", ADMIN)
 check("company HR contacts saved to HR master", "E2E HR One" in html and "E2E HR Two" in html)

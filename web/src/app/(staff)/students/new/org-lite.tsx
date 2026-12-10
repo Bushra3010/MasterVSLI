@@ -44,7 +44,7 @@ export function CollegeLite({ colleges, college }: { colleges: College[]; colleg
           <datalist id="college-name-list">{colleges.map((c) => <option key={c.id} value={c.name}>{c.city ?? ""}</option>)}</datalist>
         </div>
         {college && <TextField label="Register / Roll No." name="roll_no" placeholder="e.g. 4MV22EC042" required />}
-        {college && <SelectField label="Current semester" name="semester" blank="Select" options={["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]} required />}
+        {college && <SelectField label="Current semester" name="semester" blank="Select" options={["1", "2", "3", "4"]} required />}
         <TextAreaField label="Technical knowledge and major projects done" name="tech_knowledge" rows={2} maxLength={2000} placeholder="e.g. Verilog, SystemVerilog, UVM, AXI; Project: SoC Verification, PCIe VIP" />
       </FormGrid>
     </FormSection>
@@ -63,8 +63,8 @@ export function CorporateLite({ clients }: { clients: Client[] }) {
         <FormGrid cols={3}>
           <TextField label="Employee ID" name="employee_id" />
           <div>
-            <label className="label" htmlFor="company_name">Company (optional)</label>
-            <input id="company_name" name="company_name" list="company-list" className="input" placeholder="Type or pick a company" />
+            <label className="label" htmlFor="company_name">Company <span className="font-normal text-muted">(optional)</span></label>
+            <input id="company_name" name="company_name" list="company-list" className="input" placeholder="Type or pick a company" data-optional="" />
             <datalist id="company-list">{clients.map((c) => <option key={c.id} value={c.name} />)}</datalist>
           </div>
           <TextAreaField label="Technical Knowledge & Major Projects Done" name="tech_knowledge" wide={false}
@@ -75,7 +75,7 @@ export function CorporateLite({ clients }: { clients: Client[] }) {
         <input type="hidden" name="hr_rows" value={rows.map((_, i) => i).join(",")} />
         <div className="overflow-x-auto">
           <table className="grid-edit min-w-[60rem]">
-            <thead><tr><th>Role</th><th>Name</th><th>Mobile</th><th>Email</th><th>LinkedIn Profile</th><th className="w-10" /></tr></thead>
+            <thead><tr><th>Role</th><th>Name</th><th>Mobile</th><th>Email</th><th>LinkedIn Profile <span className="font-normal text-muted">(optional)</span></th><th className="w-10" /></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
@@ -86,7 +86,7 @@ export function CorporateLite({ clients }: { clients: Client[] }) {
                   <td>
                     <div className="flex items-center gap-2">
                       <span aria-hidden className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] bg-[#0a66c2] text-[13px] font-bold leading-none text-white">in</span>
-                      <input name={`hr.${i}.linkedin`} type="url" value={r.linkedin} onChange={(e) => set(i, "linkedin", e.target.value)} placeholder="Enter LinkedIn Profile URL" aria-label={`HR LinkedIn ${i + 1}`} className="input" />
+                      <input name={`hr.${i}.linkedin`} type="url" value={r.linkedin} onChange={(e) => set(i, "linkedin", e.target.value)} placeholder="Enter LinkedIn Profile URL (optional)" aria-label={`HR LinkedIn ${i + 1}`} className="input" data-optional="" />
                     </div>
                   </td>
                   <td className="text-center"><button type="button" onClick={() => setRows((x) => x.filter((_, n) => n !== i))} aria-label={`Remove HR ${i + 1}`} className="rounded-[4px] border border-[#cdd8e4] bg-white px-2 text-[13px] leading-6 text-red-700 hover:bg-red-50">−</button></td>
