@@ -64,6 +64,42 @@ function attendancePct(records: AttendanceRecord[]) {
   return (studentId: string) => Math.round((1000 * (byStudent.get(studentId)?.size ?? 0)) / classDays) / 10;
 }
 
+/** The students row for a new admission (shared by the admission form and the Zoom import). */
+function newStudentRow(input: NewStudentInput, course: Course | undefined, enrollmentNo: string): Partial<Student> {
+  return {
+    enrollment_no: enrollmentNo,
+    status: "active",
+    full_name: input.full_name,
+    email: input.email || null,
+    phone: input.phone || null,
+    gender: input.gender || null,
+    dob: input.dob || null,
+    course_id: input.course_id,
+    batch_id: input.batch_id || null,
+    training_mode: input.training_mode,
+    admission_date: input.admission_date,
+    // Validity = compulsory course duration + complimentary months (e.g. 6 + 3). The complimentary part is given
+    // only for good conduct and can be cancelled later, which brings validity back to the compulsory end.
+    validity_end: course ? addMonths(input.admission_date, Math.max(course.duration_months, course.validity_months ?? course.duration_months)) : null,
+    extra: course ? { validity_months: course.duration_months, complementary_months: Math.max(0, (course.validity_months ?? course.duration_months) - course.duration_months) } : {},
+    total_fee: input.total_fee,
+    payment_plan: String(Math.max(1, ...input.allocations.filter((a) => a.amount > 0).map((a) => a.installments))),
+    lead_source: input.lead_source || null,
+    referred_by: input.referred_by || null,
+    address: { city: input.city, state: input.state },
+    family: {},
+    spouse: {},
+    emergency: {},
+    professional: {},
+    placement_consent: true,
+    placement_eligible: false,
+    category: input.category ?? "normal",
+    branch_id: input.branch_id || null,
+    college_id: input.college_id || null,
+    client_id: input.client_id || null,
+  };
+}
+
 export function createRepo(db: Store) {
   const recentAttendance = () =>
     db.select<AttendanceRecord>("attendance_records", { gte: { session_date: addDays(todayISO(), -WINDOW_DAYS) } });
@@ -204,40 +240,7 @@ export function createRepo(db: Store) {
         db.select<Student>("students", { order: { column: "enrollment_no", ascending: false }, limit: 1 }),
       ]);
       const lastNo = Number(existing[0]?.enrollment_no?.replace(/\D/g, "") || "2026000");
-      const [student] = await db.insert<Student>("students", [
-        {
-          enrollment_no: `MVL${lastNo + 1}`,
-          status: "active",
-          full_name: input.full_name,
-          email: input.email || null,
-          phone: input.phone || null,
-          gender: input.gender || null,
-          dob: input.dob || null,
-          course_id: input.course_id,
-          batch_id: input.batch_id || null,
-          training_mode: input.training_mode,
-          admission_date: input.admission_date,
-          // Validity = compulsory course duration + complimentary months (e.g. 6 + 3). The complimentary part is given
-          // only for good conduct and can be cancelled later, which brings validity back to the compulsory end.
-          validity_end: course ? addMonths(input.admission_date, Math.max(course.duration_months, course.validity_months ?? course.duration_months)) : null,
-          extra: course ? { validity_months: course.duration_months, complementary_months: Math.max(0, (course.validity_months ?? course.duration_months) - course.duration_months) } : {},
-          total_fee: input.total_fee,
-          payment_plan: String(Math.max(1, ...input.allocations.filter((a) => a.amount > 0).map((a) => a.installments))),
-          lead_source: input.lead_source || null,
-          referred_by: input.referred_by || null,
-          address: { city: input.city, state: input.state },
-          family: {},
-          spouse: {},
-          emergency: {},
-          professional: {},
-          placement_consent: true,
-          placement_eligible: false,
-          category: input.category ?? "normal",
-          branch_id: input.branch_id || null,
-          college_id: input.college_id || null,
-          client_id: input.client_id || null,
-        },
-      ]);
+      const [student] = await db.insert<Student>("students", [newStudentRow(input, course, `MVL${lastNo + 1}`)]);
       const addAllocation = async (a: NewStudentInput["allocations"][number]) => {
         const [alloc] = await db.insert<Allocation>("fee_allocations", [{ student_id: student.id, vendor_id: a.vendor_id, amount: a.amount, account: a.account ?? "paka" }]);
         const n = Math.max(1, a.installments);
@@ -262,6 +265,25 @@ export function createRepo(db: Store) {
         db.update<AccessRow>("student_access", { student_id: student.id, channel: "biometric" }, { external_ref: student.enrollment_no }),
       ]);
       return student;
+    },
+
+    /**
+     * Many admissions in one go (Zoom import): one insert for all students, then their Zoom email and biometric code
+     * under Access. No fee plan — the office adds fees on each profile later.
+     */
+    async createStudentsBulk(inputs: NewStudentInput[]): Promise<Student[]> {
+      if (!inputs.length) return [];
+      const [courses, existing] = await Promise.all([
+        db.select<Course>("courses"),
+        db.select<Student>("students", { order: { column: "enrollment_no", ascending: false }, limit: 1 }),
+      ]);
+      const lastNo = Number(existing[0]?.enrollment_no?.replace(/\D/g, "") || "2026000");
+      const students = await db.insert<Student>("students", inputs.map((i, k) => newStudentRow(i, courses.find((c) => c.id === i.course_id), `MVL${lastNo + 1 + k}`)));
+      await db.upsert<AccessRow>("student_access", students.flatMap((s) => [
+        ...(s.email ? [{ student_id: s.id, channel: "zoom" as const, enabled: true, external_ref: s.email }] : []),
+        { student_id: s.id, channel: "biometric" as const, enabled: true, external_ref: s.enrollment_no },
+      ]), "student_id,channel");
+      return students;
     },
 
     setStatus: (id: string, status: StudentStatus, reason?: string) =>

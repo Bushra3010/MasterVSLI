@@ -2,9 +2,11 @@ import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Badge, Card } from "@/components/ui";
 import { istDateTime } from "@/lib/format";
-import { listRegistrants, loadMatchData, registrationMeetingId, verdictFor, zoomRegistrationAvailable, zoomRegistrationConfigured, type RegistrantStatus } from "@/lib/integrations/zoom-registrants";
+import { listRegistrants, unlinkedZoomPeople, loadMatchData, registrationMeetingId, verdictFor, zoomRegistrationAvailable, zoomRegistrationConfigured, type RegistrantStatus } from "@/lib/integrations/zoom-registrants";
 import type { Store } from "@/lib/store/types";
-import { decideZoomAction, syncZoomAction } from "./zoom-actions";
+import { getRepo } from "@/lib/server";
+import { todayISO } from "@/lib/format";
+import { decideZoomAction, importZoomStudentsAction, syncZoomAction } from "./zoom-actions";
 
 const VIEWS: [RegistrantStatus, string][] = [["pending", "Pending Approval"], ["approved", "Approved"], ["denied", "Denied"]];
 
@@ -13,8 +15,9 @@ const VIEWS: [RegistrantStatus, string][] = [["pending", "Pending Approval"], ["
  * admission-form email (or their Zoom email); active students are approved, on hold / validity completed are denied.
  */
 export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, string | string[] | undefined> }) {
-  const view = (VIEWS.find(([k]) => k === sp.view)?.[0] ?? "pending") as RegistrantStatus;
   if (!(await zoomRegistrationAvailable())) return <ZoomSetup />;
+  if (sp.view === "import") return <ZoomImport db={db} />;
+  const view = (VIEWS.find(([k]) => k === sp.view)?.[0] ?? "pending") as RegistrantStatus;
   const connected = await zoomRegistrationConfigured();
   const meetingId = await registrationMeetingId();
   const d = await loadMatchData(db);
@@ -42,6 +45,7 @@ export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, 
             {l} ({lists[k].length})
           </Link>
         ))}
+        <Link href="/student-desk?tab=zoom&view=import" className="rounded-[6px] border border-[#cdd8e4] bg-white px-3 py-1 text-[12px] font-medium text-[#c65d25]">+ Add Zoom students to admissions</Link>
       </div>
       <DataGrid
         fileName={`zoom-${view}`}
@@ -73,6 +77,89 @@ export async function ZoomApprovals({ db, sp }: { db: Store; sp: Record<string, 
           };
         })}
       />
+    </Card>
+  );
+}
+
+/**
+ * Real students who are on Zoom but were never entered in admissions: tick them (or link each to an existing student by
+ * enrolment no.) and they are admitted in one go with their Zoom email, so approvals and attendance start working.
+ */
+async function ZoomImport({ db }: { db: Store }) {
+  const repo = await getRepo();
+  let people: Awaited<ReturnType<typeof unlinkedZoomPeople>>;
+  try {
+    people = await unlinkedZoomPeople(db);
+  } catch (e) {
+    return <Card title="Add Zoom students to admissions" bodyClass="p-4 text-sm text-red-700">Could not read Zoom: {e instanceof Error ? e.message : "unknown error"}</Card>;
+  }
+  const [courses, batches, students] = await Promise.all([repo.courses(), repo.batches(), db.select<{ enrollment_no: string; full_name: string }>("students")]);
+  return (
+    <Card
+      title={`Add Zoom students to admissions · ${people.length} not in admissions`}
+      actions={<Link href="/student-desk?tab=zoom" className="btn-ghost py-1 text-xs">← Back to registrants</Link>}
+      bodyClass="p-3"
+    >
+      <p className="mb-3 text-[12px] text-[#475569]">
+        Everyone registered for the class meeting or seen in its last 15 classes whose email is not linked to a student. Tick the real students to admit them
+        with their Zoom email, or type an existing student&apos;s enrolment no. to link the email to that student instead. Then their Zoom registration is
+        approved and the last 14 days of class attendance is recorded. Fees, phone and other details are added later on each profile.
+      </p>
+      {people.length === 0 ? <p className="text-sm text-emerald-700">Everyone on Zoom is linked to a student.</p> : (
+        <form action={importZoomStudentsAction} data-free="">
+          <div className="mb-3 grid gap-2 rounded-[8px] border border-[#e2e8f0] bg-slate-50 p-3 sm:grid-cols-4">
+            <label className="text-xs">Course for new admissions *
+              <select name="course_id" required className="input mt-1" defaultValue="">
+                <option value="" disabled>Select course…</option>
+                {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs">Batch
+              <select name="batch_id" className="input mt-1" defaultValue="">
+                <option value="">— No batch —</option>
+                {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs">Training mode
+              <select name="training_mode" className="input mt-1" defaultValue="online">
+                <option value="online">Online</option><option value="hybrid">Hybrid</option><option value="offline">Offline</option>
+              </select>
+            </label>
+            <label className="text-xs">Admission date *
+              <input type="date" name="admission_date" required defaultValue={todayISO()} className="input mt-1" />
+            </label>
+          </div>
+          <datalist id="zoom-link-students">
+            {students.map((s) => <option key={s.enrollment_no} value={s.enrollment_no}>{s.full_name}</option>)}
+          </datalist>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[56rem] text-[12px]">
+              <thead><tr className="border-b text-left text-[#475569]">
+                <th className="p-1.5">Add</th><th className="p-1.5">Name (editable)</th><th className="p-1.5">Zoom email</th><th className="p-1.5">Registration</th>
+                <th className="p-1.5 text-right">Classes (last 15)</th><th className="p-1.5">Last attended</th><th className="p-1.5">Or link to existing student</th>
+              </tr></thead>
+              <tbody>
+                {people.map((p, i) => (
+                  <tr key={p.email} className="border-b border-[#eef2f6]">
+                    <td className="p-1.5"><input type="checkbox" name="pick" value={i} defaultChecked={p.classes > 0 || p.registration === "approved"} /></td>
+                    <td className="p-1.5"><input name={`name_${i}`} defaultValue={p.name} className="input py-0.5 text-[12px]" /><input type="hidden" name={`email_${i}`} value={p.email} /></td>
+                    <td className="p-1.5">{p.email}</td>
+                    <td className="p-1.5">{p.registration ? <Badge tone={p.registration === "approved" ? "green" : p.registration === "denied" ? "red" : "amber"}>{p.registration}</Badge> : <span className="text-muted">not registered</span>}</td>
+                    <td className="p-1.5 text-right">{p.classes}</td>
+                    <td className="p-1.5 whitespace-nowrap">{p.lastSeen ? istDateTime(p.lastSeen) : "—"}</td>
+                    <td className="p-1.5"><input name={`link_${i}`} list="zoom-link-students" placeholder="e.g. MVL2026004" className="input py-0.5 text-[12px]" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <input type="hidden" name="count" value={people.length} />
+          <div className="mt-3 flex items-center gap-3">
+            <button className="btn-primary">Add ticked students &amp; link emails</button>
+            <span className="text-[11px] text-muted">Pre-ticked: everyone who attended a class or whose registration is approved. Untick anyone who is not a student.</span>
+          </div>
+        </form>
+      )}
     </Card>
   );
 }

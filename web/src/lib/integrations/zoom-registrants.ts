@@ -129,3 +129,37 @@ export async function syncAfterChange(db: Store) {
   if (!(await zoomRegistrationConfigured())) return;
   await syncRegistrants(db).catch((e) => console.error("Zoom registrant sync failed:", e));
 }
+
+// ---------------------------------------------------------------- import
+/** Someone on the class meeting (registered and/or attended) whose email isn't linked to any student yet. */
+export interface ZoomPerson { email: string; name: string; registration: RegistrantStatus | null; classes: number; lastSeen: string | null }
+
+/**
+ * Everyone who registered for the class meeting or attended one of its last `recent` classes, minus those already linked
+ * to a student (admission-form email or Zoom email under Access). Used by "Add Zoom students to admissions".
+ */
+export async function unlinkedZoomPeople(db: Store, recent = 15): Promise<ZoomPerson[]> {
+  const d = await loadMatchData(db);
+  const linked = new Set([...d.students.map((s) => lc(s.email)), ...d.access.map((a) => lc(a.external_ref))].filter(Boolean));
+  const people = new Map<string, ZoomPerson>();
+  const add = (email: string | undefined, name: string, patch: Partial<ZoomPerson>) => {
+    const e = lc(email);
+    if (!e || linked.has(e)) return;
+    const p = people.get(e) ?? { email: e, name: "", registration: null, classes: 0, lastSeen: null };
+    if (!p.name && name.trim()) p.name = name.trim().replace(/\s+/g, " ");
+    people.set(e, { ...p, ...patch, classes: p.classes + (patch.classes ?? 0), lastSeen: [p.lastSeen, patch.lastSeen].filter(Boolean).sort().pop() ?? null });
+  };
+  const lists = await Promise.all((["approved", "pending", "denied"] as const).map((s) => listRegistrants(s, d.students)));
+  for (const r of lists.flat()) add(r.email, [r.first_name, r.last_name].filter(Boolean).join(" "), { registration: r.status });
+  if (await zoomRegistrationConfigured()) {
+    const inst = (await zoom(`/past_meetings/${await registrationMeetingId()}/instances`)) as { meetings?: { uuid: string; start_time: string }[] };
+    const last = (inst.meetings ?? []).sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(-recent);
+    const reports = await Promise.all(last.map(async (m) => {
+      const uuid = m.uuid.startsWith("/") || m.uuid.includes("//") ? encodeURIComponent(encodeURIComponent(m.uuid)) : encodeURIComponent(m.uuid);
+      const j = (await zoom(`/report/meetings/${uuid}/participants?page_size=300`).catch(() => null)) as { participants?: { name?: string; user_email?: string }[] } | null;
+      return { at: m.start_time, emails: new Map((j?.participants ?? []).filter((p) => p.user_email).map((p) => [lc(p.user_email), p.name ?? ""])) };
+    }));
+    for (const r of reports) for (const [e, n] of r.emails) add(e, n, { classes: 1, lastSeen: r.at });
+  }
+  return [...people.values()].sort((a, b) => b.classes - a.classes || a.name.localeCompare(b.name));
+}
