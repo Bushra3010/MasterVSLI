@@ -29,6 +29,7 @@ export async function saveIntegrationsAction(form: FormData) {
         zoom_meeting_id: g("zoom_meeting_id").replace(/\D/g, ""), teamviewer_token: g("teamviewer_token"),
         biometric_devices: g("biometric_devices").toUpperCase(),
         zoom_webhook_secret: g("zoom_webhook_secret"),
+        ontime_url: g("ontime_url"), ontime_key: g("ontime_key"), ontime_on: form.get("ontime_on") ? "yes" : "no",
         zoom_attendance_meetings: g("zoom_attendance_meetings").split(",").map((x) => x.trim()).filter(Boolean).join(", "),
       },
       s.name ?? s.email ?? "admin",
@@ -52,6 +53,22 @@ export async function testZoomAction() {
   revalidatePath("/settings");
   const fails = checks.filter((c) => c.status === "fail").length;
   back(fails ? "error" : "saved", fails ? `Zoom test: ${fails} problem${fails > 1 ? "s" : ""} to fix — see the results below.` : "Zoom test passed — see the results below.");
+}
+
+/** Reads OnTime for the last 7 days and saves the attendance. */
+export async function ontimeNowAction() {
+  const s = await admin();
+  let msg = "";
+  try {
+    const { runOnTime } = await import("@/lib/integrations/ontime");
+    const r = await runOnTime(getServiceStore(), getServiceRepo(), s.name ?? "admin", 7);
+    msg = `OnTime connected (${r.start} to ${r.end}): ${r.rows} rows, ${r.saved} attendance day(s) saved${r.unknown.length ? `, ${r.unknown.length} card number(s) not linked to a student: ${r.unknown.slice(0, 8).join(", ")}` : ""}.`;
+  } catch (e) {
+    back("error", `OnTime: ${why(e)}`);
+  }
+  revalidatePath("/attendance");
+  revalidatePath("/settings");
+  back("saved", msg);
 }
 
 /** Runs the 10-minute job now: approvals, then attendance for the last few days. */

@@ -15,6 +15,14 @@ export interface IntegrationSettings {
   teamviewer_token?: string;
   /** Serial numbers of the biometric machines allowed to push punches (comma-separated). Empty = any device with the key. */
   biometric_devices?: string;
+  /** OnTime Employee Manager attendance API address (processed or raw-punch endpoint). Empty = the standard address. */
+  ontime_url?: string;
+  /** OnTime access key, if they issue one (sent as Bearer token and x-api-key). */
+  ontime_key?: string;
+  /** Turns the 10-minute OnTime import on. */
+  ontime_on?: string;
+  /** Last OnTime import result. */
+  ontime_last_sync?: { at: string; ok: boolean; by: string; rows?: number; saved?: number; unknown?: string[]; error?: string };
   /** Zoom app → Event Subscriptions → Secret Token: real-time join / leave events (optional; the 10-minute import works without it). */
   zoom_webhook_secret?: string;
   /** Meeting names whose join / leave events count for attendance (comma-separated). The class meeting ID always counts. */
@@ -43,7 +51,7 @@ const ENV: Partial<Record<keyof IntegrationSettings, string>> = {
   biometric_devices: "BIOMETRIC_DEVICES",
 };
 /** Fields that are secrets: never sent back to the browser. */
-export const SECRET_FIELDS: (keyof IntegrationSettings)[] = ["zoom_client_secret", "teamviewer_token", "zoom_webhook_secret"];
+export const SECRET_FIELDS: (keyof IntegrationSettings)[] = ["zoom_client_secret", "teamviewer_token", "zoom_webhook_secret", "ontime_key"];
 const PATH = "settings/integrations.json";
 let cache: { at: number; value: IntegrationSettings } | null = null;
 
@@ -83,7 +91,7 @@ async function write(next: IntegrationSettings) {
 }
 
 /** Records a status (test result, last import, meeting name) without counting as an admin change. */
-export async function recordIntegrationStatus(patch: Pick<IntegrationSettings, "zoom_last_test" | "zoom_last_sync" | "zoom_meeting_topic">) {
+export async function recordIntegrationStatus(patch: Pick<IntegrationSettings, "zoom_last_test" | "zoom_last_sync" | "zoom_meeting_topic" | "ontime_last_sync">) {
   cache = null;
   await write({ ...(await stored()), ...patch });
 }

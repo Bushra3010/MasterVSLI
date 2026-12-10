@@ -4,7 +4,8 @@ import { FormActions, FormGrid, FormGroup, TextField } from "@/components/form-s
 import { seenDevices } from "@/lib/integrations/adms";
 import { fromCloudflare, integrationSettings } from "@/lib/integrations/settings";
 import { istDateTime } from "@/lib/format";
-import { saveIntegrationsAction, syncNowAction, testZoomAction } from "./integration-actions";
+import { ontimeNowAction, saveIntegrationsAction, syncNowAction, testZoomAction } from "./integration-actions";
+import { ONTIME_DEFAULT_URL } from "@/lib/integrations/ontime";
 
 const step = "list-decimal space-y-1 pl-5 text-[12px] text-[#475569]";
 
@@ -29,10 +30,10 @@ export async function Connections() {
               <li><b>Save</b>, then press <b>Test Zoom</b> and fix anything marked ✗. From then on, every 10 minutes: class attendance is pulled in, registrants who are active admitted students are approved and those on hold / validity completed are denied.</li>
             </ol>
             <FormGrid cols={4}>
-              <TextField label="Account ID" name="zoom_account_id" value={s.zoom_account_id ?? ""} readOnly={ro("zoom_account_id")} autoComplete="off" />
-              <TextField label="Client ID" name="zoom_client_id" value={s.zoom_client_id ?? ""} readOnly={ro("zoom_client_id")} autoComplete="off" />
-              <TextField label={`Client Secret${s.zoom_client_secret ? " (saved — leave blank to keep)" : ""}`} name="zoom_client_secret" type="password" placeholder={s.zoom_client_secret ? "••••••••" : ""} readOnly={ro("zoom_client_secret")} autoComplete="new-password" />
-              <TextField label="Class meeting ID" name="zoom_meeting_id" value={s.zoom_meeting_id ?? ""} readOnly={ro("zoom_meeting_id")} />
+              <TextField label="Account ID" name="zoom_account_id" value={s.zoom_account_id ?? ""} readOnly={ro("zoom_account_id")} autoComplete="off" data-optional="" />
+              <TextField label="Client ID" name="zoom_client_id" value={s.zoom_client_id ?? ""} readOnly={ro("zoom_client_id")} autoComplete="off" data-optional="" />
+              <TextField label={`Client Secret${s.zoom_client_secret ? " (saved — leave blank to keep)" : ""}`} name="zoom_client_secret" type="password" placeholder={s.zoom_client_secret ? "••••••••" : ""} readOnly={ro("zoom_client_secret")} autoComplete="new-password" data-optional="" />
+              <TextField label="Class meeting ID" name="zoom_meeting_id" value={s.zoom_meeting_id ?? ""} readOnly={ro("zoom_meeting_id")} data-optional="" />
             </FormGrid>
             {s.zoom_meeting_id && (
               <p className={`mt-2 rounded-[7px] px-3 py-2 text-xs ${s.zoom_meeting_topic ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
@@ -83,8 +84,30 @@ export async function Connections() {
               <li>In <b>Lab systems</b>, enter each PC&apos;s TeamViewer ID and assign it to the student. Every connection to that PC then counts as the student&apos;s lab attendance (pulled every 10 minutes).</li>
             </ol>
             <FormGrid cols={2}>
-              <TextField label={`Script token${s.teamviewer_token ? " (saved — leave blank to keep)" : ""}`} name="teamviewer_token" type="password" placeholder={s.teamviewer_token ? "••••••••" : ""} readOnly={ro("teamviewer_token")} autoComplete="new-password" />
+              <TextField label={`Script token${s.teamviewer_token ? " (saved — leave blank to keep)" : ""}`} name="teamviewer_token" type="password" placeholder={s.teamviewer_token ? "••••••••" : ""} readOnly={ro("teamviewer_token")} autoComplete="new-password" data-optional="" />
             </FormGrid>
+          </FormGroup>
+
+          <FormGroup title={<span className="flex items-center gap-2">Biometric — OnTime Employee Manager {s.ontime_on === "yes" ? <Badge tone="green">Importing every 10 min</Badge> : <Badge tone="amber">Off</Badge>}</span>}>
+            <ol className={step}>
+              <li>OnTime&apos;s attendance API is web based. They allow one <b>static IP</b>: the ERP&apos;s server has no fixed IP, so either they allow access without an IP check, or run the small <b>office bridge</b> (<span className="font-mono">web/scripts/ontime-bridge.mjs</span>) on a computer or server with the static IP — it reads OnTime and sends the punches here.</li>
+              <li>Paste the API address OnTime gave (processed <i>…/DataAPI/…</i> or raw punches <i>…/RawDataAPI/…</i> — both work), and the access key if they issued one.</li>
+              <li>Each student&apos;s OnTime <b>card number</b> must be their biometric ID under the student&apos;s Access tab (or their enrolment number&apos;s digits).</li>
+              <li>Save, press <b>Test OnTime + import 7 days</b>, then tick “Import every 10 minutes”.</li>
+            </ol>
+            <FormGrid cols={2}>
+              <TextField label="OnTime API address" name="ontime_url" value={s.ontime_url ?? ""} placeholder={ONTIME_DEFAULT_URL} data-optional="" />
+              <TextField label={`Access key${s.ontime_key ? " (saved — leave blank to keep)" : " (if OnTime issued one)"}`} name="ontime_key" type="password" placeholder={s.ontime_key ? "••••••••" : ""} autoComplete="new-password" data-optional="" />
+            </FormGrid>
+            <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" name="ontime_on" defaultChecked={s.ontime_on === "yes"} data-optional="" /> Import every 10 minutes</label>
+            {s.ontime_last_sync && (
+              <p className={`mt-2 rounded-[7px] px-3 py-2 text-xs ${s.ontime_last_sync.ok ? "bg-slate-50 text-[#334155]" : "bg-red-50 text-red-800"}`}>
+                <b>Last OnTime import</b> · {istDateTime(s.ontime_last_sync.at)} ({s.ontime_last_sync.by}):{" "}
+                {s.ontime_last_sync.ok
+                  ? <>{s.ontime_last_sync.rows ?? 0} rows read, {s.ontime_last_sync.saved ?? 0} attendance day(s) saved{s.ontime_last_sync.unknown?.length ? <>, card numbers not linked to a student: {s.ontime_last_sync.unknown.join(", ")}</> : null}</>
+                  : <>Problem: {s.ontime_last_sync.error}</>}
+              </p>
+            )}
           </FormGroup>
 
           <FormGroup title={<span className="flex items-center gap-2">Biometric machine (eSSL / ZKTeco) {allowed.length ? <Badge tone="green">{allowed.length} allowed</Badge> : <Badge tone="amber">No machine allowed</Badge>}</span>}>
@@ -94,7 +117,7 @@ export async function Connections() {
               <li>Each student&apos;s machine user ID must be their biometric ID under the student&apos;s Access tab (default: the enrolment number; the number part alone also works, e.g. 2026001 for MVL2026001).</li>
             </ol>
             <FormGrid cols={2}>
-              <TextField label="Allowed machine serial numbers (comma-separated)" name="biometric_devices" value={s.biometric_devices ?? ""} readOnly={ro("biometric_devices")} placeholder="e.g. CQZ7224460150" />
+              <TextField label="Allowed machine serial numbers (comma-separated)" name="biometric_devices" value={s.biometric_devices ?? ""} readOnly={ro("biometric_devices")} placeholder="e.g. CQZ7224460150" data-optional="" />
             </FormGrid>
             {devices.length > 0 && (
               <table className="table mt-2 text-xs">
@@ -118,6 +141,7 @@ export async function Connections() {
         <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           <form action={testZoomAction}><button className="btn-ghost border border-line" disabled={!zoomOn}>Test Zoom</button></form>
           <form action={syncNowAction.bind(null, "zoom")}><button className="btn-ghost border border-line" disabled={!zoomOn}>Run Zoom approvals + attendance now</button></form>
+          <form action={ontimeNowAction}><button className="btn-ghost border border-line">Test OnTime + import 7 days</button></form>
           <form action={syncNowAction.bind(null, "teamviewer")}><button className="btn-ghost border border-line" disabled={!s.teamviewer_token}>Test TeamViewer + import attendance</button></form>
         </div>
         <p className="text-[11px] text-muted">

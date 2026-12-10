@@ -7,6 +7,7 @@ import { syncRegistrants, zoomRegistrationConfigured } from "@/lib/integrations/
 import { getServiceRepo } from "@/lib/server";
 import { getServiceStore } from "@/lib/session";
 import { recordZoomSync } from "@/lib/integrations/zoom-check";
+import { runOnTime } from "@/lib/integrations/ontime";
 
 /**
  * Every 10 minutes (Cloudflare cron worker, Authorization: Bearer $CRON_SECRET):
@@ -20,16 +21,19 @@ async function run(req: Request) {
   const repo = getServiceRepo();
   const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
   const zoomOn = await zoomRegistrationConfigured();
-  const tvOn = Boolean((await integrationSettings()).teamviewer_token);
-  const [registrants, zoomAttendance, teamviewer] = await Promise.all([
+  const settings = await integrationSettings();
+  const tvOn = Boolean(settings.teamviewer_token);
+  const ontimeOn = settings.ontime_on === "yes";
+  const [registrants, zoomAttendance, teamviewer, ontime] = await Promise.all([
     zoomOn ? syncRegistrants(db).catch(err) : { skipped: "Zoom not connected" },
     zoomOn ? importZoomAttendance(db, repo, 1).catch(err) : { skipped: "Zoom not connected" },
     tvOn ? importTeamViewerAttendance(db, repo, 1).catch(err) : { skipped: "TeamViewer not connected" },
+    ontimeOn ? runOnTime(db, repo, "10-minute job", 1).catch(err) : { skipped: "OnTime biometric not switched on" },
   ]);
   if (zoomOn) await recordZoomSync("10-minute job", registrants as never, zoomAttendance as never);
   // On the hour the hourly job sends them; running both at once could send a reminder twice.
   const reminders = new Date().getUTCMinutes() < 5 ? { skipped: "hourly job" } : await createCalendarRepo(db).sendDue(await repo.staff()).catch(err);
-  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer, reminders });
+  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer, ontime, reminders });
 }
 export const GET = run;
 export const POST = run;
