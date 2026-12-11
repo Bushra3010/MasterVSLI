@@ -2,24 +2,25 @@ import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { FormActions, FormGrid, FormGroup, RecordHeader, TextField } from "@/components/form-sections";
 import { RecordForm, RecordTabs, RecordTabStrip, TabLink, TabPanel } from "@/components/record-tabs";
-import { Badge, PageHeader, StatusBadge } from "@/components/ui";
-import { fmtDate } from "@/lib/format";
+import { Badge, PageHeader } from "@/components/ui";
+import { addDays, fmtDate, istDateTime, todayISO } from "@/lib/format";
+import { labPcReports } from "@/lib/integrations/attendance-import";
 import { getRepo } from "@/lib/server";
 import { isAdmin, requireStaff } from "@/lib/session";
-import type { AuditRow, LabSystem } from "@/lib/types";
+import type { AttendanceRecord, AuditRow, LabSystem } from "@/lib/types";
 import { AddForm, AuditRegister, Block, FieldTable, Panel, Register, SummaryCard } from "../../courses/record-parts";
-import { assignLabSystemAction, saveLabSystemAction, setLabStatusAction } from "../../module-actions";
+import { saveLabSystemAction, setLabStatusAction } from "../../module-actions";
 
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "details", label: "System Details" },
-  { id: "allocation", label: "Allocation" },
+  { id: "usage", label: "Usage" },
   { id: "maintenance", label: "Maintenance" },
   { id: "history", label: "History" },
 ];
 
-const statusTone = (s: LabSystem["status"]) => (s === "assigned" ? "blue" : s === "available" ? "green" : "amber");
-const statusLabel = (s: LabSystem["status"]) => (s === "assigned" ? "Allocated" : s === "available" ? "Available" : "Maintenance");
+const statusTone = (s: LabSystem["status"]) => (s === "maintenance" ? "amber" : "green");
+const statusLabel = (s: LabSystem["status"]) => (s === "maintenance" ? "Maintenance" : "Available");
 
 /** One lab system, laid out like ERP 360's record pages. */
 export async function LabSystemRecord({ id, initial }: { id: string; initial?: string }) {
@@ -32,10 +33,10 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
     ? await repo.list<AuditRow>("audit_log", { eq: { table_name: "lab_systems", record_id: id }, order: { column: "at", ascending: false }, limit: 100 }).catch(() => [] as AuditRow[])
     : [];
   const byId = new Map(students.map((s) => [s.id, s]));
-  const s = l.student_id ? byId.get(l.student_id) : undefined;
-  const taken = new Set(systems.map((x) => x.student_id).filter(Boolean));
-  const eligible = students.filter((x) => x.status === "active" && (x.id === l.student_id || !taken.has(x.id)));
-  const tvRef = access.find((a) => a.student_id === l.student_id && a.channel === "teamviewer")?.external_ref;
+  const report = (await labPcReports([l.code])).get(l.code);
+  const usage = await repo.list<AttendanceRecord>("attendance_records", { eq: { source: "teamviewer", external_ref: l.code }, order: { column: "session_date", ascending: false }, limit: 200 }).catch(() => [] as AttendanceRecord[]);
+  const tvOf = new Map(access.filter((a) => a.channel === "teamviewer" && a.external_ref).map((a) => [a.student_id, a.external_ref!]));
+  const usersThisMonth = new Set(usage.filter((u) => u.session_date >= addDays(todayISO(), -30)).map((u) => u.student_id)).size;
   const status = <Badge tone={statusTone(l.status)}>{statusLabel(l.status)}</Badge>;
   const others = systems.filter((x) => x.id !== l.id);
 
@@ -49,9 +50,9 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
       />
       <RecordHeader name={l.code} code={l.location ?? undefined} status={status}>
         <span className="text-[12px] text-[#475569]">TeamViewer <b className="font-mono">{l.teamviewer_id ?? "—"}</b></span>
-        <span className="text-[12px] text-[#475569]">Allocated to: <b>{s ? s.full_name : "Nobody"}</b></span>
+        <span className="text-[12px] text-[#475569]">Shared by all students</span>
         <TabLink to="details" className="btn-ghost py-1 text-xs">Edit</TabLink>
-        {l.status !== "maintenance" && <TabLink to="allocation" className="btn-ghost py-1 text-xs">Allocate</TabLink>}
+        <TabLink to="usage" className="btn-ghost py-1 text-xs">Usage</TabLink>
       </RecordHeader>
 
       {/* ---------------------------------------------------------------- Overview */}
@@ -62,13 +63,9 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
             <li>{status}</li>
             {l.notes && <li className="text-amber-700">{l.notes}</li>}
           </SummaryCard>
-          <SummaryCard title="Allocation">
-            {s ? (
-              <>
-                <li><Link href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link> <span className="text-muted">· {s.enrollment_no}</span></li>
-                <li>Since {fmtDate(l.assigned_at)} · {s.batch_name ?? "No batch"}</li>
-              </>
-            ) : <li className="text-muted">Not allocated</li>}
+          <SummaryCard title="Usage">
+            <li><b>{usersThisMonth}</b> student{usersThisMonth === 1 ? "" : "s"} in the last 30 days</li>
+            <li>Lab PC tool: {report ? <>last report {istDateTime(report.at)}</> : <span className="text-amber-700">not set up</span>}</li>
           </SummaryCard>
           <SummaryCard title="Lab">
             <li><b>{systems.length}</b> systems · <b>{systems.filter((x) => x.status === "available").length}</b> available</li>
@@ -82,13 +79,7 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
             ["Status", status], ["Notes", l.notes],
           ]} />
         </Block>
-        <Block title="Allocation" to="allocation">
-          <FieldTable rows={[
-            ["Student", s ? <Link href={`/students/${s.id}`} className="text-navy hover:text-brand">{s.full_name}</Link> : null], ["Enrollment no.", s?.enrollment_no],
-            ["Course", s?.course_name], ["Batch", s?.batch_name],
-            ["Allocated since", l.assigned_at ? fmtDate(l.assigned_at) : null], ["Student's TeamViewer ID", tvRef],
-          ]} />
-        </Block>
+
       </TabPanel>
 
       {/* ---------------------------------------------------------------- System Details (same save as /lab) */}
@@ -110,56 +101,37 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
         </Panel>
       </TabPanel>
 
-      {/* ---------------------------------------------------------------- Allocation */}
-      <TabPanel id="allocation" className="space-y-3">
-        <Panel title="Who uses this system">
+      {/* ---------------------------------------------------------------- Usage */}
+      <TabPanel id="usage" className="space-y-3">
+        <Panel title="Who used this PC">
           <Register
-            head={["Student", "Enrollment no.", "Course", "Batch", "Since", "TeamViewer ID", "Status"]}
+            head={["Date", "Student", "Enrollment no.", "First in", "Last out", "Minutes", "Their TeamViewer ID"]}
             min="52rem"
-            empty="This system is not allocated to anyone."
-            rows={s ? [[
-              <Link key="n" href={`/students/${s.id}`} className="font-medium text-navy hover:text-brand">{s.full_name}</Link>,
-              s.enrollment_no, s.course_name, s.batch_name, fmtDate(l.assigned_at),
-              <span key="t" className="font-mono text-xs">{tvRef ?? l.teamviewer_id}</span>,
-              <StatusBadge key="s" status={s.status} />,
-            ]] : []}
-          />
-          <AddForm>
-            {l.status !== "maintenance" ? (
-              <form key={`${l.id}:${l.student_id ?? ""}`} action={assignLabSystemAction}>
-                <input type="hidden" name="id" value={l.id} />
-                <FormGroup title={s ? "Change allocation" : "Allocate to a student"} first>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div>
-                      <label className="label" htmlFor="lab-allocate">Student</label>
-                      <select id="lab-allocate" name="student_id" defaultValue={l.student_id ?? ""} aria-label={`Allocate ${l.code}`} className="input w-72">
-                        <option value="">— Free —</option>
-                        {eligible.map((x) => <option key={x.id} value={x.id}>{x.full_name} ({x.enrollment_no})</option>)}
-                      </select>
-                    </div>
-                    <button className="btn-primary">Save</button>
-                  </div>
-                </FormGroup>
-                <p className="mt-2 text-[12px] text-muted">Allocating maps this system&apos;s TeamViewer ID to the student; choosing “Free” releases it.</p>
-              </form>
-            ) : (
-              <p className="text-[13px] text-amber-800">This system is in maintenance. Put it back in service from the Maintenance tab before allocating it.</p>
-            )}
-          </AddForm>
-        </Panel>
-        <Panel title={`Other systems (${others.length})`}>
-          <Register
-            head={["System", "Location", "Status", "Allocated to"]}
-            empty="No other systems."
-            rows={others.map((x) => {
-              const st = x.student_id ? byId.get(x.student_id) : undefined;
+            empty={report ? "No student sessions on this PC in the reports so far." : "The lab PC tool isn't set up on this PC yet (Settings → TeamViewer — lab attendance)."}
+            rows={usage.map((u) => {
+              const st = byId.get(u.student_id);
               return [
-                <Link key="c" href={`/lab/${x.id}`} className="font-medium text-navy hover:text-brand">{x.code}</Link>,
-                x.location,
-                <Badge key="s" tone={statusTone(x.status)}>{statusLabel(x.status)}</Badge>,
-                st ? <Link key="st" href={`/students/${st.id}`} className="hover:text-brand">{st.full_name}</Link> : null,
+                fmtDate(u.session_date),
+                st ? <Link key="n" href={`/students/${st.id}`} className="font-medium text-navy hover:text-brand">{st.full_name}</Link> : "—",
+                st?.enrollment_no, istDateTime(u.check_in), istDateTime(u.check_out), u.duration_minutes,
+                <span key="t" className="font-mono text-xs">{tvOf.get(u.student_id) ?? "—"}</span>,
               ];
             })}
+          />
+          {report && report.unknown.length > 0 && (
+            <p className="mt-3 text-[12px] text-amber-800">{report.unknown.length} TeamViewer ID{report.unknown.length === 1 ? "" : "s"} connected here but {report.unknown.length === 1 ? "isn't" : "aren't"} linked to a student yet — link them on the <Link href="/lab" className="underline">Lab systems</Link> page.</p>
+          )}
+        </Panel>
+        <Panel title={`Other lab PCs (${others.length})`}>
+          <Register
+            head={["System", "Location", "TeamViewer ID", "Status"]}
+            empty="No other systems."
+            rows={others.map((x) => [
+              <Link key="c" href={`/lab/${x.id}`} className="font-medium text-navy hover:text-brand">{x.code}</Link>,
+              x.location,
+              <span key="t" className="font-mono text-xs">{x.teamviewer_id ?? "—"}</span>,
+              <Badge key="s" tone={statusTone(x.status)}>{statusLabel(x.status)}</Badge>,
+            ])}
           />
         </Panel>
       </TabPanel>
@@ -173,7 +145,7 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
               {l.status === "maintenance"
                 ? <form action={setLabStatusAction.bind(null, l.id, "available")}><button className="btn-primary">Back in service</button></form>
                 : <form action={setLabStatusAction.bind(null, l.id, "maintenance")}><button className="btn-primary">Send to maintenance</button></form>}
-              <span className="text-[12px] text-muted">{l.status === "maintenance" ? "Marks the system available again." : "Releases any student allocated to it and marks it under maintenance."}</span>
+              <span className="text-[12px] text-muted">{l.status === "maintenance" ? "Marks the PC available again." : "Marks the PC under maintenance, so students know not to use it."}</span>
             </div>
           </AddForm>
           <AddForm>
@@ -191,7 +163,7 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
               <FormActions><button className="btn-primary">Save note</button></FormActions>
             </form>
           </AddForm>
-          <p className="mt-3 text-[12px] text-muted">To remove this system from the lab, use “Remove” on the <Link href="/lab" className="text-brand underline">System allocation</Link> list.</p>
+          <p className="mt-3 text-[12px] text-muted">To remove this system from the lab, use “Remove” on the <Link href="/lab" className="text-brand underline">Lab PCs</Link> list.</p>
         </Panel>
       </TabPanel>
 
@@ -201,8 +173,8 @@ export async function LabSystemRecord({ id, initial }: { id: string; initial?: s
           <Register
             head={["When", "Event"]}
             min="28rem"
-            empty="No allocation recorded."
-            rows={l.assigned_at && s ? [[fmtDate(l.assigned_at), <>Allocated to <Link href={`/students/${s.id}`} className="text-navy hover:text-brand">{s.full_name}</Link></>]] : []}
+            empty="Nothing recorded yet."
+            rows={report ? [[istDateTime(report.at), <>Last report from the lab PC tool: {report.sessions} session{report.sessions === 1 ? "" : "s"} in the last 3 days, {report.saved} attendance day{report.saved === 1 ? "" : "s"} saved</>]] : []}
           />
           {history.length > 0 && <div className="mt-3"><AuditRegister rows={history} label={() => "Lab system"} /></div>}
         </Panel>

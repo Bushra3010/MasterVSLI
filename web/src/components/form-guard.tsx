@@ -159,7 +159,9 @@ function check(el: Field) {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
   const v = el.value.trim();
   let msg = "";
-  if (v && !NA.test(v)) {
+  // A section hidden from the student (e.g. company referrals for a fresher) isn't saved, so its old values can't block Save.
+  const visible = !el.form || shown(el, el.form);
+  if (visible && v && !NA.test(v)) {
     if (el instanceof HTMLInputElement && isPhone(el) && ccOf.has(el)) {
       const cc = ccOf.get(el)!.value;
       const num = v.startsWith("+") ? splitCode(v).num : v.replace(/[\s-]/g, "").replace(cc === "+91" ? /^0/ : /^$/, "");

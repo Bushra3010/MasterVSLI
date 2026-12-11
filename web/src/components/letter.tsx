@@ -45,7 +45,7 @@ function Body({ l, s, c, st }: { l: Letter; s: Student | null; c: Course | null;
   const p = (children: ReactNode) => <p className="mb-3 leading-relaxed">{children}</p>;
   switch (l.template) {
     case "admission_confirmation":
-      return <>{p(<>Dear {name},</>)}{p(<>We are pleased to confirm your admission to <b>{c?.name}</b> at {INSTITUTE.name}, enrollment number <b>{s?.enrollment_no}</b>, effective {fmtDate(s?.admission_date)}.</>)}{p(<>Your course runs for {c?.duration_months} months in <b>{s?.training_mode}</b> mode, and your training access is valid until <b>{fmtDate(s?.validity_end)}</b>. The total course fee is {inr(s?.total_fee ?? 0)}.</>)}{p(<>Welcome to the MasterVLSI family.</>)}</>;
+      return <>{p(<>Dear {name},</>)}{p(<>We are pleased to confirm your admission to the <b>{c?.name}</b> program at {INSTITUTE.name}, effective <b>{fmtDate(s?.admission_date)}</b>, under enrollment number <b>{s?.enrollment_no}</b>.</>)}{p(<>The program runs for {c?.duration_months} months in <b>{s?.training_mode}</b> mode, and your training access will remain valid until <b>{fmtDate(s?.validity_end)}</b>. The total course fee is {inr(s?.total_fee ?? 0)}.</>)}{p(<>Welcome to the MasterVLSI family.</>)}</>;
     case "internship_offer":
       return <>{p(<>Dear {name},</>)}{p(<>We are pleased to offer you an internship as <b>{d.role || "Intern"}</b> in the {d.department || "Technology"} department from <b>{fmtDate(d.start)}</b>{d.end ? <> to <b>{fmtDate(d.end)}</b></> : null}.</>)}{p(<>We look forward to working with you.</>)}</>;
     case "internship_completion":
@@ -53,9 +53,9 @@ function Body({ l, s, c, st }: { l: Letter; s: Student | null; c: Course | null;
     case "placement_confirmation":
       return <>
         {p(<>Dear {name},</>)}
-        {p(<>Congratulations on being placed at <b>{d.company}</b> as a <b>{d.role}</b>{d.joining ? <>, with your joining scheduled for {fmtDate(d.joining)}</> : null}. On behalf of everyone at {INSTITUTE.name}, we are delighted and proud of what you have achieved.</>)}
-        {p(<>Throughout the {c?.name ?? "training"} programme, you showed dedication, consistency and a genuine willingness to learn. The effort you put into every assignment and project is truly commendable, and this placement is a well-deserved result of that hard work.</>)}
-        {p(<>We sincerely appreciate the commitment you brought to the programme. We wish you great success at {d.company} and in your career in the semiconductor industry, and we look forward to hearing about your growth.</>)}
+        {p(<>Congratulations on being placed at <b>{d.company}</b> as a <b>{d.role}</b>{d.joining ? <>, effective {fmtDate(d.joining)}</> : null}. On behalf of everyone at {INSTITUTE.name}, we are delighted and proud of what you have achieved.</>)}
+        {p(<>Throughout the {c?.name ?? "training"} programme, you demonstrated dedication, consistency, and a genuine willingness to learn. The effort you put into every assignment and project is truly commendable, and this placement is a well-deserved result of your hard work.</>)}
+        {p(<>We sincerely appreciate the commitment you brought to the programme. We wish you great success at {d.company} and throughout your career in the semiconductor industry, and we look forward to hearing about your continued growth.</>)}
       </>;
     case "staff_offer":
       return <>{p(<>Dear {name},</>)}{p(<>We are pleased to offer you the position of <b>{d.position || st?.designation}</b> at {INSTITUTE.name}, with an annual CTC of <b>{d.ctc}</b>, effective <b>{fmtDate(d.joining || st?.joining_date)}</b>.</>)}{p(<>Please sign and return a copy of this letter as your acceptance.</>)}</>;
@@ -97,6 +97,7 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl
           )}
         </div>
         <div className="mt-1 text-xs text-muted">Authorised Signatory</div>
+        <div className="text-sm font-semibold text-navy">Lipsa Jain</div>
       </div>
       <div className="text-right">
         {/* eslint-disable-next-line @next/next/no-img-element -- data: URL QR */}
@@ -183,11 +184,11 @@ function LetterBody({ letter: l, student: s, course: c, staff: st, qr, verifyUrl
       <div className="mt-6 flex justify-between text-sm text-muted">
         <span>Ref: {l.serial_no}</span>
         {/* An internship offer is dated on the day the internship starts, a completion letter on the day it ends. */}
-        <span>Date: {fmtDate((l.template === "internship_offer" && l.data.start) || (l.template === "internship_completion" && l.data.end) || l.issued_at)}</span>
+        <span>Date: {fmtDate((l.template === "internship_offer" && l.data.start) || (l.template === "internship_completion" && l.data.end) || (l.template === "placement_confirmation" && l.data.joining) || l.issued_at)}</span>
       </div>
       <h1 className="my-6 text-center text-lg font-semibold tracking-wide text-navy uppercase">{title}</h1>
       <div className="text-[15px]"><Body l={l} s={s} c={c} st={st} /></div>
-      <p className="mt-6">Regards,<br /><b>{INSTITUTE.name}</b></p>
+      <p className="mt-6">{l.template === "placement_confirmation" ? "Warm regards" : "Regards"},<br /><b>{INSTITUTE.name}</b></p>
       {Footer}
       {l.template === "placement_confirmation" && (
         <p className="mt-6 border-t border-line pt-3 text-[11px] text-muted italic">

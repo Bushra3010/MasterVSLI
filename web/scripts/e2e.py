@@ -388,7 +388,8 @@ if loc:
     check("payslip renders net pay", "Net payable" in html)
 _, _, html = get(f"/documents?template=training_certificate&subject=student:{new_id}", ADMIN)
 check("certificate form: program auto from student, only start/end asked", 'id="program_name"' in html and "d_programme" not in html and "d_grade" not in html and "d_subtitle" not in html)
-s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]))
+check("certificate dates pre-filled from the student's details", re.search(r'name="d_start"[^>]*value="\d{4}-\d\d-\d\d"|value="\d{4}-\d\d-\d\d"[^>]*name="d_start"', html) is not None and re.search(r'name="d_end"[^>]*value="\d{4}-\d\d-\d\d"|value="\d{4}-\d\d-\d\d"[^>]*name="d_end"', html) is not None)
+s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]), {"d_start": "", "d_end": ""})
 check("certificate refused without dates", "/documents/MV-CRT-" not in (loc or ""), f"loc {loc}")
 s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]), {"d_start": "2026-06-01", "d_end": "2026-11-30"})
 check("letters: certificate issued", "/documents/MV-CRT-" in loc, f"loc {loc}")
@@ -516,6 +517,30 @@ check("CSV export: IST headers and all 3 sources for new student",
       "Check-in (IST)" in csv and {"zoom", "teamviewer", "biometric"} <= {src for l in rows for src in ("zoom", "teamviewer", "biometric") if f'"{src}"' in l}, f"{len(rows)} rows")
 _, _, prof = get(SP, ADMIN)
 check("profile attendance counts all 3 sources", re.search(r"Zoom [1-9]", text(prof)) and re.search(r"TeamViewer [1-9]", text(prof)) and re.search(r"Biometric [1-9]", text(prof)))
+
+# 14b. Lab PCs are shared: the lab PC tool posts each PC's TeamViewer log; the connecting ID is matched to a student
+ist = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
+tvfmt = lambda t: t.strftime("%d-%m-%Y %H:%M:%S")
+LOG = json.dumps({"pc": "SOME-PC-NAME", "teamviewer_id": "1234567803", "utc_offset_minutes": 330, "sessions": [
+    {"remote_id": "9 876 543 210", "remote_name": "E2E Laptop", "start": tvfmt(ist - dt.timedelta(minutes=70)), "end": tvfmt(ist - dt.timedelta(minutes=10))},
+    {"remote_id": "9 876 543 210", "remote_name": "E2E Laptop", "start": tvfmt(ist - dt.timedelta(days=9)), "end": tvfmt(ist - dt.timedelta(days=9) + dt.timedelta(minutes=30))}]}).encode()
+s, _, raw = http("POST", "/api/webhooks/lab-pc", "", LOG, {"content-type": "application/json"})
+check("lab PC log: PC found by its TeamViewer ID, unknown laptop listed, old lines skipped", s == 200 and b'"system":"LAB-PC-03"' in raw and b'"not_linked":1' in raw and b'"sessions":1' in raw, raw[:200])
+_, _, html = get("/lab", ADMIN)
+check("lab page: PCs shared, no allocation, unknown TeamViewer ID to link", "shared by all students" in text(html).lower() and "Allocated to" not in text(html) and "9876543210" in html, text(html)[:300])
+s, loc, _ = submit("/lab", ADMIN, find_form(html, must=["tv_id", "student_id"], button="Link"), {"student_id": new_id}, button="Link")
+s, _, raw = http("POST", "/api/webhooks/lab-pc", "", LOG, {"content-type": "application/json"})
+check("lab PC log: linked laptop counts as the student's lab attendance", s == 200 and b'"saved":1' in raw and b'"not_linked":0' in raw, raw[:200])
+_, _, html = get("/lab", ADMIN)
+check("lab page: last used by the student; nothing left to link", "E2E Student" in text(html) and "9876543210" not in html.split("not linked to a student")[1][:2000], "")
+_, _, html = get("/lab/lab-3?tab=usage", ADMIN)
+check("lab PC usage tab lists the student's session", "E2E Student" in text(html) and "60" in text(html))
+_, _, prof = get(SP, ADMIN)
+check("student's TeamViewer ID saved on the Access tab", "9876543210" in prof)
+s, _, raw = http("POST", "/api/webhooks/lab-pc", "", b'{"pc":""}', {"content-type": "application/json"})
+check("lab PC log: bad body rejected", s == 400)
+s, _, raw = http("GET", "/api/public/lab-pc-setup", "")
+check("lab PC setup script served", s == 200 and b"Register-ScheduledTask" in raw and b"/api/webhooks/lab-pc" in raw and b"__ERP__" not in raw)
 
 # 15. block a single channel
 submit(SP, ADMIN, find_form(prof, button="Block"), button="Block")  # first channel listed = Zoom
@@ -832,17 +857,24 @@ submit(CS, ADMIN, find_form(html, must=["note"]), {"note": "E2E note: strong in 
 _, _, html = get(CS, ADMIN)
 check("note added", "E2E note: strong in UVM" in html)
 check("profile starts unverified", "Profile not verified" in text(html))
-check("office record shows social media not done", "Social media: 0/7 pages" in text(html))
+check("office record shows social media not done", "Social media: 0/7 pages followed" in text(html))
 s, loc, _ = submit(CS, ADMIN, find_form(html, button="Mark profile verified"), button="Mark profile verified")
 check("office can't verify before the student follows all social pages", "error=" in (loc or "") and "social media" in urllib.parse.unquote(loc or ""), loc)
 # the student follows every official page (registration step 1), then the office verifies
 CSTU = f"mvl_demo=student:{org_ids['college']}"
 _, _, thtml = get("/portal/terms", CSTU)
 check("terms ask for the social step first", "Step 1 first: follow MasterVLSI on social media" in thtml and "I Agree" not in thtml)
-for k in ["youtube", "facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]:
-    http("GET", f"/api/social/{k}", CSTU)
-_, _, phtml = get("/portal/profile", CSTU)
-submit("/portal/profile", CSTU, find_form(phtml, must=["confirm"]), {"confirm": "on"})
+SOCIAL = ["youtube", "facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]
+def follow_all(cookie):
+    for k in SOCIAL:
+        http("GET", f"/api/social/{k}", cookie)
+    time.sleep(11)  # a page must be open a little while before "I've followed" counts
+    _, _, h = get("/portal/profile", cookie)
+    for k in SOCIAL:
+        submit("/portal/profile", cookie, find_form(h, must=["key"], must_not=["confirm"]), {"key": k})
+    _, _, h = get("/portal/profile", cookie)
+    return submit("/portal/profile", cookie, find_form(h, must=["confirm"]), {"confirm": "on"})
+follow_all(CSTU)
 check("terms open once the social step is done", "Step 1 first" not in get("/portal/terms", CSTU)[2])
 _, _, html = get(CS, ADMIN)
 check("office record shows social media followed", "Social media followed" in text(html))
@@ -856,13 +888,17 @@ s, final, html = get("/portal/profile", STU)
 check("profile locked behind social step", s == 200 and "Follow MasterVLSI on social media" in html and "Save All" not in html)
 check("all 7 official pages listed", all(f'/api/social/{k}' in html for k in ["youtube", "facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]))
 s, _, body = submit("/portal/profile", STU, find_form(html, must=["confirm"]), {"confirm": "on"})
-check("cannot confirm before opening pages", "Open and follow these first" in body, err(body))
+check("cannot confirm before following pages", "Follow these and press" in body, err(body))
 st, h, _ = http("GET", "/api/social/youtube", STU)
 check("social link records and redirects", st == 302 and "youtube.com/@mastervlsi2526" in (h.get("Location") or h.get("location") or ""))
-for k in ["facebook", "instagram", "linkedin", "x", "pinterest", "hr_linkedin"]:
-    http("GET", f"/api/social/{k}", STU)
 _, _, html = get("/portal/profile", STU)
-submit("/portal/profile", STU, find_form(html, must=["confirm"]), {"confirm": "on"})
+check("opening a page doesn't count as following it", "1 of 7 pages" not in text(html) and "0 of 7 pages followed" in text(html), text(html)[:200])
+s, _, body = submit("/portal/profile", STU, find_form(html, must=["key"], must_not=["confirm"]), {"key": "youtube"})
+check("'I've subscribed' straight after opening is refused", "then come back and confirm" in body, err(body))
+s, _, body = submit("/portal/profile", STU, find_form(html, must=["key"], must_not=["confirm"]), {"key": "facebook"})
+check("'I've followed' refused for a page never opened", "Open Facebook first" in body, err(body))
+s, _, body = follow_all(STU)
+check("all 7 confirmed one by one → profile unlocks", "Save All" in get("/portal/profile", STU)[2])
 
 # student edits own profile from the portal; office re-verifies
 s, final, html = get("/portal/profile", STU)
@@ -1384,6 +1420,43 @@ _, _, prof = get(f"/students/{CID}", ADMIN)
 check("Roll No. saved and shown in the profile's education grid", "4MV22EC042" in prof and "Roll No." in text(prof))
 _, _, html = get(f"/students/{new_id}/edit", ADMIN)
 check("normal student: no Roll No. field", 'name="ci.roll_no"' not in html)
+
+# 33. Two academic references can't share a mobile or email (names may repeat)
+_, _, html = get(f"/students/{new_id}/edit", ADMIN)
+f = find_form(html, must=["full_name", "bgv.0.phone"])
+s, loc, body = submit(f"/students/{new_id}/edit", ADMIN, f, with_edu(f, {"bgv.0.faculty": "Prof Same", "bgv.1.faculty": "Prof Same", "bgv.0.phone": "9811111111", "bgv.1.phone": "9811111111"}))
+check("references: same mobile twice refused", "have the same mobile number" in text(body), f"{s} {loc}")
+s, loc, body = submit(f"/students/{new_id}/edit", ADMIN, f, with_edu(f, {"bgv.0.faculty": "Prof Same", "bgv.1.faculty": "Prof Same", "bgv.0.email": "same@college.example", "bgv.1.email": "SAME@college.example"}))
+check("references: same email twice refused (any case)", "have the same email" in text(body), f"{s} {loc}")
+
+# 34. Paying more in one installment covers the others (nothing left "due" while the student is ahead)
+_, _, prof = get(SP + "?tab=finance", ADMIN)
+out = int(re.search(r"Outstanding\s*₹\s*([\d,]+)", text(prof))[1].replace(",", ""))
+f = find_form(prof, must=["installment_id", "amount", "mode"])
+s, loc, _ = submit(SP, ADMIN, f, {"amount": str(out), "mode": "Cash", "reference": "E2E-OVERPAY-1"})
+_, _, prof = get(SP + "?tab=finance", ADMIN)
+t = text(prof)
+check("one big payment against one installment marks every installment paid", out > 0 and "Outstanding ₹0" in t and "Mark paid" not in t and "All installments are paid." in t, f"outstanding was {out}; {loc}")
+
+# 35. Letters: admission wording, Lipsa Jain under the signature, appreciation dated on the joining date
+_, _, html = get(f"/documents?template=admission_confirmation&subject=student:{new_id}", ADMIN)
+s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]))
+_, _, html = get(loc, ADMIN)
+check("admission letter: clear wording and signatory name", re.search(r"program at MasterVLSI\s*, effective .* under enrollment number", text(html)) is not None and "Lipsa Jain" in text(html), text(html)[:300])
+_, _, html = get(f"/documents?template=placement_confirmation&subject=student:{new_id}", ADMIN)
+s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject"]), {"d_company": "E2E Corp", "d_role": "DV Intern", "d_joining": "2026-12-01"})
+_, _, html = get(loc, ADMIN)
+check("letter of appreciation dated on the joining date", "Date: 01 Dec 2026" in text(html) and "effective 01 Dec 2026" in text(html) and "Warm regards" in text(html), text(html)[:300])
+
+# 36. Pending Details: every missing detail in one list, and one page to fill them
+_, _, html = get(f"/students/{new_id}", ADMIN)
+check("staff record: Pending Details button (or all complete)", "Pending Details (" in html or "All details complete" in html)
+_, _, html = get(f"/students/{new_id}?tab=pending", ADMIN)
+check("staff: Complete Now page opens the pending view", "only the sections that still have something to fill" in text(html) and "Save All" in html)
+_, _, html = get("/portal/profile", STU)
+check("portal: Pending Details button for the student", "Pending Details (" in html or "All details complete" in html)
+_, _, html = get("/portal/profile?pending=1", STU)
+check("portal: Complete Now shows the pending view", "only the sections that still have something to fill" in text(html) and "Save All" in html)
 
 passed = sum(1 for r in results if r[1])
 print(f"\n{passed}/{len(results)} checks passed")

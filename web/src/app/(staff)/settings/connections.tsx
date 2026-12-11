@@ -4,7 +4,7 @@ import { FormActions, FormGrid, FormGroup, TextField } from "@/components/form-s
 import { seenDevices } from "@/lib/integrations/adms";
 import { fromCloudflare, integrationSettings } from "@/lib/integrations/settings";
 import { istDateTime } from "@/lib/format";
-import { ontimeNowAction, saveIntegrationsAction, syncNowAction, testZoomAction } from "./integration-actions";
+import { newLabPcKeyAction, ontimeNowAction, saveIntegrationsAction, syncNowAction, testZoomAction } from "./integration-actions";
 import { ONTIME_DEFAULT_URL } from "@/lib/integrations/ontime";
 
 const step = "list-decimal space-y-1 pl-5 text-[12px] text-[#475569]";
@@ -77,12 +77,20 @@ export async function Connections() {
             </FormGrid>
           </FormGroup>
 
-          <FormGroup title={<span className="flex items-center gap-2">TeamViewer — lab system attendance {s.teamviewer_token ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}</span>}>
+          <FormGroup title={<span className="flex items-center gap-2">TeamViewer — lab attendance {s.lab_pc_key ? <Badge tone="green">Lab PC key created</Badge> : <Badge tone="amber">No lab PC key yet</Badge>}</span>}>
+            <p className="mb-2 text-[12px] text-[#475569]">Lab PCs are shared: students connect to any free PC from their own laptop&apos;s TeamViewer. TeamViewer only reports those connections to other software on a Corporate licence, so a small tool on each lab PC sends the PC&apos;s own TeamViewer log to the ERP every 10 minutes.</p>
             <ol className={step}>
-              <li>In <b>TeamViewer Management Console</b> (web.teamviewer.com) → your profile → <b>Apps</b> → <b>Create script token</b>.</li>
-              <li>Give it <b>Connection reporting: view connection entries</b> and <b>Computers &amp; Contacts: view entries</b>, then paste the token below.</li>
-              <li>In <b>Lab systems</b>, enter each PC&apos;s TeamViewer ID and assign it to the student. Every connection to that PC then counts as the student&apos;s lab attendance (pulled every 10 minutes).</li>
+              <li>Press <b>Create lab PC key</b> below (once). A setup line appears.</li>
+              <li>On each lab PC (102 – 113): right-click <b>Start → Windows PowerShell (Admin)</b> / <b>Terminal (Admin)</b>, paste the setup line, press Enter. It ends with “Done”. Takes under a minute per PC.</li>
+              <li>In <b>Lab systems</b>, link the TeamViewer IDs that connected to a student (or add each student&apos;s TeamViewer ID on their Access tab). From then on their lab sessions are counted automatically.</li>
             </ol>
+            {s.lab_pc_key && (
+              <div className="mt-2 rounded-[7px] bg-slate-50 p-3 text-xs">
+                <div className="mb-1 font-semibold text-navy">Setup line for each lab PC (keep it within the office — it contains the key)</div>
+                <code className="block select-all break-all rounded bg-white p-2 font-mono text-[11px] text-[#0f172a] ring-1 ring-line">{`$k='${s.lab_pc_key}'; irm ${url}/api/public/lab-pc-setup | iex`}</code>
+              </div>
+            )}
+            <p className="mt-3 text-[12px] text-[#475569]">Optional — TeamViewer script token (Management Console → profile → Apps → Create script token, with <i>Computers &amp; Contacts: view entries</i>). Only used to check the connection and list the lab PCs.</p>
             <FormGrid cols={2}>
               <TextField label={`Script token${s.teamviewer_token ? " (saved — leave blank to keep)" : ""}`} name="teamviewer_token" type="password" placeholder={s.teamviewer_token ? "••••••••" : ""} readOnly={ro("teamviewer_token")} autoComplete="new-password" data-optional="" />
             </FormGrid>
@@ -142,7 +150,16 @@ export async function Connections() {
           <form action={testZoomAction}><button className="btn-ghost border border-line" disabled={!zoomOn}>Test Zoom</button></form>
           <form action={syncNowAction.bind(null, "zoom")}><button className="btn-ghost border border-line" disabled={!zoomOn}>Run Zoom approvals + attendance now</button></form>
           <form action={ontimeNowAction}><button className="btn-ghost border border-line">Test OnTime + import 7 days</button></form>
-          <form action={syncNowAction.bind(null, "teamviewer")}><button className="btn-ghost border border-line" disabled={!s.teamviewer_token}>Test TeamViewer + import attendance</button></form>
+          <form action={syncNowAction.bind(null, "teamviewer")}><button className="btn-ghost border border-line" disabled={!s.teamviewer_token}>Test TeamViewer + lab PCs</button></form>
+          {s.lab_pc_key ? (
+            <details className="text-xs">
+              <summary className="btn-ghost cursor-pointer border border-line">Replace lab PC key…</summary>
+              <form action={newLabPcKeyAction} className="mt-2 flex items-center gap-2 rounded-[7px] bg-amber-50 p-2 text-amber-900">
+                Every lab PC set up with the old key stops sending until you run the new setup line on it.
+                <button className="btn-primary py-1">Replace key</button>
+              </form>
+            </details>
+          ) : <form action={newLabPcKeyAction}><button className="btn-primary">Create lab PC key</button></form>}
         </div>
         <p className="text-[11px] text-muted">
           Secrets are stored privately on the server and never shown again. {s.updated_at ? `Last changed ${istDateTime(s.updated_at)} by ${s.updated_by}.` : ""} Endpoints: Zoom events <span className="font-mono">{url}/api/webhooks/zoom</span> · biometric <span className="font-mono">{url}/iclock/cdata</span>.

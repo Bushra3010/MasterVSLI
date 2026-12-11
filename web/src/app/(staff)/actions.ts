@@ -1,7 +1,7 @@
 "use server";
 
 import { templateMeta } from "@/lib/letters";
-import { todayISO } from "@/lib/format";
+import { fmtDate, todayISO } from "@/lib/format";
 
 import { after } from "next/server";
 import { syncAfterChange } from "@/lib/integrations/zoom-registrants";
@@ -259,7 +259,7 @@ export async function syncDriveAction(driveId: string) {
 }
 
 export async function issueLetterAction(form: FormData) {
-  await requireStaff();
+  const me = await requireStaff();
   const template = String(form.get("template")) as LetterTemplate;
   const subject = String(form.get("subject") || "");
   const data: Record<string, string> = {};
@@ -279,9 +279,9 @@ export async function issueLetterAction(form: FormData) {
     if (f.options && data[f.key] && !f.options.includes(data[f.key])) back(`Choose a ${f.label.toLowerCase()} from the list.`);
   }
   if (data.start && data.end && data.end < data.start) back("The end date can't be before the start date.");
-  // Completion documents are dated on the end date, so they can only be issued once that day has come.
-  if ((template === "training_certificate" || template === "internship_completion") && data.end && data.end > todayISO())
-    back(`This ${meta?.title.toLowerCase() ?? "document"} can be issued on or after the end date (${data.end}).`);
+  // Completion documents are dated on the end date: staff issue them once that day has come; a super admin may issue early.
+  if ((template === "training_certificate" || template === "internship_completion") && data.end && data.end > todayISO() && me.role !== "super_admin")
+    back(`This ${meta?.title.toLowerCase() ?? "document"} can be issued on or after the end date (${fmtDate(data.end)}). A super admin can issue it earlier.`);
   // ID and visiting cards carry the student's photo, so a card without one could be used by anyone.
   if ((template === "student_id_card" || template === "visiting_card") && "student_id" in target) {
     const prof = target.student_id ? await (await getRepo()).profile(target.student_id) : null;

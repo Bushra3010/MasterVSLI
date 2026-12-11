@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createCalendarRepo } from "@/lib/calendar";
 import { safeEqual } from "@/lib/integrations/crypto";
-import { importTeamViewerAttendance, importZoomAttendance } from "@/lib/integrations/attendance-import";
+import { importZoomAttendance } from "@/lib/integrations/attendance-import";
 import { integrationSettings } from "@/lib/integrations/settings";
 import { syncRegistrants, zoomRegistrationConfigured } from "@/lib/integrations/zoom-registrants";
 import { getServiceRepo } from "@/lib/server";
@@ -22,12 +22,11 @@ async function run(req: Request) {
   const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
   const zoomOn = await zoomRegistrationConfigured();
   const settings = await integrationSettings();
-  const tvOn = Boolean(settings.teamviewer_token);
   const ontimeOn = settings.ontime_on === "yes";
   const [registrants, zoomAttendance, teamviewer, ontime] = await Promise.all([
     zoomOn ? syncRegistrants(db).catch(err) : { skipped: "Zoom not connected" },
     zoomOn ? importZoomAttendance(db, repo, 1).catch(err) : { skipped: "Zoom not connected" },
-    tvOn ? importTeamViewerAttendance(db, repo, 1).catch(err) : { skipped: "TeamViewer not connected" },
+    { skipped: "Lab attendance comes from the lab PC tool (POST /api/webhooks/lab-pc)" },
     ontimeOn ? runOnTime(db, repo, "10-minute job", 1).catch(err) : { skipped: "OnTime biometric not switched on" },
   ]);
   if (zoomOn) await recordZoomSync("10-minute job", registrants as never, zoomAttendance as never);

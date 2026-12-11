@@ -4,7 +4,8 @@ import type { AcademicRefRow, StudentExtra } from "./types-profile";
 /**
  * Academic references (BGV) checked against every other record:
  *  - a reference's mobile or email may not belong to any registered student (a classmate's number given as a professor);
- *  - one mobile or email belongs to one professor: if another student listed it for a different faculty name, it is refused.
+ *  - one mobile or email belongs to one professor: if another student listed it for a different faculty name, it is refused;
+ *  - none may be the student's own mobile or email.
  * The same professor given by several students (same name with the same mobile / email) is normal and allowed.
  * Two professors may share a name (two "Shashwat Das"), so names alone never block — mobile and email decide.
  */
@@ -29,7 +30,18 @@ export async function referenceConflict(db: Store, studentId: string, refs: Acad
   const count: Record<string, number> = {};
   const list = (refs ?? []).filter((r) => r.level).map((r) => ({ r, n: (count[r.level!] = (count[r.level!] ?? 0) + 1) })).filter(({ r }) => r.phone || r.email);
   if (!list.length) return null;
-  const rest = await others(db, studentId);
+  // (Two of the student's own references sharing a mobile / email is refused earlier, in parseProfileForm.)
+  const all = await db.select<Row>("students");
+  const me = all.find((x) => x.id === studentId);
+  if (me) {
+    const mine = [me.phone, me.alt_phone, me.extra?.whatsapp].map(normPhone).filter((x) => x.length === 10);
+    for (const { r, n } of list) {
+      const who = `Academic reference ${r.level} – ${n}`;
+      if (!isNA(r.phone) && mine.includes(normPhone(r.phone))) return `${who}: ${r.phone} is your own mobile number. Give the professor's mobile number.`;
+      if (!isNA(r.email) && normEmail(r.email) && normEmail(me.email) === normEmail(r.email)) return `${who}: ${r.email} is your own email. Give the professor's official email ID.`;
+    }
+  }
+  const rest = all.filter((x) => x.id !== studentId);
   for (const { r, n } of list) {
     const who = `Academic reference ${r.level} – ${n}`;
     const p = isNA(r.phone) ? "" : normPhone(r.phone);

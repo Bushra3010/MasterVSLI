@@ -13,6 +13,8 @@ export interface IntegrationSettings {
   zoom_meeting_id?: string;
   /** TeamViewer Management Console script token with "Connection reporting: read" (and "Computers & Contacts: read"). */
   teamviewer_token?: string;
+  /** Key the lab PC tool sends with each PC's TeamViewer connection log (Settings → TeamViewer → Create key). */
+  lab_pc_key?: string;
   /** Serial numbers of the biometric machines allowed to push punches (comma-separated). Empty = any device with the key. */
   biometric_devices?: string;
   /** OnTime Employee Manager attendance API address (processed or raw-punch endpoint). Empty = the standard address. */
@@ -109,6 +111,16 @@ export async function recordIntegrationStatus(patch: StatusPatch) {
   const current = await readJson<StatusPatch>(STATUS_PATH);
   await putFile(STATUS_PATH, json({ ...current, ...patch }, "integrations-status.json"), { upsert: true });
   cache = null;
+}
+
+/** Creates (or replaces) the key the lab PC tool uses; PCs set up with an old key stop sending until set up again. */
+export async function newLabPcKey(by: string) {
+  const current = withoutStatus(await readJson<IntegrationSettings>(PATH));
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const key = "lab_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await putFile(PATH, json({ ...current, lab_pc_key: key, updated_at: new Date().toISOString(), updated_by: by }, "integrations.json"), { upsert: true });
+  cache = null;
+  return key;
 }
 
 /** Saves the admin's changes; blank secret fields keep the saved secret. */

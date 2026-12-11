@@ -365,7 +365,60 @@ export function createRepo(db: Store) {
       const [inst] = await db.select<Installment>("installments", { eq: { id: installment_id } });
       if (!inst) throw new Error("Installment not found");
       const [p] = await db.insert<Payment>("payments", [{ installment_id, student_id: inst.student_id, amount, mode, reference: reference || null, paid_at: new Date().toISOString() }]);
+      await repo.rebalanceInstallments(inst.student_id);
       return p as Payment | undefined;
+    },
+
+    /**
+     * Spreads what a student has paid over their installments, so paying more in one installment and less in another
+     * doesn't leave an installment "due" while the student is ahead. Payments stay as recorded (receipts unchanged);
+     * only each installment's paid amount / status is worked out again:
+     *  1. each vendor's payments fill that vendor's installments, earliest due first;
+     *  2. anything left over fills the other vendors' unpaid installments, earliest due first;
+     *  3. money beyond the whole fee stays on the installment it was paid against.
+     */
+    async rebalanceInstallments(student_id: string) {
+      const [insts, pays] = await Promise.all([
+        db.select<Installment>("installments", { eq: { student_id } }),
+        db.select<Payment>("payments", { eq: { student_id } }),
+      ]);
+      if (!insts.length) return;
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const order = (a: Installment, b: Installment) => a.due_date.localeCompare(b.due_date) || a.seq - b.seq || a.allocation_id.localeCompare(b.allocation_id);
+      const allocOf = new Map(insts.map((i) => [i.id, i.allocation_id]));
+      const paidBy = new Map<string, number>();
+      let orphan = 0;
+      for (const p of pays) {
+        const a = allocOf.get(p.installment_id);
+        if (a) paidBy.set(a, (paidBy.get(a) ?? 0) + Number(p.amount)); else orphan += Number(p.amount);
+      }
+      const fill = new Map(insts.map((i) => [i.id, 0]));
+      let spare = orphan;
+      for (const alloc of new Set(insts.map((i) => i.allocation_id))) {
+        let left = paidBy.get(alloc) ?? 0;
+        for (const i of insts.filter((x) => x.allocation_id === alloc).sort(order)) {
+          const take = Math.min(left, Number(i.amount));
+          fill.set(i.id, take);
+          left = r2(left - take);
+        }
+        spare += left;
+      }
+      for (const i of [...insts].sort(order)) {
+        if (spare <= 0) break;
+        const take = Math.min(spare, Number(i.amount) - fill.get(i.id)!);
+        if (take > 0) { fill.set(i.id, fill.get(i.id)! + take); spare = r2(spare - take); }
+      }
+      if (spare > 0) {
+        // More than the whole fee: keep the extra on the installment of the latest payment.
+        const last = [...pays].sort((a, b) => b.paid_at.localeCompare(a.paid_at)).find((p) => fill.has(p.installment_id)) ;
+        const target = last?.installment_id ?? [...insts].sort(order).at(-1)!.id;
+        fill.set(target, fill.get(target)! + spare);
+      }
+      for (const i of insts) {
+        const paid = r2(fill.get(i.id)!);
+        const status = paid >= Number(i.amount) ? "paid" : paid > 0 ? "partial" : "pending";
+        if (r2(Number(i.paid_amount)) !== paid || i.status !== status) await db.update<Installment>("installments", { id: i.id }, { paid_amount: paid, status });
+      }
     },
 
     drives: () => db.select<Drive>("placement_drives", { order: { column: "drive_date" } }),
@@ -486,17 +539,21 @@ export function createRepo(db: Store) {
       if (l.id) await db.update<LabSystem>("lab_systems", { id: l.id }, l);
       else await db.insert<LabSystem>("lab_systems", [{ status: "available", ...l }]);
     },
-    /** Assign a lab system to a student (or free it) and keep the student's TeamViewer mapping in sync. */
-    async assignLabSystem(id: string, student_id: string | null) {
-      const [sys] = await db.select<LabSystem>("lab_systems", { eq: { id } });
-      if (!sys) throw new Error("System not found");
-      if (sys.student_id && sys.student_id !== student_id && sys.teamviewer_id)
-        await db.update<AccessRow>("student_access", { student_id: sys.student_id, channel: "teamviewer" }, { external_ref: null });
-      await db.update<LabSystem>("lab_systems", { id }, student_id
-        ? { student_id, status: "assigned", assigned_at: new Date().toISOString() }
-        : { student_id: null, status: "available", assigned_at: null });
-      if (student_id && sys.teamviewer_id)
-        await db.update<AccessRow>("student_access", { student_id, channel: "teamviewer" }, { external_ref: sys.teamviewer_id });
+    /** Adds a TeamViewer ID to a student's Access tab (students may have several devices, kept comma-separated). */
+    async linkTeamViewerId(student_id: string, tvId: string) {
+      const id = tvId.replace(/\D/g, "");
+      if (id.length < 6) throw new Error("That is not a TeamViewer ID");
+      // One ID belongs to one student: remove it from anyone else first.
+      for (const a of await db.select<AccessRow>("student_access", { eq: { channel: "teamviewer" } })) {
+        const ids = (a.external_ref ?? "").split(/[,;/]+/).map((x) => x.replace(/\D/g, "")).filter(Boolean);
+        if (a.student_id !== student_id && ids.includes(id))
+          await db.update<AccessRow>("student_access", { student_id: a.student_id, channel: "teamviewer" }, { external_ref: ids.filter((x) => x !== id).join(", ") || null });
+      }
+      const [mine] = await db.select<AccessRow>("student_access", { eq: { student_id, channel: "teamviewer" } });
+      const ids = (mine?.external_ref ?? "").split(/[,;/]+/).map((x) => x.replace(/\D/g, "")).filter(Boolean);
+      const next = [...new Set([...ids, id])].join(", ");
+      if (mine) await db.update<AccessRow>("student_access", { student_id, channel: "teamviewer" }, { external_ref: next });
+      else await db.upsert<AccessRow>("student_access", [{ student_id, channel: "teamviewer", enabled: true, external_ref: next } as AccessRow], "student_id,channel");
     },
     setLabStatus: (id: string, status: "available" | "maintenance") =>
       db.update<LabSystem>("lab_systems", { id }, { status, student_id: null, assigned_at: null }),

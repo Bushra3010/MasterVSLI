@@ -280,6 +280,17 @@ const STREAMS = [[], ["Science (PCM)", "Science (PCB)", "Commerce", "Arts", "Dip
 const LEVEL_OF: Record<string, string> = { "B.Tech / B.E": "UG", "M.Tech / PG": "PG", PhD: "PhD" };
 const REFS_PER_LEVEL = 2;
 
+/** Profile sections that "Pending Details → Complete Now" can show. */
+const PENDING_SECTIONS = ["personal", "family", "address", "education", "bgv", "college-info", "professional", "corporate-hr", "corporate"];
+/** A section with a field still to fill (an empty box that isn't optional, read-only or switched off). */
+function hasBlank(sec: HTMLElement) {
+  const fields = sec.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+    'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]), select, textarea',
+  );
+  return Array.from(fields).some((el) =>
+    !el.disabled && !(el as HTMLInputElement).readOnly && !el.hasAttribute("data-optional") && !el.closest("[hidden]") && !(el.value ?? "").trim());
+}
+
 export function ProfileForm({
   mode,
   action,
@@ -300,6 +311,8 @@ export function ProfileForm({
   cancelHref,
   slots = {},
   planCount = "",
+  pendingMode = false,
+  fullHref,
 }: {
   mode: "staff" | "student";
   action: (prev: Result, form: FormData) => Promise<Result>;
@@ -325,10 +338,26 @@ export function ProfileForm({
   slots?: Partial<Record<string, ReactNode>>;
   /** Installments per fee part in the student's schedule, used when the saved plan is an old text value. */
   planCount?: string;
+  /** "Complete Now": every tab on one page, showing only the sections that still have something to fill. */
+  pendingMode?: boolean;
+  /** Where "Show the full profile" goes from the pending view. */
+  fullHref?: string;
 }) {
   void cancelHref;
   const staff = mode === "staff";
   const tabs = useRecordTabs();
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingView = pendingMode || tabs?.active === "pending";
+  // Pending view: hide the profile sections with nothing left to fill (checked once when the view opens, so a section
+  // doesn't vanish while it is being filled in).
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    for (const sec of Array.from(form.querySelectorAll<HTMLElement>("section[id]"))) {
+      const keep = !pendingView || (PENDING_SECTIONS.includes(sec.id) && hasBlank(sec));
+      sec.style.display = keep ? "" : "none";
+    }
+  }, [pendingView]);
   // A slow or failed save shows a message on the form instead of the error page, so nothing typed is lost.
   // The form posts to the server action (works without JavaScript). With JavaScript, onSubmit sends it instead,
   // without React's form reset, and a slow or failed save shows a message here rather than the error page.
@@ -688,11 +717,24 @@ export function ProfileForm({
                   const val = (c: keyof AcademicRefRow) => r[c] ?? (c === "college" ? eduInst[key] : c === "department" ? eduBranch[key] : "") ?? "";
                   const set = (c: keyof AcademicRefRow, v: string) => setBgv((b) => ({ ...b, [slot]: { ...b[slot], [c]: v } }));
                   // Every reference (two per degree) is required in full: faculty, designation, college, department, mobile, email.
-                  const cell = (c: keyof AcademicRefRow, label: string, type = "text", list?: string) => (
-                    <td><input name={`bgv.${i}.${c}`} type={type} value={val(c)} onChange={(e) => set(c, e.target.value)} list={list} aria-label={`${level} reference ${n + 1} ${label}`} required
-                      {...(c === "phone" ? { pattern: "[+0-9 ()-]{10,16}", title: "Mobile number with at least 10 digits", inputMode: "tel" as const } : {})}
-                      className={`input ${!val(c) ? "border-red-300" : ""}`} /></td>
-                  );
+                  // Each reference needs its own mobile and email (names may repeat): flag a repeat as it is typed.
+                  const norm = (c: keyof AcademicRefRow, v?: string) => (c === "phone" ? (v ?? "").replace(/\D/g, "").slice(-10) : (v ?? "").trim().toLowerCase());
+                  const twin = (c: "phone" | "email") => {
+                    const mine = norm(c, r[c]);
+                    if (!mine || mine.length < (c === "phone" ? 10 : 3) || /^n\/?a$/.test(mine)) return null;
+                    const other = Object.entries(bgv).find(([k, o]) => k !== slot && norm(c, o[c]) === mine);
+                    return other ? other[0].replace(".", " – ").replace(/(\d)$/, (d) => String(Number(d) + 1)) : null;
+                  };
+                  const cell = (c: keyof AcademicRefRow, label: string, type = "text", list?: string) => {
+                    const dup = c === "phone" || c === "email" ? twin(c) : null;
+                    return (
+                      <td><input name={`bgv.${i}.${c}`} type={type} value={val(c)} onChange={(e) => set(c, e.target.value)} list={list} aria-label={`${level} reference ${n + 1} ${label}`} required
+                        {...(c === "phone" ? { pattern: "[+0-9 ()-]{10,16}", title: "Mobile number with at least 10 digits", inputMode: "tel" as const } : {})}
+                        className={`input ${!val(c) || dup ? "border-red-400" : ""}`} />
+                        {dup && <span className="mt-0.5 block text-[11px] text-red-600">Same as {dup} — each reference needs a different {c === "phone" ? "mobile" : "email"}</span>}
+                      </td>
+                    );
+                  };
                   return (
                     <tr key={slot}>
                       <td className="w-28 px-2 font-semibold text-[#23354b]">{level} – {n + 1}<input type="hidden" name={`bgv.${i}.level`} value={level} /></td>
@@ -1008,6 +1050,15 @@ export function ProfileForm({
     ? <div role="alert" className="mb-3 rounded-[9px] border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">{state.message}</div>
     : null;
   const goTab = (id: string) => (tabs ? tabs.setActive(id) : (location.hash = `${id}-tab`));
+  const pendingOn = pendingView;
+  // Pending view: the profile tabs only (corporate details sit on Admission).
+  const inPending = (id: string) => ["personal", "education", "professional"].includes(id) || (id === "admission" && s.category === "corporate");
+  const pendingIntro = pendingOn ? (
+    <div className="rounded-[9px] border border-[#e8a27a] bg-[#fff7f2] p-3 text-[13px] text-[#7c3a12]">
+      <b>Pending details:</b> only the sections that still have something to fill are shown below. Fill them and press <b>Save All</b>.
+      {fullHref && <> <a href={fullHref} className="font-medium underline">Show the full profile</a></>}
+    </div>
+  ) : null;
   const saveBar = (
     <div className="form-actions sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-[9px] border border-[#dce4ed] bg-white/95 p-3 backdrop-blur">
       <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save All"}</button>
@@ -1022,13 +1073,22 @@ export function ProfileForm({
   if (tabs) {
     const ids = panels.map((p) => p.id);
     return (
-      <form action={run} onSubmit={keep} data-keep-na hidden={!ids.includes(tabs.active)} className="mb-4 space-y-4">
-        {panels.map((p) => <div key={p.id} data-record-tab={p.id} hidden={tabs.active !== p.id}>{errBox(p.id)}{p.content}</div>)}
+      <form ref={formRef} action={run} onSubmit={keep} data-keep-na hidden={!ids.includes(tabs.active) && !pendingOn} className="mb-4 space-y-4">
+        {pendingIntro}
+        {panels.map((p) => <div key={p.id} data-record-tab={pendingOn && !inPending(p.id) ? undefined : p.id} hidden={pendingOn ? !inPending(p.id) : tabs.active !== p.id}>{errBox(p.id)}{p.content}</div>)}
         <MissingNotice go={(id) => { tabs.setActive(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
         {saveBar}
       </form>
     );
   }
+  if (pendingOn) return (
+    <form ref={formRef} action={run} onSubmit={keep} data-keep-na className="space-y-4">
+      {pendingIntro}
+      {panels.map((p) => <div key={p.id} data-record-tab={inPending(p.id) ? p.id : undefined} hidden={!inPending(p.id)}>{errBox(p.id)}{p.content}</div>)}
+      <MissingNotice go={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
+      {saveBar}
+    </form>
+  );
   return (
     <form action={run} onSubmit={keep} data-keep-na className="space-y-5">
       <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: PROFILE_TAB_LABEL[p.id], content: <>{errBox(p.id)}{p.content}</> }))} />

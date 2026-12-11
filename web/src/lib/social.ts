@@ -14,3 +14,6 @@ export type SocialKey = (typeof SOCIAL_LINKS)[number]["key"];
 /** Every page opened and the follow confirmed. */
 export const socialDone = (x?: { social?: { opened?: Record<string, string>; confirmed_at?: string } } | null) =>
   Boolean(x?.social?.confirmed_at) && SOCIAL_LINKS.every((l) => x?.social?.opened?.[l.key]);
+
+/** Seconds a page must have been open before the student can say they followed it (time to actually subscribe). */
+export const SOCIAL_MIN_SECONDS = 10;

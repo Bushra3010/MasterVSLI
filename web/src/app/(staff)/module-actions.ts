@@ -35,27 +35,25 @@ export async function saveLabSystemAction(form: FormData) {
   revalidatePath("/lab");
 }
 
-export async function assignLabSystemAction(form: FormData) {
-  await requireStaff();
-  const id = String(form.get("id"));
-  await (await getRepo()).assignLabSystem(id, text(form, "student_id"));
-  revalidatePath("/lab");
-}
-
+/** Lab PCs are shared by all students: a PC is only ever available or in maintenance. */
 export async function setLabStatusAction(id: string, status: "available" | "maintenance") {
   await requireStaff();
-  const repo = await getRepo();
-  const sys = (await repo.labSystems()).find((l) => l.id === id);
-  if (sys?.student_id) await repo.assignLabSystem(id, null); // clears the TeamViewer mapping
-  await repo.setLabStatus(id, status);
+  await (await getRepo()).setLabStatus(id, status);
   revalidatePath("/lab");
 }
 
 export async function removeLabSystemAction(id: string) {
   await requireStaff();
-  const repo = await getRepo();
-  await repo.assignLabSystem(id, null);
-  await repo.removeLabSystem(id);
+  await (await getRepo()).removeLabSystem(id);
+  revalidatePath("/lab");
+}
+
+/** Links a TeamViewer ID seen on a lab PC to a student; the PC's next report (within 10 minutes) adds the attendance. */
+export async function linkTeamViewerIdAction(form: FormData) {
+  await requireStaff();
+  const student = text(form, "student_id"), tv = text(form, "tv_id");
+  if (!student || !tv) return;
+  await (await getRepo()).linkTeamViewerId(student, tv);
   revalidatePath("/lab");
 }
 

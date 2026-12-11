@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { importTeamViewerAttendance, importZoomAttendance, teamviewerPing } from "@/lib/integrations/attendance-import";
-import { saveIntegrationSettings } from "@/lib/integrations/settings";
+import { importZoomAttendance, labPcReports, teamviewerDevices, teamviewerPing } from "@/lib/integrations/attendance-import";
+import { newLabPcKey, saveIntegrationSettings } from "@/lib/integrations/settings";
 import { syncRegistrants, zoomConfig } from "@/lib/integrations/zoom-registrants";
 import { lookupMeetingTopic, recordZoomSync, runZoomCheck } from "@/lib/integrations/zoom-check";
 import { getServiceRepo } from "@/lib/server";
@@ -85,12 +85,27 @@ export async function syncNowAction(kind: "zoom" | "teamviewer") {
       msg = `Zoom: ${r.approved} approved, ${r.denied} denied, ${r.waiting} waiting (not in admissions). Attendance: ${"error" in a ? `could not read the report — ${a.error}` : `${a.saved} saved from ${a.meetings} class(es) in the last 7 days, ${a.unknown} participants not matched`}.`;
     } else {
       await teamviewerPing();
-      const r = await importTeamViewerAttendance(db, getServiceRepo(), 7);
-      msg = `TeamViewer connected. Attendance: ${r.saved} saved from the last 7 days, ${r.unknown} connections not linked to an assigned lab system.`;
+      const [devices, systems] = await Promise.all([teamviewerDevices(), getServiceRepo().labSystems()]);
+      const reports = await labPcReports(systems.map((l) => l.code));
+      const live = systems.filter((l) => { const at = reports.get(l.code)?.at; return at && Date.now() - Date.parse(at) < 30 * 60000; });
+      const silent = systems.filter((l) => l.status !== "maintenance" && !live.includes(l)).map((l) => l.code);
+      msg = `TeamViewer connected: ${devices.length} computers, ${devices.filter((d) => d.online_state === "Online").length} online. Lab PC tool reporting from ${live.length} of ${systems.length} lab PCs${silent.length ? ` — not reporting: ${silent.join(", ")}` : ""}.`;
     }
   } catch (e) {
     back("error", `${kind === "zoom" ? "Zoom" : "TeamViewer"}: ${why(e)}`);
   }
   revalidatePath("/attendance");
   back("saved", msg);
+}
+
+/** Creates the key the lab PC tool needs (a new key stops PCs set up with the old one until they're set up again). */
+export async function newLabPcKeyAction() {
+  const s = await admin();
+  try {
+    await newLabPcKey(s.name ?? s.email ?? "admin");
+  } catch (e) {
+    back("error", `Could not create the key: ${why(e)}`);
+  }
+  revalidatePath("/settings");
+  back("saved", "Lab PC key created. Now run the setup line on each lab PC.");
 }

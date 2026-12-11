@@ -16,6 +16,7 @@ import Link from "@/components/link";
 import { Flash } from "@/components/student360";
 import { CollegeContactCard } from "./college-contact";
 import { SocialStep } from "./social-step";
+import { PendingDetails } from "@/components/pending-details";
 import { socialDone } from "@/lib/social";
 import { portalStageUploadAction, portalUploadAction, saveOwnProfileAction } from "../actions";
 
@@ -42,9 +43,10 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
   if (!socialDone(p.student.extra)) return (
     <>
       <PageHeader title="My Profile" subtitle="Complete step 1 to continue your registration." />
-      <SocialStep opened={p.student.extra?.social?.opened ?? {}} />
+      <SocialStep opened={p.student.extra?.social?.opened ?? {}} done={p.student.extra?.social?.done ?? {}} />
     </>
   );
+  const pending = sp.pending === "1";
   const shared = submissions.filter((r) => r.source !== "public_form" && r.submitted_by?.endsWith(`(${p.student.enrollment_no})`));
   return (
     <>
@@ -60,8 +62,10 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
         }
         completion={d?.completion.pct}
         status={<StatusBadge status={p.student.status} />}
-      />
-      <ProfileForm mode="student" slots={{ training: <CurrentTraining p={p} mods={mods} prog={prog} /> }} action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
+      >
+        {d && <PendingDetails name={p.student.full_name} pct={d.completion.pct} items={d.completion.missing} completeHref="/portal/profile?pending=1" />}
+      </RecordHeader>
+      <ProfileForm mode="student" pendingMode={pending} fullHref="/portal/profile" slots={{ training: <CurrentTraining p={p} mods={mods} prog={prog} /> }} action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
       {/* Photo, ID proof and address proof: Personal Information tab only. The office verifies them. */}
       <ShowOnFormTab tab="personal-tab" first>
       <Card title="Photo, ID proof & address proof" className="mt-4" bodyClass="p-4">

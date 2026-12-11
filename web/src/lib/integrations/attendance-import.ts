@@ -3,6 +3,7 @@ import { istDate } from "../format";
 import type { createRepo } from "../repo";
 import type { Store } from "../store/types";
 import type { AccessRow, LabSystem, Student } from "../types";
+import { readFile, putFile } from "../storage";
 import { integrationSettings } from "./settings";
 import { zoom, zoomConfig } from "./zoom-registrants";
 
@@ -103,38 +104,97 @@ export async function teamviewerPing() {
   return true;
 }
 
-/**
- * Lab-system attendance from TeamViewer's connection report: every connection to a lab system's TeamViewer ID counts
- * for the student that system is assigned to (Lab systems → assign). Needs a script token with
- * "Connection reporting: view connections" and "Computers & Contacts: view entries".
- */
-export async function importTeamViewerAttendance(db: Store, repo: Repo, days = 2) {
+/** Lab PCs TeamViewer knows about (for "Test TeamViewer"). */
+export async function teamviewerDevices() {
   const token = (await integrationSettings()).teamviewer_token;
   if (!token) throw new Error("TeamViewer is not connected yet.");
-  const systems = (await db.select<LabSystem>("lab_systems")).filter((s) => s.student_id && (s.teamviewer_id || s.code));
-  // Connection reports name the device by its internal id ("d123…"); the device list maps that to the TeamViewer ID.
-  const devices = ((await tv("/devices", token)) as { devices?: { device_id: string; remotecontrol_id?: string; alias?: string }[] }).devices ?? [];
-  const sysFor = (deviceId?: string, name?: string) => {
-    const d = devices.find((x) => x.device_id === deviceId);
-    const tvId = digits(d?.remotecontrol_id);
-    return systems.find((s) => (tvId && digits(s.teamviewer_id) === tvId) || (lc(s.code) && [lc(name), lc(d?.alias)].includes(lc(s.code))));
+  return ((await tv("/devices", token)) as { devices?: { remotecontrol_id?: string; alias?: string; online_state?: string }[] }).devices ?? [];
+}
+
+// ---------------------------------------------------------------- Lab PCs (TeamViewer log on each PC)
+/**
+ * Lab PCs are shared: any student may connect to any free PC from their own laptop's TeamViewer. TeamViewer's
+ * web API only reports those incoming connections on a Corporate licence, so a small tool on each PC sends the PC's own
+ * TeamViewer log (Connections_incoming.txt) here every 10 minutes. The connecting TeamViewer ID is matched to the
+ * student's TeamViewer ID(s) under their Access tab.
+ */
+export type LabLogLine = { remote_id: string; remote_name?: string; start: string; end?: string };
+export type LabPcReport = {
+  at: string; pc: string; system?: string; teamviewer_id?: string; sessions: number; saved: number; blocked: number;
+  unknown: { id: string; name: string; last: string; count: number }[];
+  recent: { student_id: string; name: string; start: string; end: string }[];
+};
+const REPORTS = "settings/lab-pcs";
+const reportPath = (code: string) => `${REPORTS}/${code.replace(/[^A-Za-z0-9_-]/g, "_").toUpperCase()}.json`;
+
+/** TeamViewer writes local times like "17-05-2026 10:15:22" (or 2026-05-17 …); the PC sends its UTC offset. */
+export function labTime(t: string | undefined, offsetMinutes: number) {
+  const m = (t ?? "").trim().match(/^(\d{1,4})[-./](\d{1,2})[-./](\d{1,4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return "";
+  const [y, mo, d] = m[1].length === 4 ? [+m[1], +m[2], +m[3]] : [+m[3], +m[2], +m[1]];
+  const ms = Date.UTC(y, mo - 1, d, +m[4], +m[5], +(m[6] ?? 0)) - offsetMinutes * 60000;
+  return Number.isNaN(ms) || y < 2000 ? "" : new Date(ms).toISOString();
+}
+
+/** TeamViewer IDs saved under each student's Access tab (several allowed, comma-separated) → student. */
+export async function teamviewerIdMatcher(db: Store) {
+  const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "teamviewer" } })]);
+  const byId = new Map<string, string>();
+  for (const a of access) for (const id of (a.external_ref ?? "").split(/[,;/]+/)) if (digits(id).length >= 6) byId.set(digits(id), a.student_id);
+  const names = new Map<string, string[]>();
+  for (const s of students) { const n = lc(s.full_name).replace(/\s+/g, " "); names.set(n, [...(names.get(n) ?? []), s.id]); }
+  const nameOf = new Map(students.map((s) => [s.id, s.full_name]));
+  return {
+    match: (remoteId: string, remoteName?: string) => {
+      const byTv = byId.get(digits(remoteId));
+      if (byTv) return byTv;
+      const same = names.get(lc(remoteName).replace(/\s+/g, " ")) ?? [];
+      return same.length === 1 ? same[0] : null;
+    },
+    nameOf: (id: string) => nameOf.get(id) ?? "",
   };
-  const from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 19) + "Z";
+}
+
+export async function recordLabLog(db: Store, repo: Repo, pc: { name: string; teamviewer_id?: string; utc_offset_minutes?: number }, lines: LabLogLine[], days = 3) {
+  const systems = await db.select<LabSystem>("lab_systems");
+  const tvId = digits(pc.teamviewer_id);
+  const sys = systems.find((s) => tvId && digits(s.teamviewer_id) === tvId) ?? systems.find((s) => lc(s.code) === lc(pc.name));
+  const ref = sys?.code ?? pc.name.toUpperCase();
+  const offset = pc.utc_offset_minutes ?? 330;
+  const since = Date.now() - days * 864e5;
+  const { match, nameOf } = await teamviewerIdMatcher(db);
   const rows: Session[] = [];
-  let unknown = 0, offset = "";
-  for (let page = 0; page < 20; page++) {
-    const j = (await tv(`/reports/connections?from_date=${from}${offset ? `&offset_id=${offset}` : ""}`, token)) as {
-      records?: { deviceid?: string; devicename?: string; start_date: string; end_date?: string }[]; next_offset?: string;
-    };
-    for (const c of j.records ?? []) {
-      const sys = sysFor(c.deviceid, c.devicename);
-      if (!sys?.student_id || !c.end_date) { unknown++; continue; }
-      rows.push({ student_id: sys.student_id, day: istDate(c.start_date), ref: sys.code || sys.teamviewer_id || "teamviewer", in: c.start_date, out: c.end_date, mins: minutes(c.start_date, c.end_date) });
+  const unknown = new Map<string, { id: string; name: string; last: string; count: number }>();
+  let sessions = 0;
+  for (const l of lines) {
+    const start = labTime(l.start, offset), end = labTime(l.end, offset) || start;
+    if (!start || Date.parse(start) < since || !digits(l.remote_id)) continue;
+    sessions++;
+    const id = match(l.remote_id, l.remote_name);
+    if (!id) {
+      const k = digits(l.remote_id), u = unknown.get(k);
+      unknown.set(k, { id: k, name: (l.remote_name ?? "").trim() || u?.name || "", last: !u || start > u.last ? start : u.last, count: (u?.count ?? 0) + 1 });
+      continue;
     }
-    offset = j.next_offset ?? "";
-    if (!offset) break;
+    rows.push({ student_id: id, day: istDate(start), ref, in: start, out: end > start ? end : start, mins: minutes(start, end) });
   }
-  return { ...(await save(repo, "teamviewer", rows)), unknown };
+  const result = await save(repo, "teamviewer", rows);
+  const recent = [...rows].sort((a, b) => b.in.localeCompare(a.in)).slice(0, 10).map((r) => ({ student_id: r.student_id, name: nameOf(r.student_id), start: r.in, end: r.out }));
+  const report: LabPcReport = { at: new Date().toISOString(), pc: pc.name, system: sys?.code, teamviewer_id: tvId || undefined, sessions, ...result, unknown: [...unknown.values()], recent };
+  await putFile(reportPath(ref), new File([JSON.stringify(report)], "report.json", { type: "application/json" }), { upsert: true });
+  return { system: sys?.code ?? null, ...report };
+}
+
+/** Last report from each lab PC's tool, by lab system code. */
+export async function labPcReports(codes: string[]) {
+  const out = new Map<string, LabPcReport>();
+  await Promise.all(codes.map(async (c) => {
+    try {
+      const f = await readFile(reportPath(c));
+      if (f) out.set(c, JSON.parse(new TextDecoder().decode(f.bytes)) as LabPcReport);
+    } catch { /* no report yet */ }
+  }));
+  return out;
 }
 
 // ---------------------------------------------------------------- Biometric

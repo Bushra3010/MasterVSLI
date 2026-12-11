@@ -294,6 +294,26 @@ export async function saveOwnProfileAction(_: { ok: boolean; message: string } |
 }
 
 /** Registration step 1 done: every page opened and the student confirms following all of them. */
+/** The student says they followed / subscribed to one page. Only after opening it and giving it time to subscribe. */
+export async function socialPageDoneAction(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
+  const s = await requireStudent();
+  const key = String(form.get("key") ?? "");
+  const { SOCIAL_LINKS, SOCIAL_MIN_SECONDS } = await import("@/lib/social");
+  const link = SOCIAL_LINKS.find((l) => l.key === key);
+  if (!link) return { ok: false, message: "Unknown page" };
+  const repo = await getStudentReadRepo();
+  const p = await repo.profile(s.studentId);
+  if (!p) return { ok: false, message: "Profile not found" };
+  const x = p.student.extra ?? {};
+  const opened = x.social?.opened?.[key];
+  if (!opened) return { ok: false, message: `Open ${link.label} first and ${link.action.toLowerCase()} there.` };
+  if (Date.now() - Date.parse(opened) < SOCIAL_MIN_SECONDS * 1000)
+    return { ok: false, message: `Please ${link.action.toLowerCase()} on ${link.label} first, then come back and confirm.` };
+  await repo.updateStudent(s.studentId, { extra: { ...x, social: { ...x.social, done: { ...x.social?.done, [key]: new Date().toISOString() } } } });
+  revalidatePath("/portal/profile");
+  return { ok: true, message: "" };
+}
+
 export async function socialConfirmAction(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
   const s = await requireStudent();
   const { SOCIAL_LINKS } = await import("@/lib/social");
@@ -301,8 +321,8 @@ export async function socialConfirmAction(_: unknown, form: FormData): Promise<{
   const p = await repo.profile(s.studentId);
   if (!p) return { ok: false, message: "Profile not found" };
   const x = p.student.extra ?? {};
-  const missing = SOCIAL_LINKS.filter((l) => !x.social?.opened?.[l.key]).map((l) => l.label);
-  if (missing.length) return { ok: false, message: `Open and follow these first: ${missing.join(", ")}.` };
+  const missing = SOCIAL_LINKS.filter((l) => !x.social?.done?.[l.key]).map((l) => l.label);
+  if (missing.length) return { ok: false, message: `Follow these and press “I've followed” next to each first: ${missing.join(", ")}.` };
   if (form.get("confirm") !== "on") return { ok: false, message: "Tick the box to confirm you have followed / subscribed to all the pages." };
   await repo.updateStudent(s.studentId, { extra: { ...x, social: { ...x.social, confirmed_at: new Date().toISOString() } } });
   revalidatePath("/portal/profile");

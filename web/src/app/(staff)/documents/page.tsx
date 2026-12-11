@@ -2,7 +2,7 @@ import { FileText, GraduationCap, UserRound } from "lucide-react";
 import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
 import { Card, PageHeader, Stat } from "@/components/ui";
-import { fmtDate, todayISO } from "@/lib/format";
+import { addMonths, fmtDate, todayISO } from "@/lib/format";
 import { TEMPLATES, templateMeta } from "@/lib/letters";
 import { getRepo } from "@/lib/server";
 import { issueLetterAction } from "../actions";
@@ -16,7 +16,8 @@ export const metadata = { title: "Letters & certificates" };
 export default async function DocumentsPage({ searchParams }: PageProps<"/documents">) {
   const sp = await searchParams;
   const repo = await getRepo();
-  const [letters, students, staff] = await Promise.all([repo.letters(), repo.students(), repo.staff()]);
+  const [letters, students, staff, courses] = await Promise.all([repo.letters(), repo.students(), repo.staff(), repo.courses()]);
+  const months = new Map(courses.map((c) => [c.id, Number(c.duration_months) || 0]));
   const tpl = templateMeta(typeof sp.template === "string" ? sp.template : "") ?? TEMPLATES[0];
   // A staff member just added from this page is picked automatically.
   const subject = typeof sp.subject === "string" ? sp.subject : typeof sp.staff_added === "string" ? `staff:${sp.staff_added}` : "";
@@ -79,8 +80,11 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
             <input type="hidden" name="template" value={tpl.id} />
             {tpl.autoProgram ? (
               <FormGrid cols={1}>
-                <StudentProgram value={subject} students={students.map((s) => ({ id: s.id, label: `${s.full_name} (${s.enrollment_no})`, program: s.course_name ?? "" }))} />
-                {tpl.fields.map((f) => (
+                <StudentProgram value={subject} students={students.map((s) => {
+                  const m = s.course_id ? months.get(s.course_id) : 0;
+                  return { id: s.id, label: `${s.full_name} (${s.enrollment_no})`, program: s.course_name ?? "", start: s.admission_date || undefined, end: s.admission_date && m ? addMonths(s.admission_date, m) : undefined };
+                })} />
+                {tpl.fields.filter((f) => f.key !== "start" && f.key !== "end").map((f) => (
                   <TextField key={f.key} label={f.label} name={`d_${f.key}`} type={f.type ?? "text"} placeholder={f.placeholder} required={f.required} {...(f.type === "date" ? { min: "1990-01-01", max: "2100-12-31" } : {})} />
                 ))}
               </FormGrid>

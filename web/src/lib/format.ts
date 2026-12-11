@@ -58,3 +58,6 @@ export function planLabel(v?: string | number | null) {
   const n = Number(v);
   return Number.isInteger(n) && n > 0 ? `${n} installment${n === 1 ? "" : "s"}` : String(v);
 }
+
+/** True when the time is within the last `minutes` minutes (e.g. a device that reported recently). */
+export const within = (iso: string | null | undefined, minutes: number) => Boolean(iso && Date.now() - Date.parse(iso) < minutes * 60000);

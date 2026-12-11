@@ -338,8 +338,8 @@ export function buildSeed(): DemoTables {
   ];
 
   const lab_systems: LabSystem[] = [
-    { id: "lab-1", code: "LAB-PC-01", location: "Lab A", specs: "i7 / 32 GB / Cadence + Synopsys", teamviewer_id: "1 234 567 801", status: "assigned", student_id: students[0]?.id ?? null, assigned_at: addDays(today, -20) + "T09:00:00Z", notes: null },
-    { id: "lab-2", code: "LAB-PC-02", location: "Lab A", specs: "i7 / 32 GB / Cadence + Synopsys", teamviewer_id: "1 234 567 802", status: "assigned", student_id: students[1]?.id ?? null, assigned_at: addDays(today, -12) + "T09:00:00Z", notes: null },
+    { id: "lab-1", code: "LAB-PC-01", location: "Lab A", specs: "i7 / 32 GB / Cadence + Synopsys", teamviewer_id: "1 234 567 801", status: "available", student_id: null, assigned_at: null, notes: null },
+    { id: "lab-2", code: "LAB-PC-02", location: "Lab A", specs: "i7 / 32 GB / Cadence + Synopsys", teamviewer_id: "1 234 567 802", status: "available", student_id: null, assigned_at: null, notes: null },
     { id: "lab-3", code: "LAB-PC-03", location: "Lab A", specs: "i5 / 16 GB / Questa", teamviewer_id: "1 234 567 803", status: "available", student_id: null, assigned_at: null, notes: null },
     { id: "lab-4", code: "LAB-PC-04", location: "Lab B", specs: "i5 / 16 GB / Questa", teamviewer_id: "1 234 567 804", status: "maintenance", student_id: null, assigned_at: null, notes: "Fan replacement" },
     { id: "lab-5", code: "LAB-SRV-01", location: "Server room", specs: "Xeon / 128 GB / license server", teamviewer_id: "1 234 567 900", status: "available", student_id: null, assigned_at: null, notes: null },

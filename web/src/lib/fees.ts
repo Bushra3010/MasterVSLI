@@ -182,7 +182,6 @@ export async function reversePayment(db: Store, actor: Actor, paymentId: string,
   if (reason.trim().length < 3) return { ok: false, message: "Give the reason for reversing the payment." };
   const [pay] = await db.select<Payment>("payments", { eq: { id: paymentId } });
   if (!pay) return { ok: false, message: "Payment not found (already reversed?)." };
-  const [inst] = await db.select<Installment>("installments", { eq: { id: pay.installment_id } });
   const [sub] = await db.select<PaymentSubmission>("payment_submissions", { eq: { payment_id: paymentId } });
   const now = new Date().toISOString();
   const trail = `Reversed by ${actor.name} on ${todayISO()}: ${reason.trim()} (was ₹${Number(pay.amount).toLocaleString("en-IN")} ${pay.mode}${pay.reference ? ` ${pay.reference}` : ""})`;
@@ -206,11 +205,8 @@ export async function reversePayment(db: Store, actor: Actor, paymentId: string,
     }]);
   }
   await db.remove("payments", { id: paymentId });
-  if (inst) {
-    const paid = Math.max(0, Math.round((Number(inst.paid_amount) - Number(pay.amount)) * 100) / 100);
-    const status = paid >= Number(inst.amount) ? "paid" : paid > 0 ? "partial" : "pending";
-    await db.update<Installment>("installments", { id: inst.id }, { paid_amount: paid, status });
-  }
+  // Every installment's paid amount is worked out again from the payments that remain.
+  await createRepo(db).rebalanceInstallments(pay.student_id);
   return { ok: true, studentId: pay.student_id };
 }
 

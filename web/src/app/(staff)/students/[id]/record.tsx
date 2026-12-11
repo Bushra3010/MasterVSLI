@@ -34,6 +34,8 @@ import { RulesPanel } from "./rules-panel";
 import { placedAt } from "@/lib/placement-freeze";
 import { placementSettings } from "@/lib/student-rules";
 import { ResumeForm } from "@/app/portal/resumes/resume-form";
+import { PendingDetails } from "@/components/pending-details";
+import { staffPendingHref } from "@/lib/pending";
 import { addStudentResumeAction, setStudentDefaultResumeAction, tagResumeAction } from "../resume-actions";
 
 /** The student record, laid out like ERP 360's Student Management: one tab per part of the student. */
@@ -52,6 +54,8 @@ export const STUDENT_TABS = [
   { id: "access", label: "Access Management" },
   { id: "requests", label: "Requests & Support" },
   { id: "history", label: "History" },
+  // Opened by "Pending Details → Complete Now": every missing profile detail on one page.
+  { id: "pending", label: "Pending Details", hidden: true },
 ];
 
 const CHANNELS: Record<Channel, string> = {
@@ -195,7 +199,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         </Badge>
       )}
       {s.profile_verified_by ? <Badge tone="green">Profile verified by {s.profile_verified_by}</Badge> : <Badge tone="amber">Profile not verified</Badge>}
-      {socialDone(x) ? <Badge tone="green">Social media followed</Badge> : <Badge tone="red">{`Social media: ${SOCIAL_LINKS.filter((l) => x.social?.opened?.[l.key]).length}/${SOCIAL_LINKS.length} pages — not done`}</Badge>}
+      {socialDone(x) ? <Badge tone="green">Social media followed</Badge> : <Badge tone="red">{`Social media: ${SOCIAL_LINKS.filter((l) => x.social?.done?.[l.key]).length}/${SOCIAL_LINKS.length} pages followed — not done`}</Badge>}
       {s.status === "active" ? (
         <form action={setStatusAction.bind(null, s.id, "on_hold", "Put on hold by admin")}>
           <button className="btn border border-amber-300 bg-amber-50 py-1 text-xs text-amber-800 hover:bg-amber-100">Put on hold</button>
@@ -243,6 +247,14 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         completion={d360?.completion.pct}
         status={<StatusBadge status={s.status} />}
       >
+        {d360 && (
+          <PendingDetails
+            name={s.full_name}
+            pct={d360.completion.pct}
+            items={d360.completion.missing.map((m) => ({ section: m.section, label: m.label, href: staffPendingHref(s.id, m) }))}
+            completeHref={`/students/${s.id}?tab=pending`}
+          />
+        )}
         {headerActions}
       </RecordHeader>
       {sp.saved && <div role="status" className="mb-3 rounded-[9px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{sp.saved === "master" ? "Master data saved." : sp.saved === "1" || sp.saved === "profile" ? "Profile saved." : String(sp.saved)}</div>}
@@ -251,6 +263,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
       {/* The editable parts (Personal Information, Education, Professional, Admission, Training, Placement, Access) are one form. */}
       <ProfileForm
         mode="staff"
+        fullHref={`/students/${s.id}?tab=personal`}
         action={saveProfileAction.bind(null, id)}
         student={s}
         education={p.education}
