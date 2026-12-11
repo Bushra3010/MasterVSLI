@@ -19,6 +19,10 @@ const SECTIONS: Record<string, { title: string; icon: typeof UserRound }> = {
   "Social media": { title: "Social Media", icon: Share2 },
   Resume: { title: "Resume", icon: FileText },
   Photo: { title: "Profile Photo", icon: ImageIcon },
+  Admission: { title: "Admission Details", icon: ClipboardList },
+  Training: { title: "Training Details", icon: GraduationCap },
+  "Attendance setup": { title: "Attendance Setup", icon: Users },
+  Finance: { title: "Finance Details", icon: FileText },
 };
 
 /**

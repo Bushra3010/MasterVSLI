@@ -4,7 +4,7 @@ import { Info } from "lucide-react";
 import { useState } from "react";
 
 /** Student picker with the student's program shown read-only beside it (taken from the course on their profile). */
-export function StudentProgram({ students, value }: { students: { id: string; label: string; program: string; start?: string; end?: string }[]; value: string }) {
+export function StudentProgram({ students, value, showProgram = true }: { students: { id: string; label: string; program: string; start?: string; end?: string }[]; value: string; showProgram?: boolean }) {
   const [subject, setSubject] = useState(value);
   const st = students.find((s) => `student:${s.id}` === subject);
   const program = st?.program ?? "";
@@ -17,13 +17,13 @@ export function StudentProgram({ students, value }: { students: { id: string; la
           {students.map((s) => <option key={s.id} value={`student:${s.id}`}>{s.label}</option>)}
         </select>
       </div>
-      <div>
+      {showProgram && <div>
         <div className="flex items-baseline justify-between gap-2">
           <label className="label" htmlFor="program_name">Program Name</label>
           <span className="inline-flex items-center gap-1 text-[11px] text-navy"><Info size={12} /> (Auto from Student Details)</span>
         </div>
         <input id="program_name" value={subject ? program || "No course on this student's profile" : ""} placeholder="Select a student first" readOnly tabIndex={-1} className="input cursor-not-allowed bg-slate-50 text-muted" />
-      </div>
+      </div>}
       {/* Training dates from the student's details (admission date → admission date + course length); can be changed. */}
       <div key={subject} className="grid grid-cols-2 gap-3">
         <div>

@@ -183,7 +183,7 @@ export function TrainingCertificate({ letter: l, student: s, course: c, qr, seal
             {signature && <img src={signature} alt="Authorised signature" style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain", mixBlendMode: "multiply" }} />}
           </div>
           <div style={{ height: 3, background: GOLD, margin: `${u(6)} 0 ${u(8)}` }} />
-          Founder &amp; Director<br />MasterVLSI<br />Authorised Signatory
+          Founder &amp; Director<br />MasterVLSI<br />Authorised Signatory<br />Lipsa Jain
         </div>
 
         {/* Seal */}

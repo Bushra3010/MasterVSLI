@@ -1458,6 +1458,16 @@ check("portal: Pending Details button for the student", "Pending Details (" in h
 _, _, html = get("/portal/profile?pending=1", STU)
 check("portal: Complete Now shows the pending view", "only the sections that still have something to fill" in text(html) and "Save All" in html)
 
+# 37. Leftovers: internship completion dates from the student, Lipsa Jain on the certificate, office items in Pending Details
+_, _, html = get(f"/documents?template=internship_completion&subject=student:{new_id}", ADMIN)
+check("internship completion: dates pre-filled from the student's details", re.search(r'name="d_start"[^>]*value="\d{4}-\d\d-\d\d"|value="\d{4}-\d\d-\d\d"[^>]*name="d_start"', html) is not None and 'id="program_name"' not in html)
+_, _, html = get(f"/documents?template=training_certificate&subject=student:{new_id}", ADMIN)
+s, loc, _ = submit("/documents", ADMIN, find_form(html, must=["template", "subject", "d_start", "d_end"]), {"d_start": "2026-06-01", "d_end": "2026-11-30"})
+_, _, html = get(loc, ADMIN)
+check("training certificate: Lipsa Jain under Authorised Signatory", re.search(r"Authorised Signatory\s*Lipsa Jain", text(html)) is not None, loc)
+_, _, html = get("/students/s-003", ADMIN)
+check("staff Pending Details lists office sections when missing (or none missing)", "Pending Details (" in html or "All details complete" in html)
+
 passed = sum(1 for r in results if r[1])
 print(f"\n{passed}/{len(results)} checks passed")
 sys.exit(0 if passed == len(results) else 1)

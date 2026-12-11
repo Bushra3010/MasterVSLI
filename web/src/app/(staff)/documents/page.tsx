@@ -78,9 +78,9 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         <Card title={`Generate: ${tpl.title}`} icon={<FileText size={15} />}>
           <form action={issueLetterAction}>
             <input type="hidden" name="template" value={tpl.id} />
-            {tpl.autoProgram ? (
+            {tpl.autoProgram || tpl.id === "internship_completion" ? (
               <FormGrid cols={1}>
-                <StudentProgram value={subject} students={students.map((s) => {
+                <StudentProgram value={subject} showProgram={Boolean(tpl.autoProgram)} students={students.map((s) => {
                   const m = s.course_id ? months.get(s.course_id) : 0;
                   return { id: s.id, label: `${s.full_name} (${s.enrollment_no})`, program: s.course_name ?? "", start: s.admission_date || undefined, end: s.admission_date && m ? addMonths(s.admission_date, m) : undefined };
                 })} />

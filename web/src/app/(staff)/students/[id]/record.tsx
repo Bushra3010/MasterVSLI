@@ -35,7 +35,7 @@ import { placedAt } from "@/lib/placement-freeze";
 import { placementSettings } from "@/lib/student-rules";
 import { ResumeForm } from "@/app/portal/resumes/resume-form";
 import { PendingDetails } from "@/components/pending-details";
-import { staffPendingHref } from "@/lib/pending";
+import { officePending, staffPendingHref } from "@/lib/pending";
 import { addStudentResumeAction, setStudentDefaultResumeAction, tagResumeAction } from "../resume-actions";
 
 /** The student record, laid out like ERP 360's Student Management: one tab per part of the student. */
@@ -251,7 +251,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
           <PendingDetails
             name={s.full_name}
             pct={d360.completion.pct}
-            items={d360.completion.missing.map((m) => ({ section: m.section, label: m.label, href: staffPendingHref(s.id, m) }))}
+            items={[...d360.completion.missing.map((m) => ({ section: m.section, label: m.label, href: staffPendingHref(s.id, m) })), ...officePending(s.id, s, { zoom: ref("zoom"), teamviewer: ref("teamviewer"), biometric: ref("biometric") }, p.installments.length)]}
             completeHref={`/students/${s.id}?tab=pending`}
           />
         )}
