@@ -268,3 +268,53 @@ test("staff status, rename and task ownership survive one office save", async ()
   });
   assert.equal(writes[1].values.staff_id, id);
 });
+import {
+  accessRows,
+  applyRequestDecision,
+} from "../src/app/workspace/model.ts";
+test("access registration and directory requests use server ownership and approval", () => {
+  const { db, me, input } = setup();
+  me.accessRows = accessRows(me, [
+    {
+      student_id: me.id,
+      channel: "biometric",
+      external_ref: "existing",
+      enabled: true,
+    },
+  ]);
+  const rows = structuredClone(me.accessRows);
+  rows[0].Number = "other";
+  rows[2].Number = "TV-123";
+  rows[2].Status = "Approved";
+  input.students[0].accessRows = rows;
+  input.dropdownRequests = [
+    {
+      field: "Institute",
+      value: "QA Institute",
+      student: "s2",
+      status: "Approved",
+    },
+  ];
+  applyStudent(db, me, input, today);
+  assert.equal(me.accessRows[0].Number, "existing");
+  assert.equal(me.accessRows[2].Number, "TV-123");
+  assert.equal(me.accessRows[2].Status, "Pending");
+  const r = db.requests.at(-1);
+  assert.equal(r.sid, me.id);
+  assert.equal(r.Status, "Pending");
+  applyRequestDecision(db, r, { ...r, Status: "Approved" });
+  assert.deepEqual(db.approvedOptions.Institute, ["QA Institute"]);
+  applyRequestDecision(
+    db,
+    { sid: me.id, Kind: "Access", accessName: "TeamViewer Access" },
+    { sid: me.id, Status: "Approved" },
+  );
+  assert.equal(me.accessRows[2].Status, "Approved");
+  assert.equal(me.locked, true);
+  applyRequestDecision(
+    db,
+    { sid: me.id, Kind: "Profile correction" },
+    { sid: me.id, Status: "Approved" },
+  );
+  assert.equal(me.locked, false);
+});

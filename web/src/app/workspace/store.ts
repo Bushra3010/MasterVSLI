@@ -1,3 +1,4 @@
+import { accessRows, applyRequestDecision } from "./model";
 import { trainingPath } from "./training";
 import "server-only";
 import { loadFiles } from "./files";
@@ -157,6 +158,7 @@ export async function workspace() {
     education,
     payments,
     attendance,
+    access,
   ] = await Promise.all([
     read(user.demo),
     db.select<Student>("students", student ? { eq: { id: id! } } : {}),
@@ -165,10 +167,12 @@ export async function workspace() {
     db.select<Education>("student_education", filter),
     db.select<Payment>("payments", filter),
     db.select<AttendanceRecord>("attendance_records", filter),
+    db.select<Row>("student_access", filter),
   ]);
   if (student && !students.length) return null;
   const d: Row = { ...empty(), ...payload };
   const base: Row[] = students.map((s) => ({
+    accessRows: accessRows({ id: s.id, Email: s.email }, access),
     "Hold reason": s.extra?.hold?.reason || "",
     lifecycle:
       s.status === "on_hold"
@@ -276,6 +280,7 @@ export async function workspace() {
       Fee: s.Fee,
       Joining: s.Joining,
       validityEnd: s.validityEnd,
+      accessRows: accessRows({ ...s, ...extra }, access),
       dailyAttendance: s.dailyAttendance,
       education: [
         ...s.education.map((e: Row) => ({
@@ -315,6 +320,9 @@ export async function workspace() {
     loadCatalog(db, role, d),
     loadLinks(db, user, d, courses),
   ]);
+  const priorRequests = new Map<string, Row>(
+    d.requests.map((r: Row) => [r.id, r]),
+  );
   const saveFiles = await loadFiles(db, user, d);
   const originals = new Map<string, Row>(
     d.students.map((s: Row) => [s.id, structuredClone(s)]),
@@ -450,6 +458,15 @@ export async function workspace() {
     }
     saveLinks(d, changes);
     if (!student) {
+      for (const r of d.requests) {
+        const prior = priorRequests.get(r.id);
+        if (
+          prior &&
+          ["Pending", "In progress"].includes(prior.Status) &&
+          ["Approved", "Rejected"].includes(r.Status)
+        )
+          applyRequestDecision(d, prior, r);
+      }
       saveCatalog(d, changes);
       for (const a of d.mvDailyAttendance) {
         if (

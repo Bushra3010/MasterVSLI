@@ -76,6 +76,7 @@ function eligible(d: Row, s: Row) {
 export function studentView(d: Row, s: Row, today: string) {
   const view = empty();
   view.students = [s];
+  view.approvedOptions = d.approvedOptions || {};
   view.learning = (d.learning || []).filter(
     (x: Row) => !x.Course || x.Course === s.Course,
   );
@@ -167,6 +168,45 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
     }
   }
   const profile = input.students[0];
+  if (profile?.id === id) {
+    for (const i of [0, 2]) {
+      const row = s.accessRows?.[i];
+      const value = profile.accessRows?.[i]?.Number;
+      if (
+        row &&
+        !row.Number &&
+        typeof value === "string" &&
+        /^[a-z0-9 ._-]{1,80}$/i.test(value) &&
+        value.trim()
+      ) {
+        row.Number = value.trim();
+        row.Status = "Pending";
+        s[i === 0 ? "Biometric ID" : "TeamViewer ID"] = row.Number;
+      }
+    }
+    for (const r of input.dropdownRequests || []) {
+      const value = typeof r.value === "string" ? r.value.trim() : "";
+      if (
+        !value ||
+        value.length > 150 ||
+        !directoryFields.includes(r.field) ||
+        d.requests.some(
+          (x: Row) => x.sid === id && x.field === r.field && x.value === value,
+        )
+      )
+        continue;
+      d.requests.push({
+        id: crypto.randomUUID(),
+        sid: id,
+        Kind: "Directory",
+        Reason: r.field + " — " + value,
+        field: r.field,
+        value,
+        Status: "Pending",
+        submittedAt: now,
+      });
+    }
+  }
   for (const k of ["learningProgress", "basicProgress"])
     if (profile?.[k]) s[k] = profile[k];
   for (const drive of current.sharedDrives) {
@@ -225,5 +265,64 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
         };
     }
     for (const k of personal) if (Object.hasOwn(profile, k)) s[k] = profile[k];
+  }
+}
+
+const accessNames = [
+  "Biometric Access",
+  "Zoom Access",
+  "TeamViewer Access",
+  "MasterVLSI Main Group",
+  "New Batch Group",
+  "Online Group",
+  "Placement Group",
+  "Call Letter Group",
+];
+export function accessRows(student: Row, native: Row[]) {
+  return accessNames.map((Name, i) => {
+    const channel = ["biometric", "zoom", "teamviewer"][i];
+    const old = student.accessRows?.find((r: Row) => r.Name === Name);
+    const linked = !!channel
+      ? native.find((r) => r.student_id === student.id && r.channel === channel)
+      : undefined;
+    const registered = old?.Number === student.id && i === 0 ? "" : old?.Number;
+    return {
+      Name,
+      Number:
+        registered ||
+        linked?.external_ref ||
+        (i === 1 ? student.Email : "") ||
+        "",
+      Status:
+        old?.Status ||
+        (linked?.external_ref && linked.enabled ? "Approved" : "Pending"),
+    };
+  });
+}
+const directoryFields = [
+  "PG name",
+  "Institute",
+  "College",
+  "Company",
+  "Previous institute",
+  "Course",
+  "PIN",
+];
+export function applyRequestDecision(d: Row, prior: Row, request: Row) {
+  const s = d.students.find((x: Row) => x.id === prior.sid);
+  if (!s || request.sid !== prior.sid) return;
+  if (prior.Kind === "Profile correction" && request.Status === "Approved")
+    s.locked = false;
+  if (prior.Kind === "Access") {
+    const row = s.accessRows?.find((r: Row) => r.Name === prior.accessName);
+    if (row) row.Status = request.Status;
+  }
+  if (
+    prior.Kind === "Directory" &&
+    request.Status === "Approved" &&
+    directoryFields.includes(prior.field)
+  ) {
+    const list = ((d.approvedOptions ??= {})[prior.field] ??= []);
+    if (!list.includes(prior.value)) list.push(prior.value);
   }
 }

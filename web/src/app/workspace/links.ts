@@ -59,13 +59,14 @@ export async function loadLinks(
       ),
     ];
   };
+  const requestDetails = byId(d.requests);
   merge(
     "requests",
     requests.map((r) => ({
       native: true,
       id: r.id,
       sid: r.student_id,
-      Kind: r.kind,
+      Kind: requestDetails.get(r.id)?.Kind || r.kind,
       Reason: r.details || r.subject,
       Status: status(r),
       Date: r.created_at?.slice(0, 10),
