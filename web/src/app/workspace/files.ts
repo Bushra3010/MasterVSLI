@@ -64,13 +64,14 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
       (s.identityDocs ??= {})[key] = {
         id: doc.id,
         name,
-        type: key,
+        type: s.documentFields?.[doc.id]?.type || key,
         data: url,
         status: doc.verified ? "Verified" : "Pending",
       };
     } else {
       portal.set(doc.id, {
         ...portal.get(doc.id),
+        ...(s.documentFields?.[doc.id] || {}),
         id: doc.id,
         sid: s.id,
         kind: doc.kind === "resume" ? "Resume" : "Document",
@@ -102,6 +103,9 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
         input,
         user.role === "admin" || user.role === "super_admin",
       );
+    const owners = new Map<string, Row>(
+      input.students.map((s: Row) => [s.id, s]),
+    );
     function upload(
       sid: string,
       id: string,
@@ -112,6 +116,20 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
     ) {
       if (!uuidPattern.test(id) || native.has(id)) return;
       const file = decode(data, name, kind === "photo");
+      // Native documents hold file metadata, while the client form adds a
+      // document subtype and notes. Keep only these fields with the owner.
+      const studentRow = owners.get(sid);
+      if (studentRow && (kind === "id_proof" || kind === "other")) {
+        const keys =
+          kind === "id_proof" ? ["type"] : ["Document type", "Description"];
+        const fields = Object.fromEntries(
+          keys
+            .filter((k) => typeof details[k] === "string")
+            .map((k) => [k, details[k]]),
+        );
+        if (Object.keys(fields).length)
+          (studentRow.documentFields ??= {})[id] = fields;
+      }
       const path =
         sid + "/" + kind + "/" + Date.now() + "-" + safeFileName(name);
       files.push({
@@ -139,6 +157,7 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
             k === "Profile photo" ? "photo" : "id_proof",
             doc.name,
             doc.data,
+            doc,
           );
         if (
           existing &&
