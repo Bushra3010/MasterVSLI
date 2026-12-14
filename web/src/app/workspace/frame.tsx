@@ -2,6 +2,7 @@
 import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "../auth-actions";
+import { COUNTRY_CODES } from "@/lib/phone";
 import { admit } from "./admission";
 import type { Row } from "./model";
 export default function Frame({
@@ -129,7 +130,11 @@ export default function Frame({
       .then((template) => {
         if (!active) return;
         frame.srcdoc = template.replace("__ERP_BOOT__", () =>
-          JSON.stringify({ role, data }).replaceAll("<", "\\u003c"),
+          JSON.stringify({
+            role,
+            data,
+            countryCodes: COUNTRY_CODES,
+          }).replaceAll("<", "\\u003c"),
         );
         setNotice("");
       })

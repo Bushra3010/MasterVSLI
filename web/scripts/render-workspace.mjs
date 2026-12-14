@@ -119,23 +119,25 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       return controls(w.document.querySelector("#main"));
     }
     function controls(root) {
-      return [...root.querySelectorAll("input,select,textarea")].map((e) => [
-        e.tagName,
-        e.type,
-        e.name,
-        e.placeholder,
-        e.required,
-        e.readOnly,
-        e.disabled,
-        e.maxLength,
-        e.pattern,
-        e.accept,
-        e.min,
-        e.multiple,
-        e.labels?.[0]?.firstChild?.nodeValue?.trim(),
-        e.options ? [...e.options].map((o) => o.textContent.trim()) : null,
-        e.max,
-      ]);
+      return [...root.querySelectorAll("input,select,textarea")]
+        .filter((e) => e.name !== "Mobile country code")
+        .map((e) => [
+          e.tagName,
+          e.type,
+          e.name,
+          e.placeholder,
+          e.required,
+          e.readOnly,
+          e.disabled,
+          e.maxLength,
+          e.pattern,
+          e.accept,
+          e.min,
+          e.multiple,
+          e.labels?.[0]?.firstChild?.nodeValue?.trim(),
+          e.options ? [...e.options].map((o) => o.textContent.trim()) : null,
+          e.max,
+        ]);
     }
     const a = get(ref),
       b = get(app);
@@ -249,7 +251,9 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   if (portal) {
     const post = app.postMessage;
     let target;
-    app.postMessage = (msg) => { target = msg; };
+    app.postMessage = (msg) => {
+      target = msg;
+    };
     portal.click();
     app.postMessage = post;
     assert.equal(target.kind, "review");
@@ -266,16 +270,32 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   assert.equal(app.document.querySelector("#mvReport"), null);
   let htmlDownload;
   app.URL.createObjectURL = (blob) => {
-    assert.equal(blob.type,"text/html;charset=utf-8");
+    assert.equal(blob.type, "text/html;charset=utf-8");
     return "blob:report";
   };
   app.HTMLAnchorElement.prototype.click = function () {
     htmlDownload = this.download;
   };
   profileAction("Download").click();
-  assert.match(htmlDownload,/^MasterVLSI-.*\.html$/);
+  assert.match(htmlDownload, /^MasterVLSI-.*\.html$/);
   app.eval("student().locked=false;page='Student';tab='Personal';draw()");
-  const blood = app.document.querySelector('#wholePersonal select[name="Blood group"]');
+  const mobile = app.document.querySelector(
+    '#wholePersonal input[name="Mobile"]',
+  );
+  const code = mobile.form.elements.namedItem("Mobile country code");
+  assert.equal(code.value, "+91");
+  mobile.value = "+1 (415) 555-0100";
+  mobile.dispatchEvent(new app.Event("change"));
+  assert.equal(code.value, "+1");
+  assert.equal(mobile.value, "4155550100");
+  assert.equal(new app.FormData(mobile.form).get("Mobile country code"), "+1");
+  assert.equal(
+    mobile.form.querySelectorAll('[name="Mobile country code"]').length,
+    1,
+  );
+  const blood = app.document.querySelector(
+    '#wholePersonal select[name="Blood group"]',
+  );
   assert.ok(blood, role);
   const pick = (value) => {
     blood.value = value;
@@ -290,7 +310,11 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   pick("Bombay (hh / Oh)");
   assert.deepEqual([...values()], ["Bombay (hh / Oh)"]);
   app.eval("student()['Blood group']='Rare group';draw()");
-  assert.equal(app.document.querySelector('#wholePersonal input[name="Blood group"]').value, "Rare group");
+  assert.equal(
+    app.document.querySelector('#wholePersonal input[name="Blood group"]')
+      .value,
+    "Rare group",
+  );
   app.eval(`Object.assign(student(),{Joining:'2026-12-17',validityEnd:'2027-06-17',
     'Course duration':6,'Mandatory months':6,'Complementary months':0,
     'Validity months':6,mvExtensionDays:0});tab='360 Summary';draw()`);
@@ -299,7 +323,9 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   assert.match(summary(), /Validity months6 months/);
   assert.match(summary(), /2027-06-17/);
   if (role === "Super Admin") {
-    app.eval("D.mvRequiredActivities=[];D.mvComplimentary=[{id:'qa',sid:student().id,months:6,Status:'Pending'}]");
+    app.eval(
+      "D.mvRequiredActivities=[];D.mvComplimentary=[{id:'qa',sid:student().id,months:6,Status:'Pending'}]",
+    );
     await app.eval("mvComplimentaryApprove('qa',true)");
     assert.match(summary(), /Validity months12 months/);
     assert.match(summary(), /2027-12-17/);

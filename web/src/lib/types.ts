@@ -347,6 +347,7 @@ export interface DashboardStats {
 }
 
 export interface NewStudentInput {
+  phone_cc?: string;
   full_name: string;
   email?: string;
   phone?: string;

@@ -80,7 +80,10 @@ function newStudentRow(input: NewStudentInput, course: Course | undefined, enrol
     admission_date: input.admission_date,
     // The catalogue's optional period is only granted by the office later.
     validity_end: course ? addMonths(input.admission_date, course.duration_months) : null,
-    extra: course ? { validity_months: course.duration_months, complementary_months: 0 } : {},
+    extra: {
+      ...(course ? { validity_months: course.duration_months, complementary_months: 0 } : {}),
+      ...(input.phone_cc ? { phone_cc: input.phone_cc } : {}),
+    },
     total_fee: input.total_fee,
     payment_plan: String(Math.max(1, ...input.allocations.filter((a) => a.amount > 0).map((a) => a.installments))),
     lead_source: input.lead_source || null,

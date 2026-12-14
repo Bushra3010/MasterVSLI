@@ -59,6 +59,12 @@ export function profileChanges(
       }
       delete s[key];
     }
+    const code = s["Mobile country code"];
+    if (code && code !== original["Mobile country code"]) {
+      if (!/^\+[1-9]\d{0,2}$/.test(code))
+        throw Error("Invalid mobile country code");
+      patch.extra = { ...record.extra, ...patch.extra, phone_cc: code };
+    }
     if (s.Languages !== original.Languages && typeof s.Languages === "string")
       patch.languages = s.Languages.split(",")
         .map((x: string) => x.trim())
@@ -184,19 +190,32 @@ export function admissionChanges(
   }
   const base = Number(s["Mandatory months"]);
   const bonus = Number(s["Complementary months"] ?? 0);
-  const changed = s["Mandatory months"] != null &&
+  const changed =
+    s["Mandatory months"] != null &&
     (base !== Number(original["Mandatory months"]) ||
       bonus !== Number(original["Complementary months"] ?? 0));
   const months = changed
     ? base + bonus + Number(record.extra?.renewed_months ?? 0)
     : Number(s["Validity months"]);
   if (changed) {
-    if (!Number.isInteger(base) || base < 1 || !Number.isInteger(bonus) ||
-        bonus < 0 || months > 1200 || !s.Joining) throw Error("Invalid validity period");
-    admission.extra = { ...record.extra, validity_months: base, complementary_months: bonus };
+    if (
+      !Number.isInteger(base) ||
+      base < 1 ||
+      !Number.isInteger(bonus) ||
+      bonus < 0 ||
+      months > 1200 ||
+      !s.Joining
+    )
+      throw Error("Invalid validity period");
+    admission.extra = {
+      ...record.extra,
+      validity_months: base,
+      complementary_months: bonus,
+    };
   }
   if (
-    (changed || admission.admission_date ||
+    (changed ||
+      admission.admission_date ||
       months !== Number(original["Validity months"])) &&
     Number.isInteger(months) &&
     months >= 0 &&

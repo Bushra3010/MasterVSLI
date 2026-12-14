@@ -217,13 +217,17 @@ export async function workspace() {
     id: s.id,
     Name: s.full_name,
     Mobile: s.phone || "",
+    "Mobile country code": s.extra?.phone_cc || "+91",
     Email: s.email || "",
     Course: courses.find((c) => c.id === s.course_id)?.name || "",
     Batch: batches.find((b) => b.id === s.batch_id)?.name || "",
     Type: s.category || "",
     Status: s.status === "on_hold" ? "On Hold" : s.status,
     Joining: s.admission_date,
-    ...courseTerms(s, courses.find((c) => c.id === s.course_id)),
+    ...courseTerms(
+      s,
+      courses.find((c) => c.id === s.course_id),
+    ),
     Fee: s.total_fee,
     Location: s.address?.city || "",
     State: s.address?.state || "",
@@ -282,6 +286,7 @@ export async function workspace() {
       Status: s.Status,
       Fee: s.Fee,
       Joining: s.Joining,
+      "Mobile country code": s["Mobile country code"],
       validityEnd: s.validityEnd,
       "Course duration": s["Course duration"],
       "Mandatory months": s["Mandatory months"],
@@ -442,14 +447,26 @@ export async function workspace() {
         for (const r of input.mvComplimentary ?? []) {
           if (requests.some((q) => q.id === r.id)) continue;
           if (
-            !ids.has(r.sid) || typeof r.id !== "string" || !/^[\w-]+$/.test(r.id) ||
-            r.Status !== "Pending" || !Number.isInteger(r.months) ||
-            r.months < 1 || r.months > 6 ||
-            requests.some((q) => q.sid === r.sid && ["Pending", "Approved"].includes(q.Status))
-          ) return false;
+            !ids.has(r.sid) ||
+            typeof r.id !== "string" ||
+            !/^[\w-]+$/.test(r.id) ||
+            r.Status !== "Pending" ||
+            !Number.isInteger(r.months) ||
+            r.months < 1 ||
+            r.months > 6 ||
+            requests.some(
+              (q) =>
+                q.sid === r.sid && ["Pending", "Approved"].includes(q.Status),
+            )
+          )
+            return false;
           requests.push({
-            id: r.id, sid: r.sid, months: r.months, Status: "Pending",
-            by: role, at: new Date().toISOString(),
+            id: r.id,
+            sid: r.sid,
+            months: r.months,
+            Status: "Pending",
+            by: role,
+            at: new Date().toISOString(),
           });
         }
         input.mvComplimentary = requests;
@@ -549,6 +566,7 @@ export async function workspace() {
       if (admission.batch_id || s.Batch === "") delete s.Batch;
       if (admission.training_mode) delete s["Training mode"];
       for (const k of [
+        "Mobile country code",
         "validityEnd",
         "Course duration",
         "Mandatory months",

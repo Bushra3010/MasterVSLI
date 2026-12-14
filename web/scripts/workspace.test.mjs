@@ -350,7 +350,10 @@ test("request subtypes survive unrelated saves before an office decision", async
   }
 });
 
-import { admissionChanges, courseTerms } from "../src/app/workspace/profile-sync.ts";
+import {
+  admissionChanges,
+  courseTerms,
+} from "../src/app/workspace/profile-sync.ts";
 import { addMonths } from "../src/lib/format.ts";
 test("office admission changes update native dates, mode and matched course and batch only", () => {
   const original = {
@@ -423,8 +426,16 @@ test("office removal survives reload, verifies once and cannot self-finalize", (
 
 test("catalogue bonus is optional and only granted months extend the student's term", () => {
   const course = { duration_months: 6, validity_months: 12 };
-  const record = { id: "test", admission_date: "2026-12-17", validity_end: "2027-06-17", extra: {} };
-  const original = { Joining: record.admission_date, ...courseTerms(record, course) };
+  const record = {
+    id: "test",
+    admission_date: "2026-12-17",
+    validity_end: "2027-06-17",
+    extra: {},
+  };
+  const original = {
+    Joining: record.admission_date,
+    ...courseTerms(record, course),
+  };
   assert.equal(original["Validity months"], 6);
   assert.equal(original["Complementary months"], 0);
   const edited = { ...original, "Complementary months": "6" };
@@ -435,5 +446,34 @@ test("catalogue bonus is optional and only granted months extend the student's t
   assert.equal(saved["Course duration"], 6);
   assert.equal(saved["Complementary months"], 6);
   assert.equal(saved.validityEnd, grant.validity_end);
-  assert.equal(courseTerms({ ...record, extra: { renewed_months: 3 } }, course)["Validity months"], 9);
+  assert.equal(
+    courseTerms({ ...record, extra: { renewed_months: 3 } }, course)[
+      "Validity months"
+    ],
+    9,
+  );
+});
+
+import { waDigits } from "../src/lib/phone.ts";
+test("primary calling code survives profile sync and routes WhatsApp without altering other contacts", () => {
+  const s = {
+    id: "s1",
+    locked: false,
+    Mobile: "4155550100",
+    "Mobile country code": "+91",
+  };
+  const record = { id: s.id, extra: { alt_cc: "+44", validity_months: 6 } };
+  const db = empty();
+  db.students = [s];
+  const original = structuredClone(s);
+  const input = structuredClone(studentView(db, s, today));
+  input.students[0]["Mobile country code"] = "+1";
+  applyStudent(db, s, input, today);
+  const writes = [];
+  profileChanges(record, original, s, [], writes, false);
+  const extra = writes[0].values.extra;
+  assert.deepEqual(extra, { ...record.extra, phone_cc: "+1" });
+  assert.equal(waDigits(original.Mobile, extra.phone_cc), "14155550100");
+  assert.equal(waDigits("9876543210", "+91"), "919876543210");
+  assert.equal(waDigits("+1 4155550100", "+1"), "14155550100");
 });

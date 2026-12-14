@@ -29,10 +29,14 @@ export async function admit(form: Record<string, string>) {
     (phone && (await db.select("students", { eq: { phone }, limit: 1 })).length)
   )
     return { error: "Duplicate student" };
+  const phone_cc = form["Mobile country code"] || "+91";
+  if (!/^\+[1-9]\d{0,2}$/.test(phone_cc))
+    return { error: "Enter the mobile country code, e.g. +91 or +1" };
   const student = await repo.createStudent({
     full_name: name,
     email,
     phone,
+    phone_cc,
     course_id: course.id,
     training_mode: "hybrid",
     admission_date: todayISO(),
