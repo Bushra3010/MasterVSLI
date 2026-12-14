@@ -127,7 +127,7 @@ export function cancelComplimentaryPatch(student: Student, by: string, reason: s
   if (!months) return null;
   const extra: StudentExtra = { ...x, complementary_months: 0, complimentary_cancelled: { on: todayISO(), by, reason, months } };
   const base = Number(x.validity_months ?? 0);
-  return { extra, validity_end: student.admission_date && base ? addMonths(student.admission_date, base) : student.validity_end };
+  return { extra, validity_end: student.admission_date && base ? addMonths(student.admission_date, base + Number(x.renewed_months ?? 0)) : student.validity_end };
 }
 
 /**

@@ -55,7 +55,7 @@ export async function restoreComplimentaryAction(id: string) {
   const extra: StudentExtra = { ...x, complementary_months: c!.months };
   delete extra.complimentary_cancelled;
   const base = Number(x.validity_months ?? 0);
-  await repo.updateStudent(id, { extra, validity_end: s.admission_date && base ? addMonths(s.admission_date, base + c!.months) : s.validity_end });
+  await repo.updateStudent(id, { extra, validity_end: s.admission_date && base ? addMonths(s.admission_date, base + c!.months + Number(x.renewed_months ?? 0)) : s.validity_end });
   done(id, `Complimentary ${c!.months} month(s) given back.`);
 }
 

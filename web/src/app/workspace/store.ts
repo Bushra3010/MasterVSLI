@@ -6,6 +6,7 @@ import { loadCatalog, type Write } from "./catalog";
 import { loadLinks } from "./links";
 import {
   admissionChanges,
+  courseTerms,
   profileChanges,
   educationForm,
 } from "./profile-sync";
@@ -222,11 +223,7 @@ export async function workspace() {
     Type: s.category || "",
     Status: s.status === "on_hold" ? "On Hold" : s.status,
     Joining: s.admission_date,
-    validityEnd: s.validity_end || "",
-    "Validity months": courses.find((c) => c.id === s.course_id)
-      ?.validity_months,
-    "Course duration": courses.find((c) => c.id === s.course_id)
-      ?.duration_months,
+    ...courseTerms(s, courses.find((c) => c.id === s.course_id)),
     Fee: s.total_fee,
     Location: s.address?.city || "",
     State: s.address?.state || "",
@@ -286,6 +283,11 @@ export async function workspace() {
       Fee: s.Fee,
       Joining: s.Joining,
       validityEnd: s.validityEnd,
+      "Course duration": s["Course duration"],
+      "Mandatory months": s["Mandatory months"],
+      "Complementary months": s["Complementary months"],
+      "Renewed months": s["Renewed months"],
+      "Validity months": s["Validity months"],
       accessRows: accessRows({ ...s, ...extra }, access),
       dailyAttendance: s.dailyAttendance,
       attendanceSessions: undefined,
@@ -434,8 +436,23 @@ export async function workspace() {
         const queue = officeRemovalQueue(d.mvDeleteQueue ?? [], input, role);
         if (!queue) return false;
         input.mvDeleteQueue = queue;
-        for (const k of ["mvRequiredActivities", "mvComplimentary"])
-          input[k] = d[k];
+        input.mvRequiredActivities = d.mvRequiredActivities;
+        // Office users may submit a request. Only Super Admin can decide it.
+        const requests = [...d.mvComplimentary];
+        for (const r of input.mvComplimentary ?? []) {
+          if (requests.some((q) => q.id === r.id)) continue;
+          if (
+            !ids.has(r.sid) || typeof r.id !== "string" || !/^[\w-]+$/.test(r.id) ||
+            r.Status !== "Pending" || !Number.isInteger(r.months) ||
+            r.months < 1 || r.months > 6 ||
+            requests.some((q) => q.sid === r.sid && ["Pending", "Approved"].includes(q.Status))
+          ) return false;
+          requests.push({
+            id: r.id, sid: r.sid, months: r.months, Status: "Pending",
+            by: role, at: new Date().toISOString(),
+          });
+        }
+        input.mvComplimentary = requests;
       }
       for (const record of students) {
         const prev = d.students.find((x: Row) => x.id === record.id);
@@ -533,6 +550,11 @@ export async function workspace() {
       if (admission.training_mode) delete s["Training mode"];
       for (const k of [
         "validityEnd",
+        "Course duration",
+        "Mandatory months",
+        "Complementary months",
+        "Renewed months",
+        "Validity months",
         "Fee",
         "Status",
         "dailyAttendance",

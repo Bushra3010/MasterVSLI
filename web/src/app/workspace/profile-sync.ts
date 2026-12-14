@@ -104,6 +104,7 @@ export function profileChanges(
       const p = s.pg;
       patch.extra = {
         ...record.extra,
+        ...patch.extra,
         pg: {
           ...record.extra?.pg,
           stay: text(p["Staying in PG"]),
@@ -151,6 +152,21 @@ export function profileChanges(
     });
 }
 
+export function courseTerms(record: Student, course?: Course) {
+  const duration = course?.duration_months;
+  const base = Number(record.extra?.validity_months || duration || 0);
+  const complimentary = Number(record.extra?.complementary_months || 0);
+  const renewed = Number(record.extra?.renewed_months || 0);
+  return {
+    "Course duration": duration,
+    "Mandatory months": base,
+    "Complementary months": complimentary,
+    "Renewed months": renewed,
+    "Validity months": base ? base + complimentary + renewed : undefined,
+    validityEnd: record.validity_end || "",
+  };
+}
+
 export function admissionChanges(
   record: Student,
   original: Row,
@@ -166,9 +182,21 @@ export function admissionChanges(
       throw Error("Invalid admission date");
     admission.admission_date = s.Joining;
   }
-  const months = Number(s["Validity months"]);
+  const base = Number(s["Mandatory months"]);
+  const bonus = Number(s["Complementary months"] ?? 0);
+  const changed = s["Mandatory months"] != null &&
+    (base !== Number(original["Mandatory months"]) ||
+      bonus !== Number(original["Complementary months"] ?? 0));
+  const months = changed
+    ? base + bonus + Number(record.extra?.renewed_months ?? 0)
+    : Number(s["Validity months"]);
+  if (changed) {
+    if (!Number.isInteger(base) || base < 1 || !Number.isInteger(bonus) ||
+        bonus < 0 || months > 1200 || !s.Joining) throw Error("Invalid validity period");
+    admission.extra = { ...record.extra, validity_months: base, complementary_months: bonus };
+  }
   if (
-    (admission.admission_date ||
+    (changed || admission.admission_date ||
       months !== Number(original["Validity months"])) &&
     Number.isInteger(months) &&
     months >= 0 &&

@@ -47,6 +47,6 @@ export async function admit(form: Record<string, string>) {
     id: student.id,
     course: course.name,
     joining: student.admission_date,
-    months: course.validity_months || course.duration_months,
+    months: course.duration_months,
   };
 }

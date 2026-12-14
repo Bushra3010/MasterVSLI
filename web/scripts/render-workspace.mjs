@@ -291,6 +291,20 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   assert.deepEqual([...values()], ["Bombay (hh / Oh)"]);
   app.eval("student()['Blood group']='Rare group';draw()");
   assert.equal(app.document.querySelector('#wholePersonal input[name="Blood group"]').value, "Rare group");
+  app.eval(`Object.assign(student(),{Joining:'2026-12-17',validityEnd:'2027-06-17',
+    'Course duration':6,'Mandatory months':6,'Complementary months':0,
+    'Validity months':6,mvExtensionDays:0});tab='360 Summary';draw()`);
+  const summary = () => app.document.querySelector("#main").textContent;
+  assert.match(summary(), /Course duration6 months/);
+  assert.match(summary(), /Validity months6 months/);
+  assert.match(summary(), /2027-06-17/);
+  if (role === "Super Admin") {
+    app.eval("D.mvRequiredActivities=[];D.mvComplimentary=[{id:'qa',sid:student().id,months:6,Status:'Pending'}]");
+    await app.eval("mvComplimentaryApprove('qa',true)");
+    assert.match(summary(), /Validity months12 months/);
+    assert.match(summary(), /2027-12-17/);
+    assert.match(summary(), /Course duration6 months/);
+  }
   console.log(role, count, total);
   await new Promise((resolve) => setImmediate(resolve));
   app.close();

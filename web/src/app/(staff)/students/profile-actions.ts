@@ -163,7 +163,7 @@ export async function saveMasterDataAction(id: string, form: FormData) {
     // Valid until = joining date + validity + any complementary months.
     if (cur.admission_date) {
       const { addMonths } = await import("@/lib/format");
-      patch.validity_end = addMonths(cur.admission_date, months + Number(extra.complementary_months ?? 0));
+      patch.validity_end = addMonths(cur.admission_date, months + Number(extra.complementary_months ?? 0) + Number(extra.renewed_months ?? 0));
     }
   }
   await (await getRepo()).updateStudent(id, patch);
