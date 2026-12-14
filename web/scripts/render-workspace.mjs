@@ -146,6 +146,9 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       if (["Overview", "Fees"].includes(tab))
         assert.doesNotMatch(main.textContent, /NaN|undefined%/);
     }
+    for (const field of a)
+      if (field[2] === "Blood group" && field[13])
+        field[13].push("Bombay (hh / Oh)", "Others");
     total += a.length;
     assert.deepEqual(b, a, [role, page, tab].join(" / "));
     count++;
@@ -271,6 +274,23 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   };
   profileAction("Download").click();
   assert.match(htmlDownload,/^MasterVLSI-.*\.html$/);
+  app.eval("student().locked=false;page='Student';tab='Personal';draw()");
+  const blood = app.document.querySelector('#wholePersonal select[name="Blood group"]');
+  assert.ok(blood, role);
+  const pick = (value) => {
+    blood.value = value;
+    blood.dispatchEvent(new app.Event("change", { bubbles: true }));
+  };
+  const values = () => new app.FormData(blood.form).getAll("Blood group");
+  pick("Others");
+  const other = blood.nextElementSibling;
+  assert.equal(other.checkValidity(), false);
+  other.value = "Rare group";
+  assert.deepEqual([...values()], ["Rare group"]);
+  pick("Bombay (hh / Oh)");
+  assert.deepEqual([...values()], ["Bombay (hh / Oh)"]);
+  app.eval("student()['Blood group']='Rare group';draw()");
+  assert.equal(app.document.querySelector('#wholePersonal input[name="Blood group"]').value, "Rare group");
   console.log(role, count, total);
   await new Promise((resolve) => setImmediate(resolve));
   app.close();
