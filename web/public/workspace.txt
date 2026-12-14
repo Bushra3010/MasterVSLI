@@ -557,7 +557,7 @@ const studentFilters={'Students':s=>true,'Active':s=>life(s)==='Active','On hold
 const requestFilters={'Payment approvals':r=>r.g==='Payment','Certificate requests':r=>category(r.g,r.x)==='Certificate request','Reward approvals':r=>!!r.x.er,'Portal requests':r=>r.g==='Profile / portal request','Pending tasks':r=>r.g==='Office task','Validity extensions':r=>r.x.Kind==='Validity extension','Profile change requests':r=>r.g==='Profile / portal request'&&!r.x.Kind};
 window.mvDashboardFilter=k=>{if(!office())return;dashboardFilter=k;draw();};
 function overview(){let a=D.students, q=items().filter(({x})=>open(x));return '<div class=cards>'+[['Students',a.length],['Active',a.filter(s=>life(s)==='Active').length],['On hold',a.filter(s=>life(s)==='On hold').length],['Completed',a.filter(s=>life(s)==='Completed').length],['Fees pending',a.filter(s=>feeData(s).balance>0).length],['Profile incomplete',a.filter(s=>pending(s).length).length],['Payment approvals',q.filter(r=>r.g==='Payment').length],['Certificate requests',q.filter(r=>category(r.g,r.x)==='Certificate request').length],['Reward approvals',q.filter(r=>r.x.er).length],['Portal requests',q.filter(r=>r.g==='Profile / portal request').length],['Pending tasks',q.filter(r=>r.g==='Office task').length],['Validity extensions',q.filter(requestFilters['Validity extensions']).length],['Profile change requests',q.filter(requestFilters['Profile change requests']).length],['Suspended',a.filter(studentFilters.Suspended).length],['Terminated',a.filter(studentFilters.Terminated).length]].map(([k,v])=>`<button type="button" class="mvDashTile ${dashboardFilter===k?'selected':''}" aria-pressed="${dashboardFilter===k}" onclick="mvDashboardFilter('${k}')"><span>${E(k)}</span><strong>${v}</strong></button>`).join('')+'</div>'+(studentFilters[dashboardFilter]?panel(E(dashboardFilter)+' · student list',`<div class="mvListBar"><input placeholder="Search student list" oninput="mvListFilter(this)"><label>Show records <select onchange="mvListSize(this)"><option>10</option><option>20</option><option>50</option><option>100</option><option>All</option></select></label><button onclick="mvListMove(this,-1)">‹</button><span class="mvListCount"></span><button onclick="mvListMove(this,1)">›</button></div><div class="mvStudentList">${grid(['Student','ID','Status','Course','Fee balance','Pending fields','Open requests','Profile'],a.filter(studentFilters[dashboardFilter]||(()=>true)).map(s=>[link(s),E(s.id),badge(life(s)),E(s.Course),money(feeData(s).balance),pending(s).length,items(s.id).filter(r=>open(r.x)).length,s.locked?'Locked':'Editable']))}</div>`):panel(E(dashboardFilter),queue(null,true,requestFilters[dashboardFilter]||(()=>true))))+panel('Pending approvals & tasks',queue(null,true));}
-function summary(){let s=student(),f=feeData(s);let scalar=Object.entries(s).filter(([k,v])=>typeof v!=='object'&&!/^(id|locked|lifecycle)$/.test(k));return panel(E(s.Name)+' · '+E(s.id),`<div class=bar>${badge(life(s))} ${office()?`<select onchange="mv360Life(this.value)">${opts(['Active','On hold','Completed','Suspended','Terminated'],life(s))}</select>`:''} ${s.locked?'Locked':'Editable'} ${B('Open / edit profile',"tab='Personal';draw()")}${role==='Student'&&s.locked?B('Request correction','askUnlock()'):''}</div><div class=cards>${card('Total fee',money(s.Fee||0))}${card('Paid',money(f.paid))}${card('Balance',money(f.balance))}${card('Pending details',pending(s).length)}</div>`)+panel('Pending profile fields',E(pending(s).join(' · ')||'Complete'))+panel('Complete profile details',grid(['Field','Value','Field','Value','Field','Value'],Array.from({length:Math.ceil(scalar.length/3)},(_,i)=>Array.from({length:3},(_,j)=>scalar[i*3+j]||['','']).flatMap(([k,v])=>[E(k),E(v??'—')]))))+Object.entries(s).filter(([k,v])=>Array.isArray(v)&&v.length).map(([k,a])=>{const names={education:'Education',previous:'Previous training',family:'Family contacts',addresses:'Addresses',references:'College references',history:'Student history',accessRows:'Access & groups'};const fields=[...new Set(a.flatMap(r=>r&&typeof r==='object'&&!Array.isArray(r)?Object.keys(r):['Value']))];const val=v=>v==null?'—':typeof v==='object'?JSON.stringify(v):String(v);return panel(E(names[k]||k.replace(/([a-z])([A-Z])/g,'$1 $2')),grid(fields,a.map(r=>fields.map(f=>E(val(r&&typeof r==='object'&&!Array.isArray(r)?r[f]:f==='Value'?r:null))))))}).join('')+panel('All requests, payments, certificates & rewards',queue(s.id))+panel('Activity history · recorded changes',history(s.id));}
+function summary(){let s=student(),f=feeData(s);let scalar=Object.entries(s).filter(([k,v])=>typeof v!=='object'&&!/^(id|locked|lifecycle)$/.test(k));return panel(E(s.Name)+' · '+E(s.id),`<div class=bar>${badge(life(s))} ${office()?`<select onchange="mv360Life(this.value)">${opts(['Active','On hold','Completed','Suspended','Terminated'],life(s))}</select>`:''} ${s.locked?'Locked':'Editable'} ${B('Open / edit profile',"tab='Personal';draw()")} ${B('Download','mvExportProfile(false)')} ${B('Print','mvExportProfile(true)')} ${admin()?B('Portal login / password',"parent.postMessage({kind:'review',id:student().id},'*')"):''}${role==='Student'&&s.locked?B('Request correction','askUnlock()'):''}</div><div class=cards>${card('Total fee',money(s.Fee||0))}${card('Paid',money(f.paid))}${card('Balance',money(f.balance))}${card('Pending details',pending(s).length)}</div>`)+panel('Pending profile fields',E(pending(s).join(' · ')||'Complete'))+panel('Complete profile details',grid(['Field','Value','Field','Value','Field','Value'],Array.from({length:Math.ceil(scalar.length/3)},(_,i)=>Array.from({length:3},(_,j)=>scalar[i*3+j]||['','']).flatMap(([k,v])=>[E(k),E(v??'—')]))))+Object.entries(s).filter(([k,v])=>Array.isArray(v)&&v.length).map(([k,a])=>{const names={education:'Education',previous:'Previous training',family:'Family contacts',addresses:'Addresses',references:'College references',history:'Student history',accessRows:'Access & groups'};const fields=[...new Set(a.flatMap(r=>r&&typeof r==='object'&&!Array.isArray(r)?Object.keys(r):['Value']))];const val=v=>v==null?'—':typeof v==='object'?JSON.stringify(v):String(v);return panel(E(names[k]||k.replace(/([a-z])([A-Z])/g,'$1 $2')),grid(fields,a.map(r=>fields.map(f=>E(val(r&&typeof r==='object'&&!Array.isArray(r)?r[f]:f==='Value'?r:null))))))}).join('')+panel('All requests, payments, certificates & rewards',queue(s.id))+panel('Activity history · recorded changes',history(s.id));}
 function toolbar(){}
 draw=function(){priorDraw();if(role&&page==='Dashboard'&&office())$('main').innerHTML=overview();if(role&&page==='Student'&&tab==='360 Summary')$('main').innerHTML=summary();toolbar();};draw();
 })();
@@ -653,6 +653,46 @@ function mcStudent(s){let rs=D.mvContent.filter(r=>mcState(r)==='Active'&&mcMatc
 async function mcReactivate(){if(role!=='Student')return;let reason=await erpDialog.prompt('Reactivation request reason');if(!reason)return;D.mvReactivation.push({sid,reason,at:new Date().toISOString(),Status:'Pending'});save('Reactivation requested');alert('Request recorded')}
 
 {let old=draw;draw=function(){old();if(role&&office()&&page==='Dashboard')$('main').insertAdjacentHTML('beforeend',panel('Reactivation requests',grid(['Student','Reason','Submitted','Status'],D.mvReactivation.map(r=>[B(D.students.find(s=>s.id===r.sid)?.Name||r.sid,`mv360Open('${r.sid}')`),E(r.reason),E(r.at),E(r.Status)]))))};draw()}</script>
+<style>
+#mvReport{display:none}
+@media print{
+ body:has(>#mvReport)>*:not(#mvReport){display:none!important}
+ html:has(#mvReport),body:has(>#mvReport){display:block!important;overflow:visible!important;height:auto!important;margin:0!important;padding:0!important}
+ #mvReport{display:block!important}
+}
+</style>
+<script>
+(()=>{
+ const css='#mvReport{font:10pt/1.4 Arial,sans-serif;color:#172d45;background:white;overflow-wrap:anywhere}#mvReport h2{font-size:16pt}#mvReport h3{break-after:avoid;color:#174772;margin:16px 0 5px}#mvReport table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:9pt}#mvReport th,#mvReport td{padding:4px;border:1px solid #bccada;text-align:left;white-space:normal;overflow-wrap:anywhere}#mvReport th{background:#e9f1f8}#mvReport tr{break-inside:avoid}#mvReport section{break-inside:auto;overflow:visible;padding:0;border:0;box-shadow:none}#mvReport div{overflow:visible;height:auto}#mvReport .cards{display:flex;gap:1em;flex-wrap:wrap}';
+ const style=document.createElement('style');style.textContent=css;document.head.append(style);
+ const clear=()=>document.getElementById('mvReport')?.remove();
+ window.addEventListener('afterprint',clear);
+ window.mvExportProfile=print=>{
+   if(page!=='Student'||tab!=='360 Summary'||!student())return;
+   clear();
+   const report=document.createElement('article'),heading=document.createElement('h2');
+   report.id='mvReport';heading.textContent='MasterVLSI · Student report';report.append(heading);
+   // Copy displayed text and table structure only, never the workspace state or interactive controls.
+   const copy=(src,dst)=>{
+     for(const node of src.childNodes){
+       if(node.nodeType===3){dst.append(node.textContent);continue}
+       if(node.nodeType!==1||node.hidden||node.matches('script,style,svg,button,select,input,textarea,iframe,[aria-hidden=true],[role=separator],.no-print'))continue;
+       const tag=node.localName;
+       const el=document.createElement(['section','h3','h4','div','p','br','strong','small','table','thead','tbody','tr','td','th'].includes(tag)?tag:'span');
+       if(node.classList.contains('cards'))el.className='cards';
+       copy(node,el);dst.append(el);
+     }
+   };
+   copy($('main'),report);
+   if(print){document.body.append(report);try{window.print()}finally{clear()}return}
+   const html='<!doctype html><meta charset="utf-8"><title>MasterVLSI Student report</title><style>'+css+'</style>'+report.outerHTML;
+   const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+   const link=document.createElement('a');link.href=url;
+   link.download='MasterVLSI-'+String(student().Name||sid).replace(/[^a-z0-9_-]+/gi,'-')+'.html';
+   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ };
+})();
+</script>
 <script>
 document.addEventListener('click',e=>{
  const a=e.target.closest('a[download]')

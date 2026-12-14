@@ -236,6 +236,41 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     app.eval("removeRow('education',student().education.length-1)");
     assert.equal(rows.length, before);
   }
+  app.eval("page='Student';tab='360 Summary';draw()");
+  const profileAction = (label) =>
+    [...app.document.querySelectorAll("#main button")].find(
+      (button) => button.textContent.trim() === label,
+    );
+  const portal = profileAction("Portal login / password");
+  assert.equal(Boolean(portal), role !== "Student", role);
+  if (portal) {
+    const post = app.postMessage;
+    let target;
+    app.postMessage = (msg) => { target = msg; };
+    portal.click();
+    app.postMessage = post;
+    assert.equal(target.kind, "review");
+    assert.equal(target.id, app.eval("student().id"));
+  }
+  let report;
+  app.print = () => {
+    report = app.document.querySelector("#mvReport").cloneNode(true);
+  };
+  profileAction("Print").click();
+  assert.ok(report.textContent.includes(app.eval("student().Name")));
+  assert.ok(report.textContent.includes("Complete profile details"));
+  assert.equal(report.querySelector("script,button,input,select,iframe"), null);
+  assert.equal(app.document.querySelector("#mvReport"), null);
+  let htmlDownload;
+  app.URL.createObjectURL = (blob) => {
+    assert.equal(blob.type,"text/html;charset=utf-8");
+    return "blob:report";
+  };
+  app.HTMLAnchorElement.prototype.click = function () {
+    htmlDownload = this.download;
+  };
+  profileAction("Download").click();
+  assert.match(htmlDownload,/^MasterVLSI-.*\.html$/);
   console.log(role, count, total);
   await new Promise((resolve) => setImmediate(resolve));
   app.close();
