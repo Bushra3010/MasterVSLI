@@ -196,11 +196,23 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       }
     }
   }
+  if (role === "Student") {
+    app.eval(
+      "Object.assign(student(),{Joining:'',validityEnd:'', 'Validity months':''});page='Student';tab='Admission';draw()",
+    );
+    assert.doesNotMatch(
+      app.document.querySelector("#main").textContent,
+      /NaN|Invalid Date/,
+    );
+  }
   const empty = { id: "empty", Joining: "2024-01-01", attendanceRows: [] };
   assert.doesNotMatch(app.eval("attendanceScreen")(empty), /daycell present/);
   assert.equal(empty.attendanceSessions, undefined);
   const session = { Status: "Present", Date: "2024-01-02", Hours: 1.5 };
-  assert.equal(app.erpSessions({ ...empty, dailyAttendance: [session] })[0].Duration, "90 min");
+  assert.equal(
+    app.erpSessions({ ...empty, dailyAttendance: [session] })[0].Duration,
+    "90 min",
+  );
   if (role === "Student") {
     app.eval("page='Student';tab='Education';student().locked=false;draw()");
     const rows = app.eval("student().education");

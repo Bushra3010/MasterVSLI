@@ -1,4 +1,4 @@
-import { accessRows, applyRequestDecision } from "./model";
+import { accessRows, applyRequestDecision, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
 import "server-only";
 import { loadFiles } from "./files";
@@ -431,11 +431,10 @@ export async function workspace() {
         }
         input.audit = d.audit;
         input.vendors = d.vendors;
-        for (const k of [
-          "mvDeleteQueue",
-          "mvRequiredActivities",
-          "mvComplimentary",
-        ])
+        const queue = officeRemovalQueue(d.mvDeleteQueue ?? [], input, role);
+        if (!queue) return false;
+        input.mvDeleteQueue = queue;
+        for (const k of ["mvRequiredActivities", "mvComplimentary"])
           input[k] = d[k];
       }
       for (const record of students) {

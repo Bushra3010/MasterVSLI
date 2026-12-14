@@ -326,3 +326,72 @@ export function applyRequestDecision(d: Row, prior: Row, request: Row) {
     if (!list.includes(prior.value)) list.push(prior.value);
   }
 }
+
+// A pending request must never acquire final approval from an office save.
+export function officeRemovalQueue(prior: Row[], input: Row, role: string) {
+  const submitted = input.mvDeleteQueue ?? [];
+  if (!Array.isArray(submitted)) return null;
+  const result = structuredClone(prior);
+  const seen = new Set();
+  for (const q of submitted) {
+    if (
+      !q ||
+      typeof q.id !== "string" ||
+      !/^[\w-]+$/.test(q.id) ||
+      seen.has(q.id)
+    )
+      return null;
+    seen.add(q.id);
+    const old = result.find((x) => x.id === q.id);
+    if (old) {
+      if (q.Status === old.Status) continue;
+      if (
+        old.Status !== "Pending staff" ||
+        !["Staff verified", "Rejected"].includes(q.Status)
+      )
+        return null;
+      old.Status = q.Status;
+      old.decidedBy = role;
+      old.decidedAt = new Date().toISOString();
+      if (q.Status === "Staff verified") {
+        old.verifiedBy = role;
+        old.verifiedAt = old.decidedAt;
+      }
+      continue;
+    }
+    const { kind, sid, key, index, id } = q;
+    if (
+      q.Status !== "Pending staff" ||
+      typeof key !== "string" ||
+      !Number.isSafeInteger(index) ||
+      index < 0
+    )
+      return null;
+    const owner =
+      kind === "student"
+        ? input.students.find((s: Row) => s.id === sid)
+        : kind === "register" && !sid
+          ? input.registers
+          : null;
+    if (
+      !owner ||
+      !Object.hasOwn(owner, key) ||
+      !Array.isArray(owner[key]) ||
+      !owner[key][index] ||
+      JSON.stringify(owner[key][index]) !== q.snapshot
+    )
+      return null;
+    result.push({
+      id,
+      kind,
+      sid,
+      key,
+      index,
+      snapshot: q.snapshot,
+      Status: "Pending staff",
+      requestedBy: role,
+      requestedAt: new Date().toISOString(),
+    });
+  }
+  return result;
+}

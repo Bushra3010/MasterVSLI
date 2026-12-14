@@ -5,6 +5,7 @@ import {
   empty,
   studentView,
   applyStudent,
+  officeRemovalQueue,
   matches,
 } from "../src/app/workspace/model.ts";
 
@@ -384,4 +385,38 @@ test("office admission changes update native dates, mode and matched course and 
   const writes = [];
   profileChanges(record, original, edited, [], writes, false, patch);
   assert.equal(writes.length, 0);
+});
+
+test("office removal survives reload, verifies once and cannot self-finalize", () => {
+  const row = { id: "draft" };
+  const request = {
+    id: "q-1",
+    kind: "student",
+    key: "education",
+    index: 0,
+    sid: "s1",
+    Status: "Pending staff",
+    snapshot: JSON.stringify(row),
+    requestedBy: "Super Admin",
+  };
+  const input = {
+    students: [{ id: "s1", education: [row] }],
+    mvDeleteQueue: [request],
+  };
+  const pending = officeRemovalQueue([], input, "Admin");
+  assert.equal(pending[0].requestedBy, "Admin");
+  assert.deepEqual(officeRemovalQueue(pending, {}, "Admin"), pending);
+  request.Status = "Staff verified";
+  const verified = officeRemovalQueue(pending, input, "Admin");
+  assert.equal(verified[0].verifiedBy, "Admin");
+  request.Status = "Removed";
+  assert.equal(officeRemovalQueue(verified, input, "Admin"), null);
+  request.Status = "Rejected";
+  assert.equal(
+    officeRemovalQueue(pending, input, "Admin")[0].Status,
+    "Rejected",
+  );
+  request.Status = "Pending staff";
+  row.id = "changed";
+  assert.equal(officeRemovalQueue([], input, "Admin"), null);
 });
