@@ -54,6 +54,7 @@ export default async function PortalHome({ searchParams }: PageProps<"/portal">)
         subtitle={`${p.course?.name ?? "Course"}${p.batch ? ` · ${p.batch.name}` : ""}${st.validity_end ? ` · Validity: ${fmtDate(st.admission_date)} to ${fmtDate(st.validity_end)}` : ""}`}
         actions={
           <>
+            <Link href="/workspace" className="btn-primary">MasterVLSI 360° · Content &amp; Reminders</Link>
             <Link href="/portal/profile" className="btn-ghost">Update profile</Link>
             {isAlumni(st) && <Link href="/portal/alumni" className="btn-ghost">Alumni Profile</Link>}
           </>

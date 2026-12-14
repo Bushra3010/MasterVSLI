@@ -1,0 +1,151 @@
+import type { Row } from "./model";
+import type { Write } from "./catalog";
+import type { Student, Education } from "@/lib/types";
+const fields: Record<string, string> = {
+  Name: "full_name",
+  Mobile: "phone",
+  Email: "email",
+  "Alternate mobile": "alt_phone",
+  "Alternate email": "alt_email",
+  "Date of birth": "dob",
+  Gender: "gender",
+  "Marital status": "marital_status",
+  "Blood group": "blood_group",
+  Nationality: "nationality",
+  "Native place": "native_place",
+  LinkedIn: "linkedin",
+};
+const eduFields: Record<string, string> = {
+  Level: "level",
+  Institute: "institution",
+  Branch: "stream",
+  "Board / University": "board",
+  "Passing year": "year_of_passing",
+  "Start year": "start_year",
+  "Percentage / CGPA": "score",
+  State: "state",
+  Location: "location",
+};
+export const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function educationForm(e: Education) {
+  return {
+    id: e.id,
+    ...Object.fromEntries(
+      Object.entries(eduFields).map(([k, col]) => [k, (e as Row)[col] ?? ""]),
+    ),
+  };
+}
+function text(v: unknown) {
+  if (v == null) return "";
+  if (!["number", "string"].includes(typeof v)) throw Error("Invalid field");
+  return String(v).trim();
+}
+export function profileChanges(
+  record: Student,
+  original: Row,
+  s: Row,
+  education: Education[],
+  writes: Write[],
+  office: boolean,
+) {
+  const patch: Row = {};
+  if (!original.locked || office) {
+    for (const [key, col] of Object.entries(fields)) {
+      if (key in s && text(s[key]) !== text(original[key])) {
+        if (key === "Name" && !text(s[key])) throw Error("Name required");
+        patch[col] = text(s[key]) || null;
+      }
+      delete s[key];
+    }
+    if (s.Languages !== original.Languages && typeof s.Languages === "string")
+      patch.languages = s.Languages.split(",")
+        .map((x: string) => x.trim())
+        .filter(Boolean);
+    delete s.Languages;
+    for (const [label, key] of [
+      ["Address", "line"],
+      ["Location", "city"],
+      ["State", "state"],
+    ]) {
+      if (label in s && text(s[label]) !== text(original[label]))
+        patch.address = {
+          ...record.address,
+          ...patch.address,
+          [key]: text(s[label]),
+        };
+      delete s[label];
+    }
+    if ("Company" in s && text(s.Company) !== text(original.Company))
+      patch.professional = { ...record.professional, company: text(s.Company) };
+    delete s.Company;
+    const family: Row = { ...record.family };
+    for (const member of s.family || []) {
+      const who =
+        member.Relationship === "Father"
+          ? "father"
+          : member.Relationship === "Mother"
+            ? "mother"
+            : "";
+      if (!who) continue;
+      for (const [k, col] of [
+        ["Name", "name"],
+        ["Mobile", "phone"],
+        ["Occupation", "occupation"],
+      ]) {
+        if (k in member && text(member[k]) !== text(family[who + "_" + col]))
+          family[who + "_" + col] = text(member[k]);
+      }
+    }
+    if (JSON.stringify(family) !== JSON.stringify(record.family ?? {}))
+      patch.family = family;
+    if (s.pg && JSON.stringify(s.pg) !== JSON.stringify(original.pg)) {
+      const p = s.pg;
+      patch.extra = {
+        ...record.extra,
+        pg: {
+          ...record.extra?.pg,
+          stay: text(p["Staying in PG"]),
+          name: text(p["PG name"]),
+          owner: text(p["Owner name"]),
+          phone: text(p["Owner mobile"]),
+          alt: text(p["Owner alternate mobile"]),
+        },
+      };
+    }
+    for (const row of s.education ?? []) {
+      const prior = education.find(
+        (e) => e.student_id === record.id && e.id === row.id,
+      );
+      if (!prior && (!uuidPattern.test(row.id) || !text(row.Level))) continue;
+      const values: Row = {};
+      for (const [label, col] of Object.entries(eduFields)) {
+        if (!(label in row)) continue;
+        const value = text(row[label]);
+        if (prior && value === text((prior as Row)[col])) continue;
+        if (col === "level" && !value) continue;
+        if (col === "year_of_passing" || col === "start_year") {
+          if (value && !/^\d{4}$/.test(value)) continue;
+          values[col] = value ? Number(value) : null;
+        } else values[col] = value || null;
+      }
+      if (Object.keys(values).length)
+        writes.push({
+          table: "student_education",
+          where: prior ? { id: prior.id, student_id: record.id } : undefined,
+          values: prior
+            ? values
+            : { ...values, id: row.id, student_id: record.id },
+        });
+    }
+  }
+  if (Object.keys(patch).length)
+    writes.push({
+      table: "students",
+      where: {
+        id: record.id,
+        ...(record.updated_at ? { updated_at: record.updated_at } : {}),
+      },
+      values: { ...patch, updated_at: new Date().toISOString() },
+    });
+}

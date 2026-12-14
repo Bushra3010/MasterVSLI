@@ -189,6 +189,7 @@ export default async function Dashboard() {
         subtitle="Students, fees, attendance, placements and the calendar at a glance."
         actions={
           <>
+            <Link href="/workspace" className="btn-primary">MasterVLSI 360° · Content &amp; Reminders</Link>
             <Link href="/students/new" className="btn-primary">Add New Student</Link>
             <Link href="/fees" className="btn-soft">Fees Details</Link>
           </>

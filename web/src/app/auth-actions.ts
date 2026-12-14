@@ -9,7 +9,7 @@ export async function signIn(_: unknown, form: FormData) {
   if (!isSupabaseConfigured()) {
     const persona = String(form.get("persona") || "admin");
     (await cookies()).set(DEMO_COOKIE, persona, { httpOnly: true, sameSite: "lax", path: "/" });
-    redirect(persona === "admin" ? "/dashboard" : persona.startsWith("college:") ? "/college" : "/portal");
+    redirect(persona.startsWith("college:") ? "/college" : "/workspace");
   }
   const db = await supabaseServer();
   const { error } = await db.auth.signInWithPassword({
@@ -17,7 +17,7 @@ export async function signIn(_: unknown, form: FormData) {
     password: String(form.get("password") || ""),
   });
   if (error) return { error: error.message };
-  redirect("/");
+  redirect("/workspace");
 }
 
 export async function signOut() {

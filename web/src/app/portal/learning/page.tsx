@@ -13,12 +13,13 @@ export default async function PortalLearning() {
   const s = await requireStudent();
   const repo = await getStudentReadRepo();
   const p = await repo.profile(s.studentId);
+  const courseId = p?.student.course_id;
   const [assignments, subs] = await Promise.all([
-    repo.list<AssignmentRow>("assignments", { eq: { course_id: p?.student.course_id ?? "" }, order: { column: "due_date" } }),
+    courseId ? repo.list<AssignmentRow>("assignments", { eq: { course_id: courseId }, order: { column: "due_date" } }) : [],
     repo.list<Submission>("assignment_submissions", { eq: { student_id: s.studentId } }),
   ]);
   const [mods, prog, tests] = await Promise.all([
-    repo.list<CourseModule>("course_modules", { eq: { course_id: p?.student.course_id ?? "" } }),
+    courseId ? repo.list<CourseModule>("course_modules", { eq: { course_id: courseId } }) : [],
     repo.list<ModuleProgress>("module_progress", { eq: { student_id: s.studentId } }),
     repo.list<Assessment>("assessments", { eq: { student_id: s.studentId }, order: { column: "taken_on", ascending: false } }),
   ]);

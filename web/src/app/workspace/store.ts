@@ -1,0 +1,507 @@
+import "server-only";
+import { loadFiles } from "./files";
+import { loadCatalog, type Write } from "./catalog";
+import { loadLinks } from "./links";
+import { profileChanges, educationForm } from "./profile-sync";
+import { approvePayment } from "@/lib/fees";
+import type { Session } from "@/lib/session";
+
+import { getSession, getServiceStore, getStore } from "@/lib/session";
+import { getRepo } from "@/lib/server";
+import { holdStudent, releaseStudent } from "@/lib/student-rules";
+import { deviceHeld } from "@/lib/device-held";
+import { supabaseAdmin } from "@/lib/supabase/clients";
+import { todayISO } from "@/lib/format";
+import type {
+  Student,
+  Education,
+  Batch,
+  Course,
+  Payment,
+  AttendanceRecord,
+} from "@/lib/types";
+import { empty, studentView, applyStudent, type Row } from "./model";
+
+type Version = { revision: number; payload: Row };
+const memory = globalThis as typeof globalThis & { erpWorkspace?: Version };
+async function read(demo: boolean): Promise<Version> {
+  if (demo)
+    return structuredClone(memory.erpWorkspace ?? { revision: 0, payload: {} });
+  const { data, error } = await supabaseAdmin()
+    .from("erp_workspace")
+    .select("revision,payload")
+    .eq("id", 1)
+    .single();
+  if (error) throw new Error("Apply the ERP workspace migration first");
+  return data;
+}
+async function persist(
+  user: Session,
+  revision: number,
+  payload: Row,
+  changes: Write[],
+  files: Row[],
+  transitions: { record: Student; hold: boolean }[],
+) {
+  if (user.demo) {
+    if ((memory.erpWorkspace?.revision ?? 0) !== revision) return false;
+    const db = getServiceStore();
+    for (const { table, values, where, conflict } of changes) {
+      if (
+        table === "payment_submissions" &&
+        where &&
+        values.status === "approved"
+      ) {
+        const result = await approvePayment(db, user, where.id);
+        if (!result.ok) throw Error(result.message);
+      } else if (conflict) await db.upsert(table, [values], conflict);
+      else if (where) await db.update(table, where, values);
+      else await db.insert(table, [values]);
+    }
+    for (const op of files) {
+      if (op.action === "upload") {
+        await db.insert("student_documents", [
+          {
+            id: op.id,
+            student_id: op.student_id,
+            kind: op.kind,
+            storage_path: op.path,
+            verified: false,
+            uploaded_at: new Date().toISOString(),
+          },
+        ]);
+        if (op.kind === "resume")
+          await db.insert("student_resumes", [
+            {
+              student_id: op.student_id,
+              document_id: op.id,
+              title: op.title,
+              domain: op.domain,
+              version: op.version || "v1",
+            },
+          ]);
+      } else if (op.action === "verify")
+        await db.update(
+          "student_documents",
+          { id: op.id, student_id: op.student_id },
+          { verified: true },
+        );
+      else if (op.action === "issue")
+        await db.insert("issued_letters", [
+          {
+            id: op.id,
+            student_id: op.student_id,
+            serial_no: op.serial,
+            template: op.template,
+            data: op.data,
+            revoked: false,
+            issued_at: new Date().toISOString(),
+          },
+        ]);
+    }
+    const repo = await getRepo();
+    for (const { record, hold } of transitions) {
+      if (hold)
+        await holdStudent(
+          repo,
+          record,
+          "admin",
+          "Student placed on hold",
+          user.name,
+        );
+      else await releaseStudent(repo, record, "Reactivated by " + user.name);
+    }
+    memory.erpWorkspace = structuredClone({ revision: revision + 1, payload });
+    return true;
+  }
+  const statusChanges = transitions.map(({ record, hold }) => ({
+    table: "lifecycle",
+    where: { id: record.id },
+    values: {
+      status: hold ? "on_hold" : "active",
+      reason: hold ? "Student placed on hold" : "Reactivated by " + user.name,
+      hold: {
+        kind: "admin",
+        reason: "Student placed on hold",
+        on: new Date().toISOString(),
+        by: user.name,
+      },
+    },
+  }));
+  const { data, error } = await supabaseAdmin().rpc(
+    files.length ? "save_erp_workspace_files" : "save_erp_workspace",
+    {
+      ...(files.length ? { p_files: files } : {}),
+      p_revision: revision,
+      p_payload: payload,
+      p_changes: [...changes, ...statusChanges],
+    },
+  );
+  if (error) throw error;
+  return data === true;
+}
+export async function workspace() {
+  const user = await getSession();
+  if (!user || user.role === "college") return null;
+  const student = user.role === "student",
+    id = user.studentId;
+  if (student && (!id || (await deviceHeld(id)))) return null;
+  const db = student ? getServiceStore() : await getStore();
+  const filter = student ? { eq: { student_id: id! } } : {};
+  const [
+    { revision, payload },
+    students,
+    courses,
+    batches,
+    education,
+    payments,
+    attendance,
+  ] = await Promise.all([
+    read(user.demo),
+    db.select<Student>("students", student ? { eq: { id: id! } } : {}),
+    db.select<Course>("courses"),
+    db.select<Batch>("batches"),
+    db.select<Education>("student_education", filter),
+    db.select<Payment>("payments", filter),
+    db.select<AttendanceRecord>("attendance_records", filter),
+  ]);
+  if (student && !students.length) return null;
+  const d: Row = { ...empty(), ...payload };
+  const base: Row[] = students.map((s) => ({
+    "Hold reason": s.extra?.hold?.reason || "",
+    lifecycle:
+      s.status === "on_hold"
+        ? "On hold"
+        : s.status === "completed"
+          ? "Completed"
+          : "Active",
+    "Native place": s.native_place || "",
+    District: s.extra?.native_district || s.address?.district || "",
+    Nationality: s.nationality || "",
+    Languages: s.languages?.join(", ") || "",
+    "Blood group": s.blood_group || "",
+    "Placement status": s.extra?.placement?.status || "",
+    "Placed company": s.extra?.placement?.company || "",
+    pg: {
+      "Staying in PG": s.extra?.pg?.stay || "",
+      "PG name": s.extra?.pg?.name || "",
+      "Owner name": s.extra?.pg?.owner || "",
+      "Owner mobile": s.extra?.pg?.phone || "",
+      "Owner alternate mobile": s.extra?.pg?.alt || "",
+    },
+    family: ["Father", "Mother"].map((Relationship) => ({
+      Relationship,
+      Name:
+        Relationship === "Father"
+          ? s.family?.father_name
+          : s.family?.mother_name,
+      Mobile:
+        Relationship === "Father"
+          ? s.family?.father_phone
+          : s.family?.mother_phone,
+      Occupation:
+        Relationship === "Father"
+          ? s.family?.father_occupation
+          : s.family?.mother_occupation,
+    })),
+    id: s.id,
+    Name: s.full_name,
+    Mobile: s.phone || "",
+    Email: s.email || "",
+    Course: courses.find((c) => c.id === s.course_id)?.name || "",
+    Batch: batches.find((b) => b.id === s.batch_id)?.name || "",
+    Type: s.category || "",
+    Status: s.status === "on_hold" ? "On Hold" : s.status,
+    Joining: s.admission_date,
+    Fee: s.total_fee,
+    Location: s.address?.city || "",
+    State: s.address?.state || "",
+    Address: s.address?.line || "",
+    Gender: s.gender || "",
+    LinkedIn: s.linkedin || "",
+    Company: s.professional?.company || "",
+    "Date of birth": s.dob || "",
+    "Alternate mobile": s.alt_phone || "",
+    "Alternate email": s.alt_email || "",
+    "Marital status": s.marital_status || "",
+    "Training mode": s.training_mode,
+    locked: !!s.profile_verified_at,
+    education: education
+      .filter((e) => e.student_id === s.id)
+      .map(educationForm),
+    dailyAttendance: attendance
+      .filter((a) => a.student_id === s.id)
+      .map((a) => ({
+        Date: a.session_date,
+        Source: a.source,
+        Hours: (a.duration_minutes ?? 0) / 60,
+        Status: "Present",
+      })),
+  }));
+  d.masters.Course = [
+    ...new Set([...courses.map((c) => c.name), ...(d.masters.Course || [])]),
+  ];
+  const overrides: Row[] = d.students;
+  const ids = new Set(base.map((x) => x.id));
+  d.students = base.map((s) => {
+    const extra = overrides.find((x) => x.id === s.id) ?? {};
+    const ed: Row[] = extra.education ?? [];
+    const known = new Set(s.education.map((e: Row) => e.id));
+    return {
+      ...s,
+      ...extra,
+      Status: s.Status,
+      Fee: s.Fee,
+      Joining: s.Joining,
+      dailyAttendance: s.dailyAttendance,
+      education: [
+        ...s.education.map((e: Row) => ({
+          ...ed.find((r) => r.id === e.id),
+          ...e,
+        })),
+        ...ed.filter((e) => !known.has(e.id) && !e.synced),
+      ],
+      ...(s.Status === "On Hold" ? { lifecycle: "On hold" } : {}),
+    };
+  });
+  const paid = payments.map((p, i) => ({
+    id: p.id,
+    sid: p.student_id,
+    No: i + 1,
+    Amount: p.amount,
+    Mode: p.mode,
+    Date: p.paid_at.slice(0, 10),
+    Status: "Approved",
+    UTR: p.reference,
+  }));
+  d.payments = [...paid, ...d.payments];
+  d.mvReactivation = d.mvReactivation.map((r: Row) =>
+    ids.has(r.sid) &&
+    !d.students.some((s: Row) => s.id === r.sid && s.Status === "On Hold")
+      ? { ...r, Status: "Closed" }
+      : r,
+  );
+  const role = {
+    super_admin: "Super Admin",
+    admin: "Admin",
+    staff: "Staff",
+    student: "Student",
+  }[user.role];
+  const today = todayISO();
+  const [saveCatalog, saveLinks] = await Promise.all([
+    loadCatalog(db, role, d),
+    loadLinks(db, user, d, courses),
+  ]);
+  const saveFiles = await loadFiles(db, user, d);
+  const originals = new Map<string, Row>(
+    d.students.map((s: Row) => [s.id, structuredClone(s)]),
+  );
+  const view = student ? studentView(d, d.students[0], today) : { ...d };
+  if (!student && user.role !== "super_admin") {
+    view.audit = [];
+    view.vendors = [];
+  }
+  if (role === "Staff") {
+    for (const k of [
+      "payments",
+      "certificates",
+      "requests",
+      "portalItems",
+      "mvDailyAttendance",
+      "mvPlacementReports",
+      "mvReactivation",
+      "mvHistory",
+      "mvComplimentary",
+    ])
+      view[k] = d[k].filter((x: Row) => ids.has(x.sid));
+    view.registers = { ...d.registers, Tenant: [], "Staff & Payroll": [] };
+    view.globalDirectory = {};
+  }
+  async function save(input: Row) {
+    const changes: Write[] = [];
+    const transitions: { record: Student; hold: boolean }[] = [];
+    if (
+      !input ||
+      ![
+        "students",
+        "mvContent",
+        "mvReactivation",
+        "payments",
+        "requests",
+        "portalItems",
+        "mvPlacementReports",
+      ].every((k) => Array.isArray(input[k]))
+    )
+      return false;
+    if (student) {
+      if (input.students.length !== 1 || input.students[0]?.id !== id)
+        return false;
+      applyStudent(d, d.students[0], input, today);
+    } else {
+      if (
+        input.students.some((s: Row) => !ids.has(s.id)) ||
+        new Set(input.students.map((s: Row) => s.id)).size !== ids.size
+      )
+        return false;
+      if (role === "Staff") {
+        for (const k of [
+          "payments",
+          "certificates",
+          "requests",
+          "portalItems",
+          "mvDailyAttendance",
+          "mvPlacementReports",
+          "mvReactivation",
+          "mvHistory",
+          "mvComplimentary",
+        ]) {
+          input[k] = [
+            ...input[k].filter((x: Row) => ids.has(x.sid)),
+            ...d[k].filter((x: Row) => !ids.has(x.sid)),
+          ];
+        }
+        for (const k of ["Tenant", "Staff & Payroll"])
+          input.registers[k] = d.registers[k] ?? [];
+        input.globalDirectory = d.globalDirectory;
+      }
+      if (role !== "Super Admin") {
+        for (const r of d.mvContent) {
+          const changed = input.mvContent.find((x: Row) => x.id === r.id);
+          if (!changed || changed.removed !== r.removed) return false;
+          changed.progress = r.progress;
+        }
+        input.audit = d.audit;
+        input.vendors = d.vendors;
+        for (const k of [
+          "mvDeleteQueue",
+          "mvRequiredActivities",
+          "mvComplimentary",
+        ])
+          input[k] = d[k];
+      }
+      for (const record of students) {
+        const prev = d.students.find((x: Row) => x.id === record.id);
+        const next = input.students.find((x: Row) => x.id === record.id);
+        if (!next || prev.lifecycle === next.lifecycle) continue;
+        if (
+          role === "Staff" ||
+          (role !== "Super Admin" &&
+            [prev.lifecycle, next.lifecycle].includes("Terminated"))
+        )
+          return false;
+        if (next.lifecycle === "On hold" && record.status === "active")
+          transitions.push({ record, hold: true });
+        if (next.lifecycle === "Active" && record.status === "on_hold") {
+          if (record.extra?.hold && record.extra.hold.kind !== "admin")
+            return false;
+          transitions.push({ record, hold: false });
+        }
+      }
+      for (const key of Object.keys(input)) {
+        if (!["__proto__", "constructor", "prototype"].includes(key))
+          d[key] = input[key];
+      }
+    }
+    saveLinks(d, changes);
+    if (!student) {
+      saveCatalog(d, changes);
+      for (const a of d.mvDailyAttendance) {
+        if (
+          !ids.has(a.sid) ||
+          !["Biometric", "Zoom", "TeamViewer"].includes(a.Source) ||
+          !(Number(a.Hours) > 0 && Number(a.Hours) <= 24) ||
+          a.Date > today
+        )
+          continue;
+        if (
+          !attendance.some(
+            (x) =>
+              x.student_id === a.sid &&
+              x.session_date === a.Date &&
+              x.source === a.Source.toLowerCase(),
+          )
+        )
+          changes.push({
+            table: "attendance_records",
+            values: {
+              student_id: a.sid,
+              session_date: a.Date,
+              source: a.Source.toLowerCase(),
+              duration_minutes: Math.round(60 * a.Hours),
+              external_ref: "workspace",
+            },
+          });
+      }
+      d.mvDailyAttendance = d.mvDailyAttendance.filter(
+        (r: Row) => !ids.has(r.sid),
+      );
+    }
+    for (const s of d.students) {
+      const record = students.find((x) => x.id === s.id);
+      if (!record) continue;
+      profileChanges(
+        record,
+        originals.get(s.id)!,
+        s,
+        education,
+        changes,
+        user!.role === "admin" || user!.role === "super_admin",
+      );
+      for (const k of [
+        "Fee",
+        "Status",
+        "dailyAttendance",
+        "Joining",
+        "Hold reason",
+      ])
+        delete s[k];
+    }
+    const { files, clean } = await saveFiles(d);
+    // Keep ERP-owned values fresh on subsequent reads.
+    d.students = d.students.map((s: Row) => {
+      const original = base.find((x) => x.id === s.id);
+      if (!original) return s;
+      return Object.fromEntries(
+        Object.entries(s).filter(
+          ([k, v]) =>
+            k === "id" || JSON.stringify(original[k]) !== JSON.stringify(v),
+        ),
+      );
+    });
+    d.payments = d.payments.filter(
+      (p: Row) => !paid.some((x) => x.id === p.id),
+    );
+    d.students.push(...overrides.filter((x) => !ids.has(x.id)));
+    try {
+      const success = await persist(
+        user!,
+        revision,
+        d,
+        changes,
+        files,
+        transitions,
+      );
+      if (!success) await clean();
+      return success;
+    } catch (error) {
+      // A transport failure can occur after commit. Only remove files whose
+      // metadata is confirmed absent by a subsequent service read.
+      if (files.length) {
+        const uploaded = files
+          .filter((f) => f.action === "upload")
+          .map((f) => f.id);
+        if (
+          uploaded.length &&
+          !(
+            await getServiceStore().select("student_documents", {
+              in: { id: uploaded },
+            })
+          ).length
+        )
+          await clean();
+      }
+      throw error;
+    }
+  }
+  return { view, role, revision, save };
+}

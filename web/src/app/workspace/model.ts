@@ -1,0 +1,229 @@
+// The supplied form builder uses display labels as dynamic JSON keys.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type Row = Record<string, any>;
+export const collections =
+  "students collegeDirectory instituteCourseMasterV1 leads payments trainers staff requests certificates audit vendors portalItems mvContent mvReactivation mvDailyAttendance mvPlacementReports mvComplimentary mvHistory".split(
+    " ",
+  );
+export function empty(): Row {
+  return {
+    ...Object.fromEntries(collections.map((k) => [k, []])),
+    masters: {},
+    registers: {},
+    realisticSeed2026: true,
+    completeFieldSeedV3: true,
+    linkedSeedV1: true,
+    collegeLinkV2: true,
+  };
+}
+export function matches(r: Row, s: Row, payments: Row[], today: string) {
+  if (r.removed || r.hold || r.start > today || (r.end && r.end < today))
+    return false;
+  if (r.target === "All students") return true;
+  if (r.target === "Fees pending")
+    return (
+      s.Fee >
+      payments
+        .filter((x) => x.sid === s.id && x.Status === "Approved")
+        .reduce((sum, x) => sum + Number(x.Amount), 0)
+    );
+  const ed: Row[] = s.education || [];
+  const fields: Record<string, unknown[]> = {
+    "Student type": [s.Type, s["Student type"]],
+    Branch: ed.map((e) => e.Branch),
+    College: ed.map((e) => e.Institute),
+    Company: [
+      s.Company,
+      s["Placed company"],
+      ...(s.professional || []).map((e: Row) => e.Company),
+    ],
+    Course: [s.Course],
+    Batch: [s.Batch],
+    "Passed-out year": ed.map((e) => e["Passing year"]),
+    "Placement status": [s["Placement status"]],
+    "Student status": [s.Status],
+    "Individual students": [s.id],
+  };
+  return fields[r.target]?.some((x) => x && r.values.includes(String(x)));
+}
+const personal =
+  "Native place|District|Name|Mobile|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
+    "|",
+  );
+const ownLists = [
+  "payments",
+  "requests",
+  "certificates",
+  "portalItems",
+  "mvReactivation",
+  "mvPlacementReports",
+  "mvDailyAttendance",
+  "mvComplimentary",
+  "mvHistory",
+];
+function eligible(d: Row, s: Row) {
+  const y = Number(
+    s.education?.find((x: Row) => x.Level === "UG")?.["Passing year"],
+  );
+  return (
+    (!d["Maximum UG passing year"] ||
+      (y > 1900 && y <= Number(d["Maximum UG passing year"]))) &&
+    (d.Audience !== "Eligible students only" ||
+      (Number(s.Hours || s["Training hours"] || 0) >= 250 &&
+        Number(s.Attendance || 0) >= 50))
+  );
+}
+export function studentView(d: Row, s: Row, today: string) {
+  const view = empty();
+  view.students = [s];
+  view.learning = (d.learning || []).filter(
+    (x: Row) => !x.Course || x.Course === s.Course,
+  );
+  if (d.basicVideos)
+    view.basicVideos = d.basicVideos
+      .filter(
+        (v: Row) =>
+          v.active &&
+          (v.scope === "All Students" ||
+            v.targets.includes(
+              v.scope === "Course"
+                ? s.Course
+                : v.scope === "Batch"
+                  ? s.Batch
+                  : v.scope === "Student Type"
+                    ? s["Student type"] || "Normal"
+                    : s.id,
+            )),
+      )
+      .map((v: Row) => ({ ...v, scope: "All Students", targets: [] }));
+  view.sharedDrives = (d.sharedDrives || [])
+    .filter((x: Row) => eligible(x, s))
+    .map((x: Row) => ({ ...x, responses: { [s.id]: x.responses[s.id] } }));
+  for (const k of ownLists) view[k] = d[k].filter((x: Row) => x.sid === s.id);
+  for (const k of [
+    "earningRules",
+    "certificateTypes",
+    "mvRequiredActivities",
+    "instituteCourseMasterV1",
+  ])
+    if (d[k]) view[k] = d[k];
+  view.mvContent = d.mvContent
+    .filter((r: Row) => matches(r, s, d.payments, today))
+    .map((r: Row) => ({
+      ...r,
+      history: [],
+      target: "All students",
+      values: [],
+      progress: { [s.id]: r.progress[s.id] },
+    }));
+  return view;
+}
+export function applyStudent(d: Row, s: Row, input: Row, today: string) {
+  const id = s.id,
+    now = new Date().toISOString();
+  const current = studentView(d, s, today);
+  for (const item of current.mvContent) {
+    const p = input.mvContent.find((r: Row) => r.id === item.id)?.progress?.[
+      id
+    ];
+    if (!p?.viewed) continue;
+    const r = d.mvContent.find((r: Row) => r.id === item.id);
+    const progress = (r.progress[id] ??= { viewed: now });
+    if (p.completed) progress.completed ??= now;
+  }
+  if (/hold/i.test(s.Status)) {
+    for (const r of input.mvReactivation.slice(current.mvReactivation.length)) {
+      if (typeof r.reason === "string" && r.reason.trim())
+        d.mvReactivation.push({
+          sid: id,
+          reason: r.reason,
+          at: now,
+          Status: "Pending",
+        });
+    }
+  }
+  for (const k of [
+    "requests",
+    "payments",
+    "portalItems",
+    "mvPlacementReports",
+  ]) {
+    for (const x of input[k].slice(current[k].length)) {
+      if (
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          x.id,
+        ) ||
+        d[k].some((r: Row) => r.id === x.id)
+      )
+        continue;
+      if (k === "payments" && !(Number(x.Amount) > 0)) continue;
+      d[k].push({
+        ...x,
+        sid: id,
+        Status: k === "payments" ? "Pending staff" : "Pending",
+        reward: 0,
+        submittedAt: now,
+      });
+    }
+  }
+  const profile = input.students[0];
+  for (const k of ["learningProgress", "basicProgress"])
+    if (profile?.[k]) s[k] = profile[k];
+  for (const drive of current.sharedDrives) {
+    const r = input.sharedDrives?.find((x: Row) => x.id === drive.id)
+      ?.responses?.[id];
+    if (
+      !r ||
+      drive.closed ||
+      !(Date.now() < Date.parse(drive["Application deadline"] + "+05:30"))
+    )
+      continue;
+    const old = drive.responses[id];
+    const target = d.sharedDrives.find((x: Row) => x.id === drive.id);
+    if (old?.value === "Withdrawn" || old?.value === r.value) continue;
+    if (old?.value === "Interested") {
+      if (r.value === "Withdrawn" && r.withdrawalReason?.trim())
+        target.responses[id] = {
+          ...old,
+          value: r.value,
+          withdrawalReason: r.withdrawalReason,
+          withdrawnAt: now,
+        };
+    } else if (r.value === "Not Interested")
+      target.responses[id] = { value: r.value, at: now };
+    else if (
+      r.value === "Interested" &&
+      r.email &&
+      r.mobile &&
+      [s.Email, s["Alternate email"]].includes(r.email) &&
+      [s.Mobile, s["Alternate mobile"]].includes(r.mobile)
+    ) {
+      const resume = current.portalItems.find(
+        (x: Row) => x.kind === "Resume" && x.file && x.id === r.resumeId,
+      );
+      if (resume)
+        target.responses[id] = {
+          value: r.value,
+          at: now,
+          mobile: r.mobile,
+          email: r.email,
+          resumeId: resume.id,
+          resumeName: resume.filename,
+        };
+    }
+  }
+  if (!s.locked && profile?.id === id) {
+    for (const key of ["Government ID", "Profile photo"]) {
+      const f = profile.identityDocs?.[key];
+      if (f?.data && f.data !== s.identityDocs?.[key]?.data)
+        (s.identityDocs ??= {})[key] = {
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          data: f.data,
+          status: "Pending",
+        };
+    }
+    for (const k of personal) if (Object.hasOwn(profile, k)) s[k] = profile[k];
+  }
+}

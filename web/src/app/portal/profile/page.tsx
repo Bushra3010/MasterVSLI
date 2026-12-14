@@ -34,7 +34,7 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
     // TPO / HOD contacts this student shared (Education tab).
     getServiceStore().select<CollegeSubmission>("college_submissions", { order: { column: "created_at", ascending: false } })
       .catch(() => [] as CollegeSubmission[]),
-    read.profile(s.studentId).then((x) => read.list<CourseModule>("course_modules", { eq: { course_id: x?.student.course_id ?? "" } })).catch(() => [] as CourseModule[]),
+    read.profile(s.studentId).then((x) => x?.student.course_id ? read.list<CourseModule>("course_modules", { eq: { course_id: x.student.course_id } }) : []).catch(() => [] as CourseModule[]),
     read.list<ModuleProgress>("module_progress", { eq: { student_id: s.studentId } }).catch(() => [] as ModuleProgress[]),
   ]);
   if (!p) return <p>Profile not found.</p>;

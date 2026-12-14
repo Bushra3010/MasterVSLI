@@ -1,0 +1,198 @@
+// Run with node --experimental-strip-types --test scripts/workspace.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  empty,
+  studentView,
+  applyStudent,
+  matches,
+} from "../src/app/workspace/model.ts";
+
+const today = "2026-12-14";
+function setup() {
+  const db = empty();
+  const me = {
+    id: "s1",
+    Name: "A",
+    Fee: 400,
+    Course: "DV",
+    Status: "On Hold",
+    locked: true,
+    education: [{ Branch: "ECE" }],
+  };
+  db.students = [me, { id: "s2", Name: "B" }];
+  db.mvContent = [
+    {
+      id: "a",
+      title: "Workshop",
+      target: "Course",
+      values: ["DV"],
+      progress: { s2: { viewed: today } },
+      start: today,
+      end: today,
+    },
+    { id: "b", target: "Individual students", values: ["s2"], progress: {} },
+  ];
+  db.requests = [{ sid: "s2", Reason: "private" }];
+  return { db, me, input: structuredClone(studentView(db, me, today)) };
+}
+test("student receives only their own information and active content", () => {
+  const { input } = setup();
+  assert.equal(input.students.length, 1);
+  assert.equal(input.requests.length, 0);
+  assert.deepEqual(
+    input.mvContent.map((r) => r.id),
+    ["a"],
+  );
+  assert(!JSON.stringify(input).includes("s2"));
+});
+test("endpoints are inclusive and hold, removal, schedule and expiry hide content", () => {
+  const { db, me } = setup();
+  const item = db.mvContent[0];
+  assert(matches(item, me, [], today));
+  for (const patch of [
+    { hold: today },
+    { removed: true },
+    { start: "2026-12-15" },
+    { end: "2026-12-13" },
+  ])
+    assert(!matches({ ...item, ...patch }, me, [], today));
+  assert(matches({ target: "Branch", values: ["ECE"] }, me, [], today));
+  assert(
+    !matches(
+      { target: "Fees pending" },
+      me,
+      [{ sid: me.id, Status: "Approved", Amount: 400 }],
+      today,
+    ),
+  );
+});
+test("student completion and reactivation cannot change approvals or another account", () => {
+  const { db, me, input } = setup();
+  input.mvContent[0].progress.s1 = { viewed: "fake", completed: "fake" };
+  input.mvContent.push({ id: "b", progress: { s1: { viewed: "fake" } } });
+  input.students[0].Name = "changed";
+  input.mvReactivation.push({
+    sid: "s2",
+    Status: "Approved",
+    reason: "Please review",
+  });
+  input.payments.push({
+    id: "328a039b-978f-44d2-b061-77dbeaca5e2b",
+    sid: "s2",
+    Status: "Approved",
+    Amount: 300,
+  });
+  applyStudent(db, me, input, today);
+  assert.equal(me.Name, "A");
+  assert.equal(db.mvReactivation[0].Status, "Pending");
+  assert.equal(db.mvReactivation[0].sid, me.id);
+  assert.equal(db.payments[0].Status, "Pending staff");
+  assert.equal(db.payments[0].sid, me.id);
+  assert(db.mvContent[0].progress.s1.completed);
+  assert.notEqual(db.mvContent[0].progress.s1.completed, "fake");
+  assert.equal(db.mvContent[0].progress.s2.viewed, today);
+  assert.deepEqual(db.mvContent[1].progress, {});
+});
+
+import { loadCatalog } from "../src/app/workspace/catalog.ts";
+import {
+  profileChanges,
+  educationForm,
+} from "../src/app/workspace/profile-sync.ts";
+import { loadLinks } from "../src/app/workspace/links.ts";
+
+test("no-op save preserves existing lead stages, empty strings and staff data", async () => {
+  const rows = {
+    leads: [
+      {
+        id: "lead-1",
+        stage: "interested",
+        full_name: "QA",
+        course_code: "",
+        student_id: "old-student",
+      },
+    ],
+    staff: [
+      {
+        id: "staff-1",
+        full_name: "Teacher",
+        phone: "",
+        designation: "Trainer",
+      },
+    ],
+  };
+  const db = { select: async (table) => structuredClone(rows[table] || []) };
+  const d = empty(),
+    save = await loadCatalog(db, "Admin", d),
+    writes = [];
+  save(d, writes);
+  assert.deepEqual(writes, []);
+  d.leads[0].Location = "Mysore";
+  save(d, writes);
+  assert.deepEqual(writes, [
+    { table: "leads", where: { id: "lead-1" }, values: { city: "Mysore" } },
+  ]);
+});
+test("core profile fields are scoped by student and do not overwrite unrelated education rows", () => {
+  const record = {
+    id: "s",
+    address: { state: "KA" },
+    family: {},
+    updated_at: "2026-01-01",
+  };
+  const ed = {
+    id: "row",
+    student_id: "s",
+    institution: "A",
+    level: "UG",
+    stream: "ECE",
+  };
+  const original = {
+    Name: "Name",
+    Location: "Mysore",
+    education: [educationForm(ed)],
+  };
+  const changed = structuredClone(original);
+  changed.Location = "Bengaluru";
+  changed.education[0].Branch = "EE";
+  changed.user_id = "cannot set";
+  const writes = [];
+  profileChanges(record, original, changed, [ed], writes, false);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0].where, { id: "row", student_id: "s" });
+  assert.deepEqual(writes[0].values, { stream: "EE" });
+  assert.equal(writes[1].values.address.city, "Bengaluru");
+  assert.equal(writes[1].values.address.state, "KA");
+  assert(!("user_id" in writes[1].values));
+});
+test("course progress and placement responses write only the signed-in student", async () => {
+  const d = empty();
+  d.students = [{ id: "s", Course: "DV" }];
+  const rows = {
+    course_modules: [
+      { id: "m", course_id: "c", name: "Topic", total_videos: 5 },
+    ],
+    placement_drives: [
+      { id: "d", company: "QA", job_role: "Role", status: "open" },
+    ],
+  };
+  const save = await loadLinks(
+    { select: async (t) => rows[t] || [] },
+    { role: "student", studentId: "s" },
+    d,
+    [{ id: "c", name: "DV" }],
+  );
+  d.students[0].learningProgress = { m: { count: 2 } };
+  d.sharedDrives[0].responses = {
+    s: { value: "Not Interested" },
+    other: { value: "Interested" },
+  };
+  const writes = [];
+  save(d, writes);
+  assert.deepEqual(
+    writes.map((x) => x.table),
+    ["module_progress", "drive_responses"],
+  );
+  assert(writes.every((x) => x.values.student_id === "s"));
+});
