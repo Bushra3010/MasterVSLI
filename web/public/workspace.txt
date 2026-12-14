@@ -286,7 +286,17 @@ if(tab==='Attendance'){m.insertAdjacentHTML('beforeend',panel('Recent attendance
 };
 function portalRequest(kind){if(role!=='Student')return;modal('<h3>'+E(kind)+'</h3><form onsubmit="event.preventDefault();savePortalRequest(this)"><input type=hidden name=Kind value="'+E(kind)+'"><label>Subject<input name=Subject required></label><label>Details<textarea name=Details required></textarea></label><button class=primary>Submit request</button></form>')}
 function savePortalRequest(f){if(role!=='Student')return;let o=Object.fromEntries(new FormData(f));D.requests.push({id:id(),sid,Reason:o.Kind+': '+o.Subject+' — '+o.Details,Kind:o.Kind,Date:today(),Status:'Pending'});save('Student request submitted');$('dlg').close();draw()}
-const portalDecide=decide;decide=function(i,yes){let r=D.requests.find(x=>x.id===i);if(!r?.Kind)return portalDecide(i,yes);if(!admin()||r.Status!=='Pending')return;r.Status=yes?'Approved':'Rejected';save('Request decision '+i);draw()};
+// Keep subsequent saves in this tab consistent with server-side decisions.
+const reflectDecision=r=>{
+ const s=D.students.find(x=>x.id===r.sid);
+ if(!s)return;
+ if(r.Kind==='Profile correction'&&r.Status==='Approved')s.locked=false;
+ if(r.Kind==='Access'){
+   const access=s.accessRows?.find(x=>x.Name===r.accessName);
+   if(access)access.Status=r.Status;
+ }
+};
+const portalDecide=decide;decide=function(i,yes){let r=D.requests.find(x=>x.id===i);if(!r?.Kind)return portalDecide(i,yes);if(!admin()||r.Status!=='Pending')return;r.Status=yes?'Approved':'Rejected';reflectDecision(r);save('Request decision '+i);draw()};
 draw();
 const portalPlusDraw=draw;
 D.portalItems ||= [];
@@ -537,7 +547,7 @@ const badge=v=>`<span class="mv360badge ${/reject|overdue|suspend|terminated/i.t
 const link=s=>B(s.Name,`mv360Open('${s.id}')`);const items=(i)=>groups().flatMap(([g,a])=>a.filter(x=>!i||x.sid===i).map(x=>({g,x})));
 const category=(g,x)=>x.er?'Reward':x.kind?.includes('Certificate')?'Certificate request':g;
 function queue(i,only=false,filter=()=>true){return grid(['Category','Student / owner','Request / activity','Status','Applied date & time','Decision date & time','Action'],items(i).filter(r=>filter(r)&&(!only||open(r.x))).map(({g,x})=>[E(category(g,x)),E(D.students.find(s=>s.id===x.sid)?.Name||x.Owner||'—'),E(x.kind||x.Reason||x.Type||x['Document / Task']|| (g==='Payment'?money(x.Amount):g)),badge(status(x)),E(x.appliedAt?fmt(x.appliedAt):x.Date||'Not recorded'),E(fmt(x.decidedAt)+(x.decidedBy?' · '+x.decidedBy:'')),office()&&open(x)?g==='Payment'?B('Open payment queue',"go('Payment verification')"):g==='Profile / portal request'?B('Approve',`mv360Decide('${x.id}',true)`)+B('Reject',`mv360Decide('${x.id}',false)`):g==='Portal activity'?(x.er?B('Open rewards queue',"mv360Rewards()") : admin()?B('Review',`plusReview('${x.id}')`):'Admin review'):B('Open tasks',"go('Documents & Tasks')"):'—']));}
-window.mv360Decide=(i,yes)=>{if(!office())return;let r=D.requests.find(x=>x.id===i);if(!r||!open(r))return;r.Status=yes?'Approved':'Rejected';if(yes&&r.Kind==='Profile correction'){let s=D.students.find(s=>s.id===r.sid);if(s)s.locked=false;}save('Request decision '+i);draw()};
+window.mv360Decide=(i,yes)=>{if(!office())return;let r=D.requests.find(x=>x.id===i);if(!r||!open(r))return;r.Status=yes?'Approved':'Rejected';reflectDecision(r);save('Request decision '+i);draw()};
 window.mv360Rewards=()=>{if(!office())return;page='Student';tab='Rewards';draw();$('main').innerHTML=panel('Office reward approval',erRows(true));};
 window.mv360Open=i=>{sid=i;page='Student';tab='360 Summary';draw()};window.mv360Life=async (v)=>{if(!office())return;if(v==='On hold'&&(!await erpDialog.confirm('Place this student on hold?')||!await erpDialog.confirm('Confirm again: put student on hold?'))){draw();return}const st=student(), prior=life(st);if(v===prior)return;if(v==='Terminated'||prior==='Terminated'){if(role!=='Super Admin'){alert('Super Admin approval is required for termination or reinstatement.');draw();return}}if(v==='Suspended'||v==='Terminated'||prior==='Suspended'||prior==='Terminated'){const reason=await erpDialog.prompt('Document the verified violation or reinstatement reason and evidence reference:');if(!reason||!reason.trim()){draw();return}if(!await erpDialog.confirm('Confirm '+prior+' → '+v+'?')||!await erpDialog.confirm('Final confirmation: '+v+'?')){draw();return}st.history||=[];st.history.push({Date:new Date().toISOString(),Activity:prior+' → '+v,Reason:reason.trim(),Role:role});}st.lifecycle=v;st.Status=v;save('Student lifecycle '+v);draw()};
 window.mv360Role=(r)=>{if(!r)return;role=r;page=r==='Student'?'Student':'Dashboard';tab=r==='Student'?'360 Summary':'Personal';draw()};

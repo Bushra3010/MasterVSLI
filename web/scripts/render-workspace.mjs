@@ -205,6 +205,20 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       /NaN|Invalid Date/,
     );
   }
+  if (role === "Admin") {
+    app.eval(`{
+      const s=student();
+      s.locked=true;
+      s.accessRows=[{Name:'Online Group',Status:'Pending'}];
+      D.requests.push({id:'unlockQA',sid:s.id,Kind:'Profile correction',Status:'Pending'},
+        {id:'accessQA',sid:s.id,Kind:'Access',accessName:'Online Group',Status:'Pending'});
+      decide('unlockQA',true);
+      decide('accessQA',true);
+      save('Subsequent office save');
+    }`);
+    assert.equal(app.eval("student().locked"), false);
+    assert.equal(app.eval("student().accessRows[0].Status"), "Approved");
+  }
   const empty = { id: "empty", Joining: "2024-01-01", attendanceRows: [] };
   assert.doesNotMatch(app.eval("attendanceScreen")(empty), /daycell present/);
   assert.equal(empty.attendanceSessions, undefined);
