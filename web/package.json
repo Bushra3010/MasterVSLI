@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "preview": "export XDG_CONFIG_HOME=$HOME/.config/mastervlsi; opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "export XDG_CONFIG_HOME=$HOME/.config/mastervlsi; opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "deploy": "export XDG_CONFIG_HOME=$HOME/.config/mastervlsi; opennextjs-cloudflare build && node scripts/worker-public-env.mjs && opennextjs-cloudflare deploy",
     "cf-typegen": "export XDG_CONFIG_HOME=$HOME/.config/mastervlsi; wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "postinstall": "node scripts/patch-opennext-cookie.mjs"
   },
