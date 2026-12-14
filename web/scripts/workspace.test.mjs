@@ -196,3 +196,43 @@ test("course progress and placement responses write only the signed-in student",
   );
   assert(writes.every((x) => x.values.student_id === "s"));
 });
+
+import {
+  trainingPath,
+  trainingUploads,
+} from "../src/app/workspace/training.ts";
+test("training uploads use private paths, reject unauthorized writes and never persist base64", async () => {
+  const key = crypto.randomUUID() + ".pdf";
+  const fixture = () => ({
+    basicVideos: [
+      {
+        kind: "PDF",
+        mediaKey: key,
+        mediaData: "data:application/pdf;base64,JVBERi0=",
+      },
+    ],
+  });
+  assert.equal(trainingPath("../../other.pdf"), "");
+  assert.throws(() => trainingUploads(new Set(), fixture(), false));
+  const payload = fixture();
+  const uploads = trainingUploads(new Set(), payload, true);
+  assert.equal(uploads[0].path, "training/" + key);
+  assert.equal(await uploads[0].file.text(), "%PDF-");
+  assert.ok(!("mediaData" in payload.basicVideos[0]));
+  assert.deepEqual(trainingUploads(new Set([key]), payload, false), []);
+});
+test("only assigned active training is included for student playback", () => {
+  const db = empty(),
+    me = { id: "s", Course: "DV" };
+  db.basicVideos = ["DV", "Other"].map((course) => ({
+    active: true,
+    scope: "Course",
+    targets: [course],
+    title: course,
+  }));
+  db.basicVideos.push({ ...db.basicVideos[0], active: false });
+  assert.deepEqual(
+    studentView(db, me, today).basicVideos.map((x) => x.title),
+    ["DV"],
+  );
+});

@@ -1,3 +1,4 @@
+import { trainingPath } from "./training";
 import "server-only";
 import { loadFiles } from "./files";
 import { loadCatalog, type Write } from "./catalog";
@@ -213,6 +214,11 @@ export async function workspace() {
     Type: s.category || "",
     Status: s.status === "on_hold" ? "On Hold" : s.status,
     Joining: s.admission_date,
+    validityEnd: s.validity_end || "",
+    "Validity months": courses.find((c) => c.id === s.course_id)
+      ?.validity_months,
+    "Course duration": courses.find((c) => c.id === s.course_id)
+      ?.duration_months,
     Fee: s.total_fee,
     Location: s.address?.city || "",
     State: s.address?.state || "",
@@ -224,11 +230,27 @@ export async function workspace() {
     "Alternate mobile": s.alt_phone || "",
     "Alternate email": s.alt_email || "",
     "Marital status": s.marital_status || "",
-    "Training mode": s.training_mode,
+    "Training mode":
+      s.training_mode?.replace(/^./, (c) => c.toUpperCase()) || "",
     locked: !!s.profile_verified_at,
     education: education
       .filter((e) => e.student_id === s.id)
       .map(educationForm),
+    attendanceRows: ["Biometric", "Zoom", "TeamViewer"].map((Source) => {
+      const sessions = attendance.filter(
+        (a) => a.student_id === s.id && a.source === Source.toLowerCase(),
+      );
+      return {
+        Source,
+        Sessions: sessions.length,
+        Attended: sessions.length,
+        Hours: Number(
+          (
+            sessions.reduce((sum, a) => sum + (a.duration_minutes || 0), 0) / 60
+          ).toFixed(2),
+        ),
+      };
+    }),
     dailyAttendance: attendance
       .filter((a) => a.student_id === s.id)
       .map((a) => ({
@@ -253,6 +275,7 @@ export async function workspace() {
       Status: s.Status,
       Fee: s.Fee,
       Joining: s.Joining,
+      validityEnd: s.validityEnd,
       dailyAttendance: s.dailyAttendance,
       education: [
         ...s.education.map((e: Row) => ({
@@ -316,6 +339,21 @@ export async function workspace() {
       view[k] = d[k].filter((x: Row) => ids.has(x.sid));
     view.registers = { ...d.registers, Tenant: [], "Staff & Payroll": [] };
     view.globalDirectory = {};
+  }
+  // Sign only resources visible to this session. Never persist a signed link.
+  const paths = (view.basicVideos || [])
+    .map((v: Row) => trainingPath(v.mediaKey))
+    .filter(Boolean);
+  if (!user.demo && paths.length) {
+    const { data, error } = await supabaseAdmin()
+      .storage.from("student-docs")
+      .createSignedUrls(paths, 3600);
+    if (error) throw error;
+    view.trainingLinks = Object.fromEntries(
+      (data || [])
+        .filter((x) => x.path && x.signedUrl)
+        .map((x) => [x.path!.slice(9), x.signedUrl]),
+    );
   }
   async function save(input: Row) {
     const changes: Write[] = [];
@@ -398,7 +436,15 @@ export async function workspace() {
         }
       }
       for (const key of Object.keys(input)) {
-        if (!["__proto__", "constructor", "prototype"].includes(key))
+        if (
+          ![
+            "__proto__",
+            "constructor",
+            "prototype",
+            "demoMode",
+            "trainingLinks",
+          ].includes(key)
+        )
           d[key] = input[key];
       }
     }
@@ -503,5 +549,6 @@ export async function workspace() {
       throw error;
     }
   }
+  view.demoMode = user.demo;
   return { view, role, revision, save };
 }

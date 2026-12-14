@@ -1,3 +1,4 @@
+import { trainingUploads } from "./training";
 import {
   ALLOWED_TYPES,
   putFile,
@@ -89,9 +90,18 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
   }
   d.portalItems = [...portal.values()];
   const issued = new Set(d.certificates.map((x: Row) => x.id));
+  const existingMedia = new Set<string>(
+    [...(d.basicVideos || []), ...(d.basicHistory || [])]
+      .map((v) => v.mediaKey)
+      .filter(Boolean),
+  );
   return async (input: Row) => {
     const files: Row[] = [],
-      uploads: { path: string; file: File }[] = [];
+      uploads = trainingUploads(
+        existingMedia,
+        input,
+        user.role === "admin" || user.role === "super_admin",
+      );
     function upload(
       sid: string,
       id: string,

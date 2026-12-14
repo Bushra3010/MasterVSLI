@@ -30,7 +30,12 @@ function boot(role, data) {
         w.HTMLCanvasElement.prototype.getContext = () => ({
           measureText: () => ({ width: 0 }),
         });
-        w.HTMLDialogElement.prototype.close = () => {};
+        w.HTMLDialogElement.prototype.showModal = function () {
+          this.open = true;
+        };
+        w.HTMLDialogElement.prototype.close = function () {
+          this.open = false;
+        };
         Object.assign(w, {
           structuredClone,
           ResizeObserver: class {
@@ -54,33 +59,67 @@ assert.equal(
   createHash("sha256").update(html).digest("hex"),
   "c25784eaa0a55111da444ecf27a754b3474cddfc1e9963d7b1cdf620bdbfbf67",
 );
+// The client’s inline handlers shadow the global helper with button.form.
+html = html
+  .replaceAll("`form('Publish learning'", "`window.form('Publish learning'")
+  .replaceAll("`form('HR feedback'", "`window.form('HR feedback'");
+// The original editor is inline, while its video handler looks in an empty dialog.
+html = html
+  .replaceAll(
+    "$('dlg').querySelector('form')",
+    "$('inlineEditor').querySelector('form')",
+  )
+  .replaceAll("f.Scope.value", "f.elements.namedItem('Scope').value")
+  .replaceAll("f.Targets.", "f.elements.namedItem('Targets').");
 const ref = boot("Super Admin", {});
 html = current;
 for (const role of ["Super Admin", "Admin", "Student"]) {
   ref.mv360Role(role);
   const data = ref.eval("D");
   const app = boot(role, data);
+  assert.equal(
+    app.eval("expiry({validityEnd:'2027-01-30',mvExtensionDays:3})"),
+    "2027-02-02",
+  );
+  assert.equal(
+    app.document.documentElement.classList.contains("demoMode"),
+    false,
+  );
+  const buttons = (w) =>
+    [...w.document.querySelectorAll("#side button")].map((e) =>
+      e.textContent.trim(),
+    );
+  const menu = buttons(ref);
+  assert.deepEqual(buttons(app), menu);
+  console.log(role, menu.length, "sidebar entries");
   let count = 0,
     total = 0;
   for (const [page, tab] of [
+    ...menu.map((n) => [n, null]),
     ...ref.eval("sections.concat(extraPages)").map((t) => ["Student", t]),
     ...(role === "Student"
       ? []
       : ref.eval("officePages").map((p) => [p, "Personal"])),
   ]) {
     function get(w) {
-      w.eval(
-        "page=" +
-          JSON.stringify(page) +
-          ";tab=" +
-          JSON.stringify(tab) +
-          ";draw()",
-      );
-      return [
-        ...w.document.querySelectorAll(
-          "#main input,#main select,#main textarea",
-        ),
-      ].map((e) => [
+      if (tab === null) {
+        const button = [...w.document.querySelectorAll("#side button")].find(
+          (b) => b.textContent.trim() === page,
+        );
+        assert.ok(button, page);
+        button.click();
+      } else
+        w.eval(
+          "page=" +
+            JSON.stringify(page) +
+            ";tab=" +
+            JSON.stringify(tab) +
+            ";draw()",
+        );
+      return controls(w.document.querySelector("#main"));
+    }
+    function controls(root) {
+      return [...root.querySelectorAll("input,select,textarea")].map((e) => [
         e.tagName,
         e.type,
         e.name,
@@ -92,6 +131,9 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         e.pattern,
         e.accept,
         e.min,
+        e.multiple,
+        e.labels?.[0]?.firstChild?.nodeValue?.trim(),
+        e.options ? [...e.options].map((o) => o.textContent.trim()) : null,
         e.max,
       ]);
     }
@@ -100,6 +142,52 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     total += a.length;
     assert.deepEqual(b, a, [role, page, tab].join(" / "));
     count++;
+    if (tab === null && role !== "Student") {
+      const actions = (w) =>
+        [...w.document.querySelectorAll("button")].filter((b) =>
+          b.textContent.trim().startsWith("+ "),
+        );
+      if (
+        page === "Student" &&
+        !actions(ref).length &&
+        actions(app)[0]?.textContent === "+ Admission"
+      ) {
+        ref.newStudent();
+        actions(app)[0].click();
+        assert.deepEqual(
+          controls(app.document.querySelector("#inlineEditor")),
+          controls(ref.document.querySelector("#inlineEditor")),
+        );
+        for (const w of [app, ref]) w.document.querySelector("#dlg").close();
+        continue;
+      }
+      assert.deepEqual(
+        actions(app).map((x) => x.textContent),
+        actions(ref).map((x) => x.textContent),
+        page,
+      );
+      for (const [i, btn] of actions(ref).entries()) {
+        function open(w, b) {
+          b.click();
+          const modal = w.document.querySelector("#dlg");
+          const result = controls(
+            w.document.querySelector("#inlineEditor") ||
+              (modal?.open ? modal : w.document.querySelector("#main")),
+          );
+          modal?.close();
+          return result;
+        }
+        const expected = open(ref, btn),
+          actual = open(app, actions(app)[i]);
+        // Production uploads replace the prototype's tab-only media.
+        for (const field of expected)
+          if (field[2] === "Video" && field[12] === "Local video or PDF (demo)")
+            field[12] = "Local video or PDF (up to 5 MB)";
+        assert.deepEqual(actual, expected, page + " " + btn.textContent);
+        total += expected.length;
+        count++;
+      }
+    }
   }
   console.log(role, count, total);
   await new Promise((resolve) => setImmediate(resolve));
