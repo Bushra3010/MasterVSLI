@@ -121,7 +121,11 @@ profile=function(){let s=student(),h=priorProfile(),n=h.lastIndexOf('</nav>')+6;
 function expiry(s){
  const d=new Date(s.validityEnd||s.Joining);
  if(isNaN(d)||(!s.validityEnd&&!s['Validity months']))return '';
- if(!s.validityEnd)d.setUTCMonth(d.getUTCMonth()+Number(s['Validity months']));
+ if(!s.validityEnd){
+   const day=d.getUTCDate();
+   d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+Number(s['Validity months']));
+   d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));
+ }
  d.setUTCDate(d.getUTCDate()+Number(s.mvExtensionDays||0));
  return isNaN(d)?'':d.toISOString().slice(0,10)
 }
@@ -181,7 +185,11 @@ function dayAdd(d,n){let x=new Date(d+'T12:00:00');if(isNaN(x))return '';x.setDa
 function feeData(s){let a=D.payments.filter(p=>p.sid===s.id),approved=a.filter(p=>p.Status==='Approved'),paid=approved.reduce((n,p)=>n+Number(p.Amount),0),pending=a.filter(p=>['Pending staff','Staff verified'].includes(p.Status)).reduce((n,p)=>n+Number(p.Amount),0),start=s['First installment date']||approved.map(p=>p.Date).filter(Boolean).sort()[0]||s.Joining,parts=s.Installments==='2'?[.5,.5]:[.5,.25,.25],days=s.Installments==='2'?[0,29]:[0,29,44];let cumulative=0;let rows=parts.map((part,i)=>{let amount=Math.round(Number(s.Fee||0)*part),due=dayAdd(start,days[i]),remaining=Math.max(0,Math.min(amount,cumulative+amount-paid));cumulative+=amount;return {i:i+1,amount,due,remaining,status:!remaining?'Paid':due<today()?'Overdue':'Pending'}});return {paid,pending,rows,start,balance:Math.max(0,Number(s.Fee||0)-paid)}}
 function admissionInfo(s){return panel('Admission & training details',grid(['Course','Course type','Batch','Mode','Admission date','Handled by','Office contact','Installments','Mandatory period','Complementary period','Valid until'],[[s.Course,s['Course type'],s.Batch,s['Training mode'],s.Joining,s['Admission handled by'],s['Office mobile'],s.Installments,s['Mandatory months']+' months',s['Complementary months']+' months',expiry(s)].map(E)])+(office()?B('Edit admission settings','editAdmissionExtra()'):''))}
 function editAdmissionExtra(){let s=student();form('Admission settings',['Course','Course type','Batch','Training mode','Joining','Admission handled by','Office mobile','First installment date','Mandatory months','Complementary months'].map(k=>field(k,s[k],k==='Joining'||k==='First installment date'?'date':k.includes('months')?'number':'text')).join('')+selectField('Installments',s.Installments,['2','3']),'saveAdmissionExtra')}
-function saveAdmissionExtra(o){if(!office())return;if([o['Mandatory months'],o['Complementary months']].some(x=>!Number.isInteger(+x)||+x<0))return alert('Enter valid months');o['Validity months']=String(+o['Mandatory months'] + +o['Complementary months']);Object.assign(student(),o);save('Admission settings updated');$('dlg').close();draw()}
+function saveAdmissionExtra(o){if(!office())return;if([o['Mandatory months'],o['Complementary months']].some(x=>!Number.isInteger(+x)||+x<0))return alert('Enter valid months');o['Validity months']=String(+o['Mandatory months'] + +o['Complementary months']);const s=student();
+ if(!o.Joining)return alert('Enter the admission date');
+ if(Number(o['Validity months'])>1200)return alert('Check the validity period');
+ if(o.Joining!==s.Joining||Number(o['Validity months'])!==Number(s['Validity months']))s.validityEnd='';
+ Object.assign(s,o);save('Admission settings updated');$('dlg').close();draw()}
 function feeSchedule(s){let f=feeData(s);return '<div class=cards>'+card('Base fee',money(s.Fee))+card('GST (18%)',money(Number(s.Fee)*.18))+card('Total fee incl. GST',money(Number(s.Fee)*1.18))+card('Approved paid',money(f.paid))+card('Unapproved amount',money(f.pending))+card('Outstanding',money(f.balance))+'</div>'+panel('Installment schedule · '+E(s.Installments)+' installments',grid(['Installment','Due date','Amount','Outstanding','Status'],f.rows.map(r=>[r.i,r.due,money(r.amount),money(r.remaining),r.status].map(E)))+'<small>Final clearance: '+E(dayAdd(f.start,s.Installments==='2'?29:59))+' · dates based on first installment date (admission date fallback).</small>')}
 function accessScreen(s){return panel('Access & Groups',grid(['Access / group','Registered ID / number','Status','Action'],s.accessRows.map((r,i)=>[E(r.Name),office()?`<input value="${E(r.Number)}" onchange="accessEdit(${i},'Number',this.value)">`:E(r.Number||'—'),office()?`<select onchange="accessEdit(${i},'Status',this.value)">${opts(['Pending','Approved','Rejected','Revoked'],r.Status)}</select>`:E(r.Status),!office()&&r.Status!=='Approved'?B('Request access',`requestAccessExtra(${i})`):'—']))) }
 function accessEdit(i,k,v){if(!office())return;student().accessRows[i][k]=v;save('Access updated')}

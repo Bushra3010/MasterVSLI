@@ -4,7 +4,11 @@ import "server-only";
 import { loadFiles } from "./files";
 import { loadCatalog, type Write } from "./catalog";
 import { loadLinks } from "./links";
-import { profileChanges, educationForm } from "./profile-sync";
+import {
+  admissionChanges,
+  profileChanges,
+  educationForm,
+} from "./profile-sync";
 import { approvePayment } from "@/lib/fees";
 import type { Session } from "@/lib/session";
 
@@ -13,7 +17,7 @@ import { getRepo } from "@/lib/server";
 import { holdStudent, releaseStudent } from "@/lib/student-rules";
 import { deviceHeld } from "@/lib/device-held";
 import { supabaseAdmin } from "@/lib/supabase/clients";
-import { todayISO } from "@/lib/format";
+import { addMonths, todayISO } from "@/lib/format";
 import type {
   Student,
   Education,
@@ -502,15 +506,25 @@ export async function workspace() {
     for (const s of d.students) {
       const record = students.find((x) => x.id === s.id);
       if (!record) continue;
+      const original = originals.get(s.id)!;
+      const admission =
+        user!.role === "admin" || user!.role === "super_admin"
+          ? admissionChanges(record, original, s, courses, batches, addMonths)
+          : {};
       profileChanges(
         record,
-        originals.get(s.id)!,
+        original,
         s,
         education,
         changes,
         user!.role === "admin" || user!.role === "super_admin",
+        admission,
       );
+      if (admission.course_id) delete s.Course;
+      if (admission.batch_id || s.Batch === "") delete s.Batch;
+      if (admission.training_mode) delete s["Training mode"];
       for (const k of [
+        "validityEnd",
         "Fee",
         "Status",
         "dailyAttendance",

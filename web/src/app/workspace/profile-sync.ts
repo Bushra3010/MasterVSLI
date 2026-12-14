@@ -1,6 +1,6 @@
 import type { Row } from "./model";
 import type { Write } from "./catalog";
-import type { Student, Education } from "@/lib/types";
+import type { Student, Education, Course, Batch } from "@/lib/types";
 const fields: Record<string, string> = {
   Name: "full_name",
   Mobile: "phone",
@@ -48,8 +48,9 @@ export function profileChanges(
   education: Education[],
   writes: Write[],
   office: boolean,
+  admission: Row = {},
 ) {
-  const patch: Row = {};
+  const patch: Row = office ? { ...admission } : {};
   if (!original.locked || office) {
     for (const [key, col] of Object.entries(fields)) {
       if (key in s && text(s[key]) !== text(original[key])) {
@@ -148,4 +149,51 @@ export function profileChanges(
       },
       values: { ...patch, updated_at: new Date().toISOString() },
     });
+}
+
+export function admissionChanges(
+  record: Student,
+  original: Row,
+  s: Row,
+  courses: Course[],
+  batches: Batch[],
+  addMonths: (iso: string, months: number) => string,
+) {
+  const admission: Row = {};
+
+  if (s.Joining && s.Joining !== original.Joining) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s.Joining))
+      throw Error("Invalid admission date");
+    admission.admission_date = s.Joining;
+  }
+  const months = Number(s["Validity months"]);
+  if (
+    (admission.admission_date ||
+      months !== Number(original["Validity months"])) &&
+    Number.isInteger(months) &&
+    months >= 0 &&
+    months <= 1200 &&
+    s.Joining
+  ) {
+    admission.validity_end = addMonths(s.Joining, months);
+  }
+  const mode = String(s["Training mode"] || "").toLowerCase();
+  if (
+    mode !== String(original["Training mode"] || "").toLowerCase() &&
+    ["online", "offline", "hybrid"].includes(mode)
+  )
+    admission.training_mode = mode;
+  const course = courses.find((c) => c.name === s.Course);
+  if (course && s.Course !== original.Course) admission.course_id = course.id;
+  if (s.Batch !== original.Batch || admission.course_id) {
+    const batch = batches.find(
+      (b) =>
+        b.course_id === (admission.course_id || record.course_id) &&
+        b.name === s.Batch,
+    );
+    if (batch || !s.Batch || admission.course_id)
+      admission.batch_id = batch?.id ?? null;
+  }
+
+  return admission;
 }

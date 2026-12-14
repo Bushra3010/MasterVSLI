@@ -348,3 +348,40 @@ test("request subtypes survive unrelated saves before an office decision", async
     assert.deepEqual(writes, []);
   }
 });
+
+import { admissionChanges } from "../src/app/workspace/profile-sync.ts";
+import { addMonths } from "../src/lib/format.ts";
+test("office admission changes update native dates, mode and matched course and batch only", () => {
+  const original = {
+    Joining: "2026-01-01",
+    "Validity months": 3,
+    Course: "A",
+    Batch: "B",
+    "Training mode": "Hybrid",
+  };
+  const edited = {
+    Joining: "2026-01-31",
+    "Validity months": "1",
+    Course: "QA",
+    Batch: "New",
+    "Training mode": "Online",
+  };
+  const record = { id: "s", course_id: "old", family: {} };
+  const args = [
+    [{ id: "new", name: "QA" }],
+    [{ id: "b", name: "New", course_id: "new" }],
+    addMonths,
+  ];
+  assert.deepEqual(admissionChanges(record, original, original, ...args), {});
+  const patch = admissionChanges(record, original, edited, ...args);
+  assert.deepEqual(patch, {
+    admission_date: "2026-01-31",
+    validity_end: "2026-02-28",
+    training_mode: "online",
+    course_id: "new",
+    batch_id: "b",
+  });
+  const writes = [];
+  profileChanges(record, original, edited, [], writes, false, patch);
+  assert.equal(writes.length, 0);
+});
