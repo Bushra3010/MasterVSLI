@@ -195,10 +195,29 @@ export async function loadCatalog(db: Store, role: string, d: Row) {
           if (col === "status" && !v) continue;
           if ((old?.[col] ?? null) !== v) patch[col] = v;
         }
-        if (b.table === "staff" && !old)
-          patch.employee_code = "MV-" + x.id.slice(0, 10);
+        if (b.table === "staff") {
+          if (!old) patch.employee_code = "MV-" + x.id.slice(0, 10);
+          const status = String(x.Status || "")
+            .trim()
+            .toLowerCase();
+          if (
+            ["active", "inactive"].includes(status) &&
+            (old?.active !== false) !== (status === "active")
+          )
+            patch.active = status === "active";
+        }
         if (b.table === "staff_tasks") {
-          const owner = staff.find((r) => r.full_name === x.Owner);
+          // Resolve the current form values, including a new or renamed
+          // employee in the same save. Never guess between duplicate names.
+          const owners = (input.registers["Staff & Payroll"] || []).filter(
+            (r: Row) => r.Name && r.Name === x.Owner && r.synced,
+          );
+          const owner =
+            owners.length === 1
+              ? owners[0]
+              : staff.find(
+                  (r) => r.id === old?.staff_id && r.full_name === x.Owner,
+                );
           if (!owner) continue;
           if (old?.staff_id !== owner.id) patch.staff_id = owner.id;
           if (!!old?.done !== (x.Status === "Completed"))

@@ -236,3 +236,35 @@ test("only assigned active training is included for student playback", () => {
     ["DV"],
   );
 });
+
+test("staff status, rename and task ownership survive one office save", async () => {
+  const id = crypto.randomUUID(),
+    task = crypto.randomUUID();
+  const d = empty(),
+    writes = [];
+  const save = await loadCatalog(
+    {
+      select: async (t) =>
+        t === "staff" ? [{ id, full_name: "Old", active: true }] : [],
+    },
+    "Admin",
+    d,
+  );
+  Object.assign(d.registers["Staff & Payroll"][0], {
+    Name: "Changed",
+    Status: "Inactive",
+  });
+  d.registers["Documents & Tasks"].push({
+    id: task,
+    Owner: "Changed",
+    "Document / Task": "Review",
+    Status: "Pending",
+  });
+  save(d, writes);
+  assert.deepEqual(writes[0], {
+    table: "staff",
+    where: { id },
+    values: { active: false, full_name: "Changed" },
+  });
+  assert.equal(writes[1].values.staff_id, id);
+});
