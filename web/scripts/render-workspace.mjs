@@ -139,6 +139,13 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     }
     const a = get(ref),
       b = get(app);
+    if (page === "Student" && app.eval("sections").includes(tab)) {
+      const main = app.document.querySelector("#main");
+      if (role !== "Student")
+        assert.equal(main.querySelectorAll("nav button").length, 14, tab);
+      if (["Overview", "Fees"].includes(tab))
+        assert.doesNotMatch(main.textContent, /NaN|undefined%/);
+    }
     total += a.length;
     assert.deepEqual(b, a, [role, page, tab].join(" / "));
     count++;
@@ -188,6 +195,20 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         count++;
       }
     }
+  }
+  const empty = { id: "empty", Joining: "2024-01-01", attendanceRows: [] };
+  assert.doesNotMatch(app.eval("attendanceScreen")(empty), /daycell present/);
+  assert.equal(empty.attendanceSessions, undefined);
+  const session = { Status: "Present", Date: "2024-01-02", Hours: 1.5 };
+  assert.equal(app.erpSessions({ ...empty, dailyAttendance: [session] })[0].Duration, "90 min");
+  if (role === "Student") {
+    app.eval("page='Student';tab='Education';student().locked=false;draw()");
+    const rows = app.eval("student().education");
+    const before = rows.length;
+    app.eval("addRow('education')");
+    assert.equal(rows.length, before + 1);
+    app.eval("removeRow('education',student().education.length-1)");
+    assert.equal(rows.length, before);
   }
   console.log(role, count, total);
   await new Promise((resolve) => setImmediate(resolve));

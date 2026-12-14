@@ -174,7 +174,7 @@ export async function workspace() {
     db.select<Row>("student_access", filter),
   ]);
   if (student && !students.length) return null;
-  const d: Row = { ...empty(), ...payload };
+  const d: Row = { ...empty(), basicVideos: [], ...payload };
   const base: Row[] = students.map((s) => ({
     accessRows: accessRows({ id: s.id, Email: s.email }, access),
     "Hold reason": s.extra?.hold?.reason || "",
@@ -264,6 +264,8 @@ export async function workspace() {
       .map((a) => ({
         Date: a.session_date,
         Source: a.source,
+        In: a.check_in,
+        Out: a.check_out,
         Hours: (a.duration_minutes ?? 0) / 60,
         Status: "Present",
       })),
@@ -286,6 +288,8 @@ export async function workspace() {
       validityEnd: s.validityEnd,
       accessRows: accessRows({ ...s, ...extra }, access),
       dailyAttendance: s.dailyAttendance,
+      attendanceSessions: undefined,
+      attendanceImportCompleteThrough: undefined,
       education: [
         ...s.education.map((e: Row) => ({
           ...ed.find((r) => r.id === e.id),
@@ -324,6 +328,11 @@ export async function workspace() {
     loadCatalog(db, role, d),
     loadLinks(db, user, d, courses),
   ]);
+  const counts = new Map<string, number>();
+  for (const payment of d.payments) {
+    payment.No = (counts.get(payment.sid) ?? 0) + 1;
+    counts.set(payment.sid, payment.No);
+  }
   const priorRequests = new Map<string, Row>(
     d.requests.map((r: Row) => [r.id, r]),
   );
@@ -528,6 +537,8 @@ export async function workspace() {
         "Fee",
         "Status",
         "dailyAttendance",
+        "attendanceSessions",
+        "attendanceImportCompleteThrough",
         "Joining",
         "Hold reason",
       ])
