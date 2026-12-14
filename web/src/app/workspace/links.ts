@@ -381,6 +381,9 @@ export async function loadLinks(
       input[key] = input[key].filter(
         (x: Row) =>
           !x.native ||
+          // Keep the original form category and its decision metadata even
+          // when an unrelated save happens before the reviewer opens it.
+          (key === "requests" && x.Kind && x.Kind !== ids.get(x.id)?.kind) ||
           key === "sharedDrives" ||
           key === "learning" ||
           x.Proof ||

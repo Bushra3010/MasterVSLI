@@ -318,3 +318,33 @@ test("access registration and directory requests use server ownership and approv
   );
   assert.equal(me.locked, false);
 });
+
+test("request subtypes survive unrelated saves before an office decision", async () => {
+  const d = empty();
+  d.students = [{ id: "a" }];
+  d.requests = [
+    { id: "r", sid: "a", Kind: "Access", accessName: "TeamViewer Access" },
+  ];
+  const db = {
+    select: async (t) =>
+      t === "student_requests"
+        ? [
+            {
+              id: "r",
+              student_id: "a",
+              kind: "support",
+              details: "Access",
+              status: "open",
+            },
+          ]
+        : [],
+  };
+  for (let round = 0; round < 3; round++) {
+    const save = await loadLinks(db, { role: "admin" }, d, []);
+    assert.equal(d.requests[0].Kind, "Access");
+    assert.equal(d.requests[0].accessName, "TeamViewer Access");
+    const writes = [];
+    save(d, writes);
+    assert.deepEqual(writes, []);
+  }
+});
