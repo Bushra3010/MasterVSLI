@@ -76,7 +76,11 @@ export async function openFile(path: string): Promise<{ url: string } | { bytes:
 /** The file's bytes, read with the service role (for files the app serves itself, e.g. branding images). */
 export async function readFile(path: string): Promise<{ bytes: Uint8Array; type: string } | null> {
   if (!supabaseMode()) return demoFiles().get(path) ?? null;
-  const { data, error } = await supabaseAdmin().storage.from(BUCKET).download(path);
+  // Mutable connection settings and PC heartbeats reuse their object names.
+  // A cached download can otherwise hide a new key or a just-completed import.
+  const fresh = /^settings\/(integrations(-status)?\.json|attendance-(manual|scheduled)\.json|lab-pcs\/)/.test(path);
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET).download(path,
+    fresh ? { cacheNonce: String(Date.now()) } : undefined);
   if (error || !data) return null;
   return { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type };
 }
