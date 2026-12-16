@@ -49,7 +49,8 @@ import {
   type LucideIcon, CalendarRange, Trophy, HandCoins, ListChecks, TriangleAlert, ClipboardList, CalendarCheck, Award, LifeBuoy, Clock } from "lucide-react";
 import Link from "@/components/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { workspaceMenu, workspaceModule } from "@/lib/workspace-menu";
+import { useEffect, useState } from "react";
 
 type Item = { href: string; label: string; icon: LucideIcon };
 type Section = { title: string; items: Item[]; adminOnly?: boolean };
@@ -245,6 +246,15 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
+  const [moduleName, setModuleName] = useState("Dashboard");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (path !== "/workspace") return;
+    const sync = () => setModuleName(workspaceModule(window.location.hash));
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [path]);
   const admin = role === "super_admin" || role === "admin";
   const staff = role !== "student" && role !== "college";
   const nav = (role === "student" ? (alumni ? [studentNav[0], alumniSection, ...studentNav.slice(1)] : studentNav) : role === "college" ? collegeNav : staffNav).filter((sec) => !sec.adminOnly || admin);
@@ -264,7 +274,43 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
   const body = (
     <div className="flex h-full flex-col">
       <nav className="flex-1 space-y-[3px] overflow-y-auto p-1.5">
-        {staff ? (
+        {role === "super_admin" ? (
+          <>
+            <input type="search" aria-label="Search modules" placeholder="Search modules"
+              className="sticky top-0 z-10 mb-2 w-full rounded bg-white px-2 py-2 text-xs text-slate-900"
+              value={query} onChange={(e) => setQuery(e.target.value)} />
+            {workspaceMenu.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase())).map((name) => (
+              <a key={name} className={itemClass(path === "/workspace" && moduleName === name)}
+                aria-current={path === "/workspace" && moduleName === name ? "page" : undefined}
+                href={"/workspace#" + encodeURIComponent(name)}
+                onClick={() => {
+                  setOpen(false);
+                  setQuery("");
+                  if (path === "/workspace" && name === moduleName)
+                    window.dispatchEvent(new Event("hashchange"));
+                }}>
+                {name}
+              </a>
+            ))}
+            {staffNav.map((section) => {
+              const items = section.items.concat(section.title === "Finance" ?
+                primaryNav.filter((item) => item.href === "/finance/transactions") : [])
+                .map(({href,label}) => href === "/dashboard"
+                  ? { href: "/dashboard?view=operations", label: "Institute overview" }
+                  : { href, label: href === "/learning" ? "Course modules" : href === "/students" ? "Student directory" : label })
+                .filter(({label}) => label.toLowerCase().includes(query.trim().toLowerCase()));
+              return items.length > 0 && (
+                <div key={section.title} className="mt-3 border-t border-white/15 pt-2">
+                  <div className="px-2 pb-1 text-[10px] tracking-wide text-slate-300 uppercase">{section.title}</div>
+                  {items.map(({href,label}) => (
+                    <Link key={href} href={href} className={itemClass(path === href.split("?")[0])}
+                      onClick={() => {setOpen(false);setQuery("");}}>{label}</Link>
+                  ))}
+                </div>
+              );
+            })}
+          </>
+        ) : staff ? (
           <>
             {primary.map((i) => link(i))}
             {extras.map((i) => link(i, !more && activeHref !== i.href))}

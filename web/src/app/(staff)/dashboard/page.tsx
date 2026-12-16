@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import {
   BadgeCheck,
   BarChart3,
@@ -34,7 +35,7 @@ import { categoryOf, istToUtc } from "@/lib/types-calendar";
 import { setEventDoneAction } from "../calendar/actions";
 import { decideLeaveAction } from "../module-actions";
 
-export const metadata = { title: "Admin Dashboard" };
+export const metadata = { title: "Institute overview" };
 
 const box = "rounded-[5px] border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]";
 
@@ -65,7 +66,9 @@ function Donut({ parts, size = 150, hole = 58, children }: { parts: { value: num
   );
 }
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  const unified = (await getSession())?.role === "super_admin";
+  if (unified && (await searchParams).view !== "operations") redirect("/workspace");
   const repo = await getRepo();
   const today = todayISO();
   const [session, stats, students, courses, batches, drives, responses, ledger, staff, leaves, staffAtt, att, letters, messages, notifications] = await Promise.all([
@@ -185,11 +188,11 @@ export default async function Dashboard() {
     <>
       {/* page title + actions */}
       <PageHeader
-        title="Admin Dashboard 360°"
+        title={unified ? "Institute overview" : "Admin Dashboard 360°"}
         subtitle="Students, fees, attendance, placements and the calendar at a glance."
         actions={
           <>
-            <Link href="/workspace" className="btn-primary">MasterVLSI 360° · Content &amp; Reminders</Link>
+            {!unified && <Link href="/workspace" className="btn-primary">MasterVLSI 360° · Content &amp; Reminders</Link>}
             <Link href="/students/new" className="btn-primary">Add New Student</Link>
             <Link href="/fees" className="btn-soft">Fees Details</Link>
           </>
@@ -222,7 +225,7 @@ export default async function Dashboard() {
       <div className="mb-5 flex flex-wrap items-stretch overflow-hidden rounded-[5px] border border-line bg-white">
         <div className="flex items-center gap-2 bg-navy px-4 py-3 text-white">
           <BarChart3 size={22} />
-          <div className="leading-tight"><div className="text-sm font-medium">Admin Dashboard</div><div className="text-[11px] text-white/75">(At a Glance)</div></div>
+          <div className="leading-tight"><div className="text-sm font-medium">{unified ? "Institute overview" : "Admin Dashboard"}</div><div className="text-[11px] text-white/75">(At a Glance)</div></div>
         </div>
         {[
           { l: "Total Students", v: stats.total, icon: Users, c: "text-brand", href: "/students" },

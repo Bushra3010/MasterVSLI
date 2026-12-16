@@ -5,7 +5,7 @@
 </style><script>
 const $=x=>document.getElementById(x), E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), id=()=>crypto.randomUUID?.()||'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,k=>{let r=crypto.getRandomValues(new Uint8Array(1))[0]%16;return (k==='x'?r:(r&3)|8).toString(16)}), today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}), money=x=>'₹'+Number(x||0).toLocaleString('en-IN');
 let role='',page='Dashboard',tab='Personal',sid='',q='',sortCol=-1;
-const {data:D,role:erpRole,countryCodes=[['+91','India'],['+1','USA / Canada']]}=__ERP_BOOT__;
+const {data:D,role:erpRole,unified=false,initialModule,countryCodes=[['+91','India'],['+1','USA / Canada']]}=__ERP_BOOT__;
 document.documentElement.classList.toggle('demoMode',D.demoMode===true);
 class WorkspaceStorage {
   values=new Map()
@@ -780,4 +780,18 @@ role=erpRole;
 page=role==='Student'?'Student':'Dashboard';
 tab=role==='Student'?'360 Summary':'Personal';
 draw()
+
+if(unified&&role==='Super Admin'){
+ const style=document.createElement('style');
+ style.textContent='html body>header,html body>#side,html body>#mvSideGrip{display:none!important}html body:not(.login) main#main{margin:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box;padding-top:12px!important}';
+ document.head.append(style);
+ const navigate=name=>{
+   const button=Array.from($('side').querySelectorAll('button')).find(b=>b.textContent.trim()===name);
+   if(button){button.click();window.scrollTo(0,0)}
+ };
+ window.addEventListener('message',event=>{
+   if(event.source===parent&&event.data?.kind==='navigate')navigate(event.data.name);
+ });
+ if(initialModule&&initialModule!=='Dashboard')navigate(initialModule);
+}
 </script>

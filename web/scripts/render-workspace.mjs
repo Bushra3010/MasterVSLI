@@ -1,3 +1,4 @@
+import { workspaceMenu, workspaceModule } from "../src/lib/workspace-menu.ts";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
@@ -5,9 +6,11 @@ const require = createRequire(import.meta.url);
 const { JSDOM, VirtualConsole } = require("jsdom");
 
 let html = require("fs").readFileSync("public/workspace.txt", "utf8");
-function boot(role, data) {
+function boot(role, data, options = {}) {
   const dom = new JSDOM(
-    html.replace("__ERP_BOOT__", () => JSON.stringify({ role, data })),
+    html.replace("__ERP_BOOT__", () =>
+      JSON.stringify({ role, data, ...options }),
+    ),
     {
       url: "https://demo.invalid",
       runScripts: "dangerously",
@@ -15,6 +18,7 @@ function boot(role, data) {
         throw e;
       }),
       beforeParse(w) {
+        w.scrollTo = () => {};
         const observers = new Set();
         w.MutationObserver = class extends w.MutationObserver {
           constructor(handler) {
@@ -91,6 +95,31 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     );
   const menu = buttons(ref);
   assert.deepEqual(buttons(app), menu);
+  if (role === "Super Admin") {
+    assert.deepEqual(workspaceMenu, menu);
+    const unified = boot(role, data, {
+      unified: true,
+      initialModule: "Student",
+    });
+    assert.equal(unified.eval("page"), "Student");
+    for (const selector of ["header", "#side", "#mvSideGrip"]) {
+      const el = unified.document.querySelector(selector);
+      if (el)
+        assert.equal(unified.getComputedStyle(el).display, "none", selector);
+    }
+    for (const name of workspaceMenu) {
+      const hash = "#" + encodeURIComponent(name);
+      assert.equal(workspaceModule(hash), name);
+      unified.dispatchEvent(
+        new unified.MessageEvent("message", {
+          source: unified.parent,
+          data: { kind: "navigate", name },
+        }),
+      );
+      assert.equal(unified.eval("page"), name);
+    }
+    unified.close();
+  }
   console.log(role, menu.length, "sidebar entries");
   let count = 0,
     total = 0;

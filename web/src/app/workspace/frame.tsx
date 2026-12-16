@@ -2,6 +2,7 @@
 import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "../auth-actions";
+import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
 import { admit } from "./admission";
 import type { Row } from "./model";
@@ -56,7 +57,42 @@ export default function Frame({
         e.returnValue = true;
       }
     }
+    const unified = role === "Super Admin";
+    function navigate() {
+      if (unified)
+        frame.contentWindow?.postMessage(
+          { kind: "navigate", name: workspaceModule(location.hash) },
+          "*",
+        );
+    }
+    window.addEventListener("hashchange", navigate);
+    // App Router links can leave this screen without firing beforeunload.
+    function protectNavigation(event: Event) {
+      if (
+        !(saving || failed || admitting) ||
+        !(event.target instanceof Element)
+      )
+        return;
+      const target = event.target.closest("a,form");
+      if (
+        !target ||
+        (target instanceof HTMLAnchorElement &&
+          target.pathname === location.pathname &&
+          target.hash)
+      )
+        return;
+      if (failed && window.confirm("Leave without saving your changes?"))
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!failed)
+        setNotice("Finishing your save. Please try again in a moment.");
+    }
     let admitting = false;
+    if (unified) {
+      document.addEventListener("click", protectNavigation, true);
+      document.addEventListener("submit", protectNavigation, true);
+    }
     function message(e: MessageEvent) {
       if (e.source !== frame.contentWindow) return;
       const msg = e.data;
@@ -99,6 +135,7 @@ export default function Frame({
             ),
           )
           .finally(() => {
+            if (!failed && !saving) setNotice("");
             admitting = false;
           });
       }
@@ -111,7 +148,7 @@ export default function Frame({
           void signOut();
         return;
       }
-      if (msg?.kind === "back")
+      if (msg?.kind === "back" && !unified)
         router.push(role === "Student" ? "/portal" : "/dashboard");
       if (msg?.kind === "review" && role !== "Student")
         router.push("/students/" + encodeURIComponent(msg.id));
@@ -134,6 +171,8 @@ export default function Frame({
             role,
             data,
             countryCodes: COUNTRY_CODES,
+            unified,
+            initialModule: workspaceModule(location.hash),
           }).replaceAll("<", "\\u003c"),
         );
         setNotice("");
@@ -141,6 +180,9 @@ export default function Frame({
       .catch(() => setNotice("Workspace unavailable. Reload to retry."));
     return () => {
       active = false;
+      window.removeEventListener("hashchange", navigate);
+      document.removeEventListener("click", protectNavigation, true);
+      document.removeEventListener("submit", protectNavigation, true);
       window.removeEventListener("message", message);
       window.removeEventListener("beforeunload", guard);
     };
@@ -149,7 +191,11 @@ export default function Frame({
     <>
       <iframe
         ref={ref}
-        className="fixed inset-0 h-dvh w-full border-0"
+        className={
+          role === "Super Admin"
+            ? "block h-full w-full border-0"
+            : "fixed inset-0 h-dvh w-full border-0"
+        }
         title="MasterVLSI 360°"
         sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups"
       />
