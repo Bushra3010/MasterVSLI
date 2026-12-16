@@ -16,6 +16,9 @@ import { signOut } from "@/app/auth-actions";
  * Ctrl+Shift+T — ends the session and shows the login page. Signing out clears all of it, so Back can't
  * bring old pages back either.
  */
+// The sidebar remounts during client navigation. Keep this proof of the
+// initial tab check in memory only, never across a new document or sign-out.
+let checkedTab: string | undefined;
 const TAB = "mvl_tab";
 const TABS = "mvl_tabs";
 const NEW = "mvl_tab_new"; // set when this tab has just signed in
@@ -39,6 +42,7 @@ export function markTabSignedIn() {
 }
 
 export function markTabSignedOut() {
+  checkedTab = undefined;
   try {
     sessionStorage.removeItem(TAB);
     sessionStorage.removeItem(NEW);
@@ -76,7 +80,7 @@ export function TabSession() {
     const check = () => {
       try {
         const mine = sessionStorage.getItem(TAB);
-        if (mine && sameTabCarryingOn()) { id = mine; return true; }
+        if (mine && (mine === checkedTab || sameTabCarryingOn())) { id = mine; return true; }
         if (othersOpen(mine ?? "")) {
           id = mine || crypto.randomUUID();
           sessionStorage.setItem(TAB, id);
@@ -89,6 +93,7 @@ export function TabSession() {
       return false;
     };
     if (!check()) return;
+    checkedTab = id;
     const beat = () => {
       const t = readTabs();
       const now = Date.now();
@@ -99,10 +104,10 @@ export function TabSession() {
     const timer = window.setInterval(beat, EVERY);
     // Closing (or leaving) the tab takes it off the list straight away, so reopening the site right after
     // closing the last tab can't ride on it.
-    const onHide = () => { const t = readTabs(); delete t[id]; writeTabs(t); try { sessionStorage.setItem(LEFT, String(Date.now())); sessionStorage.removeItem(NEW); } catch {} };
+    const onHide = () => { checkedTab = undefined; const t = readTabs(); delete t[id]; writeTabs(t); try { sessionStorage.setItem(LEFT, String(Date.now())); sessionStorage.removeItem(NEW); } catch {} };
     // Coming back to this tab (Back/Forward cache or a tab woken up): put it back on the list, or end the session
     // if the user signed out meanwhile.
-    const onShow = (e: PageTransitionEvent) => { if (e.persisted) { if (!sessionStorage.getItem(TAB)) end(); else beat(); } };
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) { if (sessionStorage.getItem(TAB) !== id) end(); else { checkedTab = id; beat(); } } };
     const onVisible = () => { if (document.visibilityState === "visible") beat(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pagehide", onHide);

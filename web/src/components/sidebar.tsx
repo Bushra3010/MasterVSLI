@@ -280,7 +280,10 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
               className="sticky top-0 z-10 mb-2 w-full rounded bg-white px-2 py-2 text-xs text-slate-900"
               value={query} onChange={(e) => setQuery(e.target.value)} />
             {workspaceMenu.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase())).map((name) => (
-              <a key={name} className={itemClass(path === "/workspace" && moduleName === name)}
+              path !== "/workspace" ? (
+                <Link key={name} href={"/workspace#" + encodeURIComponent(name)} className={itemClass(false)}
+                  onClick={() => {setOpen(false);setQuery("");}}>{name}</Link>
+              ) : <a key={name} className={itemClass(path === "/workspace" && moduleName === name)}
                 aria-current={path === "/workspace" && moduleName === name ? "page" : undefined}
                 href={"/workspace#" + encodeURIComponent(name)}
                 onClick={() => {
