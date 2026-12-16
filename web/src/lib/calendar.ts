@@ -62,8 +62,11 @@ export function createCalendarRepo(db: Store) {
         const due = (e.reminders ?? []).filter((k) => !(e.reminders_sent ?? []).includes(k) && reminderAt(e, k) <= now);
         if (!due.length) continue;
         const who = staff.find((s) => s.id === e.assignee_id);
+        const processed: ReminderKind[] = [];
         for (const kind of due) {
+          const sentBefore = out.sent;
           if (now - reminderAt(e, kind) > (kind === "15m" ? SHORT_WINDOW_MS : SEND_WINDOW_MS)) {
+            processed.push(kind);
             out.skipped++;
             continue;
           }
@@ -82,8 +85,11 @@ export function createCalendarRepo(db: Store) {
             if (!emailConfigured() || !to) out.not_configured++;
             else await sendEmail(to, `Reminder: ${e.title}`, text).then(() => out.sent++, () => out.failed++);
           }
+          // Do not lose an unsent reminder. Avoid re-sending successful channels on partial delivery.
+          if (out.sent > sentBefore || !e.channels.some(c => ["whatsapp", "sms", "email"].includes(c)))
+            processed.push(kind);
         }
-        await db.update<CalendarEvent>("calendar_events", { id: e.id }, { reminders_sent: [...(e.reminders_sent ?? []), ...due] });
+        if (processed.length) await db.update<CalendarEvent>("calendar_events", { id: e.id }, { reminders_sent: [...(e.reminders_sent ?? []), ...processed] });
       }
       return out;
     },

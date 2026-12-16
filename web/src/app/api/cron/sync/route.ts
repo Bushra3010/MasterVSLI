@@ -1,3 +1,4 @@
+import { recordJob } from "@/lib/integrations/job-status";
 import { NextResponse } from "next/server";
 import { createCalendarRepo } from "@/lib/calendar";
 import { safeEqual } from "@/lib/integrations/crypto";
@@ -30,10 +31,13 @@ async function run(req: Request) {
     { skipped: "Lab attendance comes from the lab PC tool (POST /api/webhooks/lab-pc)" },
     ontimeOn ? runOnTime(db, repo, "10-minute job", 1).catch(err) : { skipped: "OnTime biometric not switched on" },
   ]);
+  const failed = "error" in registrants;
+  await recordJob("approvals", failed ? { error: "Zoom registration sync failed. Check Zoom access and scopes." }
+    : "skipped" in registrants ? { error: registrants.skipped } : registrants);
   if (zoomOn && !separate) await recordZoomSync("10-minute job", registrants as never, zoomAttendance as never);
   // On the hour the hourly job sends them; running both at once could send a reminder twice.
-  const reminders = new Date().getUTCMinutes() < 5 ? { skipped: "hourly job" } : await createCalendarRepo(db).sendDue(await repo.staff()).catch(err);
-  return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer, ontime, reminders });
+  const reminders = new URL(req.url).searchParams.get("calendar") === "separate" || new Date().getUTCMinutes() < 5 ? { skipped: "hourly job" } : await createCalendarRepo(db).sendDue(await repo.staff()).catch(err);
+  return NextResponse.json({ ok: !failed, registrants, zoomAttendance, teamviewer, ontime, reminders }, { status: failed ? 502 : 200 });
 }
 export const GET = run;
 export const POST = run;

@@ -14,6 +14,7 @@ const hooks = registerHooks({
   resolve(id, ctx, next) {
     if (ctx.parentURL?.endsWith("/attendance-import.ts")) {
       if (Object.hasOwn(stubs,id)) return { shortCircuit:true, url:"data:text/javascript,"+encodeURIComponent(stubs[id]) };
+      if (id === "./zoom-identity") return next("./zoom-identity.ts",ctx);
       if (id === "../format") return next("../format.ts",ctx);
     }
     return next(id,ctx);
@@ -61,4 +62,11 @@ test("Zoom merges rejoins, respects access and safely replays reports",async()=>
     for(let i=0;i<2;i++)assert.deepEqual(await importZoomAttendance(db),{meetings:1,saved:1,blocked:1,unknown:1});
     assert.equal(db.records.size,1);assert.equal([...db.records.values()][0].duration_minutes,2);
   } finally { delete globalThis.report; }
+});
+test("verified alternate emails map automatically but shared addresses never do",()=>{
+  const entry={...students[0],alt_email:"Second@example.org"};
+  assert.equal(zoomMatcher([entry],[])("second@example.org"),null);
+  entry.profile_verified_at="2026-12-01";
+  assert.equal(zoomMatcher([entry],[])(" SECOND@example.org "),"A");
+  assert.equal(zoomMatcher([entry], [{channel:"zoom",student_id:"B",external_ref:"second@example.org"}])("second@example.org"),null);
 });

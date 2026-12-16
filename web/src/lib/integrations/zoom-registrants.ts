@@ -1,3 +1,4 @@
+import { zoomEmailIndex } from "./zoom-identity";
 import "server-only";
 import type { Store } from "../store/types";
 import type { AccessRow, Student } from "../types";
@@ -70,7 +71,7 @@ export async function listRegistrants(status: RegistrantStatus, demoStudents: St
   const out: Registrant[] = [];
   let next = "";
   for (let page = 0; page < 20; page++) {
-    const j = (await zoom(`/meetings/${await registrationMeetingId()}/registrants?status=${status}&page_size=300${next ? `&next_page_token=${next}` : ""}`)) as { registrants?: Omit<Registrant, "status">[]; next_page_token?: string };
+    const j = (await zoom(`/meetings/${await registrationMeetingId()}/registrants?status=${status}&page_size=300${next ? `&next_page_token=${encodeURIComponent(next)}` : ""}`)) as { registrants?: Omit<Registrant, "status">[]; next_page_token?: string };
     out.push(...(j.registrants ?? []).map((r) => ({ ...r, status })));
     next = j.next_page_token ?? "";
     if (!next) break;
@@ -93,18 +94,20 @@ export async function setRegistrantStatus(action: "approve" | "deny", people: { 
 // ---------------------------------------------------------------- matching
 export async function loadMatchData(db: Store) {
   const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "zoom" } })]);
-  return { students, access };
+  return { students, access, index: zoomEmailIndex(students, access) };
 }
 
 /** Which student (if any) a registration email belongs to, and what to do with it. */
-export function verdictFor(email: string, d: { students: Student[]; access: AccessRow[] }): Verdict {
+export function verdictFor(email: string, d: { students: Student[]; access: AccessRow[]; index?: Map<string, string | null> }): Verdict {
   const e = lc(email);
-  const viaAccess = d.access.find((a) => lc(a.external_ref) === e);
-  const student = d.students.find((s) => s.id === viaAccess?.student_id) ?? d.students.find((s) => lc(s.email) === e);
+  const owner = (d.index ?? zoomEmailIndex(d.students, d.access)).get(e);
+  if (owner === null) return { action: "manual", reason: "Shared email — verify the student before linking" };
+  const student = d.students.find(s => s.id === owner);
   if (!student) return { action: "manual", reason: "Email not found in admissions" };
   const zoomRow = d.access.find((a) => a.student_id === student.id);
   if (student.status !== "active") return { action: "deny", student, reason: student.status === "on_hold" ? "Student on hold" : student.status === "expired" ? "Validity completed" : `Student ${student.status}` };
-  if (zoomRow && !zoomRow.enabled) return { action: "deny", student, reason: "Zoom access blocked" };
+  if (!zoomRow) return { action: "manual", reason: "Zoom access not provisioned" };
+  if (!zoomRow.enabled) return { action: "deny", student, reason: "Zoom access blocked" };
   return { action: "approve", student, reason: lc(student.email) === e ? "Email matches the admission form" : "Email matches the student's Zoom email" };
 }
 
@@ -121,7 +124,9 @@ export async function syncRegistrants(db: Store) {
   await setRegistrantStatus("approve", approve.map((r) => ({ id: r.id, email: r.email })));
   await setRegistrantStatus("deny", deny.map((r) => ({ id: r.id, email: r.email })));
   const waiting = pending.filter((r) => verdictFor(r.email, d).action === "manual").length;
-  return { approved: approve.length, denied: deny.length, waiting };
+  const emails = new Set([...pending, ...approved, ...denied].map(r => lc(r.email)).filter(Boolean));
+  const linked = [...emails].filter(email => d.index.get(email)).length;
+  return { approved: approve.length, denied: deny.length, waiting, linked, review: emails.size - linked };
 }
 
 /** Best-effort sync after a student's status or Zoom access changes; never blocks the change itself. */
@@ -140,7 +145,7 @@ export interface ZoomPerson { email: string; name: string; registration: Registr
  */
 export async function unlinkedZoomPeople(db: Store, recent = 15): Promise<ZoomPerson[]> {
   const d = await loadMatchData(db);
-  const linked = new Set([...d.students.map((s) => lc(s.email)), ...d.access.map((a) => lc(a.external_ref))].filter(Boolean));
+  const linked = new Set(d.index.keys());
   const people = new Map<string, ZoomPerson>();
   const add = (email: string | undefined, name: string, patch: Partial<ZoomPerson>) => {
     const e = lc(email);

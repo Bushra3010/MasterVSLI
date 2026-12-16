@@ -2,7 +2,7 @@
  * MasterVLSI scheduled jobs on Cloudflare Cron Triggers.
  *  - 06:00 IST daily: /api/cron/expiry (validity reminders + auto-expiry, alerts, fee reminders, finance)
  *  - every hour:      /api/cron/reminders (staff calendar reminders over WhatsApp / email)
- *  - every 10 min:    /api/cron/sync (Zoom registrant approvals, Zoom + TeamViewer attendance)
+ *  - every 10 min:    /api/cron/sync (Zoom approvals, attendance and calendar reminders)
  */
 export interface Env {
   ERP: Fetcher;
@@ -21,8 +21,7 @@ export default {
           const request = new Request(env.ERP_URL + path, {
             method: "POST", headers: { authorization: `Bearer ${env.CRON_SECRET}` },
           });
-          // Keep the existing delivery path for unrelated workflows.
-          const response = path === "/api/cron/attendance" ? await env.ERP.fetch(request) : await fetch(request);
+          const response = path === "/api/cron/expiry" ? await fetch(request) : await env.ERP.fetch(request);
           console.log(path, response.status);
           await response.body?.cancel();
           if (response.ok) return;
@@ -37,7 +36,10 @@ export default {
     if (event.cron === SYNC) {
       // Retry only idempotent attendance, never approvals or outbound reminders.
       ctx.waitUntil(call("/api/cron/attendance", 3));
-      ctx.waitUntil(call("/api/cron/sync?attendance=separate"));
+      ctx.waitUntil(call("/api/cron/sync?attendance=separate&calendar=separate"));
+      // The hourly event owns the top of the hour, even if delivery is delayed.
+      if (new Date(event.scheduledTime).getUTCMinutes() !== 0)
+        ctx.waitUntil(call("/api/cron/reminders?calendarOnly=1"));
     } else {
       if (event.cron === DAILY) ctx.waitUntil(call("/api/cron/expiry"));
       ctx.waitUntil(call("/api/cron/reminders"));

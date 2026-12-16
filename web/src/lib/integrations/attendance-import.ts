@@ -1,3 +1,4 @@
+import { zoomEmailIndex } from "./zoom-identity";
 import "server-only";
 import { istDate } from "../format";
 import type { createRepo } from "../repo";
@@ -46,12 +47,7 @@ async function save(db: Store, source: "zoom" | "teamviewer", rows: Session[]) {
 // ---------------------------------------------------------------- Zoom
 /** Finds the student for a Zoom participant: Zoom email under Access, admission email, enrolment no. in the name, exact unique name. */
 export function zoomMatcher(students: Student[], access: AccessRow[]) {
-  const byEmail = new Map<string, string | null>();
-  function link(email: string, id: string) {
-    if (email) byEmail.set(email, byEmail.has(email) && byEmail.get(email) !== id ? null : id);
-  }
-  for (const row of access) link(lc(row.external_ref), row.student_id);
-  for (const student of students) link(lc(student.email), student.id);
+  const byEmail = zoomEmailIndex(students, access);
   const byEnrol = new Map(students.map((s) => [lc(s.enrollment_no), s.id]));
   const names = new Map<string, string[]>();
   for (const s of students) names.set(lc(s.full_name).replace(/\s+/g, " "), [...(names.get(lc(s.full_name).replace(/\s+/g, " ")) ?? []), s.id]);

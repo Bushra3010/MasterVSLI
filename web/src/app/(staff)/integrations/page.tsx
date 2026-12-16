@@ -10,6 +10,8 @@ import { integrationSettings } from "@/lib/integrations/settings";
 import { labPcReports, teamviewerDevices } from "@/lib/integrations/attendance-import";
 import { lastAttendance, syncAttendance } from "@/lib/integrations/attendance-job";
 import type { AccessRow } from "@/lib/types";
+import { readJob } from "@/lib/integrations/job-status";
+import { emailConfigured, smsConfigured, whatsappConfigured } from "@/lib/messaging";
 import { SyncButton } from "./sync-button";
 
 export const metadata = { title: "Integration Dashboard" };
@@ -37,11 +39,11 @@ function Result({ data }: { data: Awaited<ReturnType<typeof lastAttendance>> }) 
 
 export default async function Integrations() {
   await guard();
-  const [auto, manual, settings, systems, files, links, devices] = await Promise.all([
+  const [auto, manual, settings, systems, files, links, devices, approvals, reminders] = await Promise.all([
     lastAttendance("scheduled"), lastAttendance("manual"), integrationSettings(),
     getServiceRepo().labSystems(), listFolder("settings/lab-pcs"),
     getServiceStore().select<AccessRow>("student_access", { eq: { channel: "teamviewer" } }),
-    teamviewerDevices().catch(() => null),
+    teamviewerDevices().catch(() => null), readJob("approvals"), readJob("reminders"),
   ]);
   const codes = new Set(systems.map(s => s.code));
   const known = new Set(systems.map(s => s.code.toUpperCase().replace(/[^A-Z0-9_-]/g, "_")));
@@ -77,6 +79,29 @@ export default async function Integrations() {
           <Result data={manual} />
           <p>Rechecks the last 7 days. Registrations and approvals stay unchanged.</p>
           <form action={runImport}><SyncButton enabled={Boolean(ready)} /></form>
+        </Card>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card title="Zoom · Student mapping & approvals" actions={<Link href="/student-desk?tab=zoom" className="underline">Registrations</Link>}>
+          {!approvals ? "Awaiting first run" : <>
+            <p>{istDateTime(approvals.at)} IST · {recent(approvals.at) ? "Last check" : "Overdue"}</p>
+            {"error" in approvals ? <p className="text-red-800">{approvals.error}</p> : <>
+              <p className="font-semibold">{approvals.linked} matched emails · {approvals.review} for review</p>
+              <p>{approvals.approved} approved · {approvals.denied} denied · {approvals.waiting} pending review this run</p>
+            </>}
+          </>}
+          <p>Matches use a unique admission email, verified alternate email or linked Zoom email. Shared addresses require review.</p>
+        </Card>
+        <Card title="Calendar reminders" actions={<Link href="/calendar" className="underline">Calendar</Link>}>
+          {!reminders ? "Awaiting first run" : <>
+            <p>{istDateTime(reminders.at)} IST · {recent(reminders.at) ? "Last check" : "Overdue"}</p>
+            {"error" in reminders ? <p className="text-red-800">{reminders.error}</p> :
+              <p>{reminders.sent} sent · {reminders.failed} failed · {reminders.skipped} expired · {reminders.not_configured} missing setup or recipient</p>}
+          </>}
+          <div className="flex flex-wrap gap-2">
+            {Object.entries({Email: emailConfigured(), WhatsApp: whatsappConfigured(), SMS: smsConfigured()}).map(([name, on]) =>
+              <Badge key={name} tone={on ? "green" : "amber"}>{name} · {on ? "Configured" : "Setup required"}</Badge>)}
+          </div>
         </Card>
       </div>
       <Card title="TeamViewer · Lab tracking" actions={<Link className="underline" href="/lab">Link student IDs</Link>}>

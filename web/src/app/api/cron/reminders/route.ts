@@ -1,3 +1,4 @@
+import { recordJob } from "@/lib/integrations/job-status";
 import { NextResponse } from "next/server";
 import { createCalendarRepo } from "@/lib/calendar";
 import { runDailyLeadReport } from "@/lib/leads";
@@ -14,8 +15,17 @@ async function run(req: Request) {
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization") ?? "";
   if (!secret || !safeEqual(auth, `Bearer ${secret}`)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const staff = await getServiceRepo().staff();
-  const result = await createCalendarRepo(getServiceStore()).sendDue(staff);
+  let result;
+  try {
+    const staff = await getServiceRepo().staff();
+    result = await createCalendarRepo(getServiceStore()).sendDue(staff);
+  } catch {
+    await recordJob("reminders", { error: "Unable to process calendar reminders" });
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+  await recordJob("reminders", result);
+  if (new URL(req.url).searchParams.get("calendarOnly") === "1")
+    return NextResponse.json({ ok: !result.failed, ...result }, { status: result.failed ? 502 : 200 });
   // Daily lead report for the super admin (8:30 PM India time unless changed in Lead Management).
   const leads = await runDailyLeadReport(getServiceStore(), Date.now()).catch((e) => ({ report: "failed", error: String(e) }));
   return NextResponse.json({ ok: true, ...result, leads });
