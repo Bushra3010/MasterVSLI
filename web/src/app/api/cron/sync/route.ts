@@ -20,16 +20,17 @@ async function run(req: Request) {
   const db = getServiceStore();
   const repo = getServiceRepo();
   const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
+  const separate = new URL(req.url).searchParams.get("attendance") === "separate";
   const zoomOn = await zoomRegistrationConfigured();
   const settings = await integrationSettings();
   const ontimeOn = settings.ontime_on === "yes";
   const [registrants, zoomAttendance, teamviewer, ontime] = await Promise.all([
     zoomOn ? syncRegistrants(db).catch(err) : { skipped: "Zoom not connected" },
-    zoomOn ? importZoomAttendance(db, repo, 1).catch(err) : { skipped: "Zoom not connected" },
+    separate ? { skipped: "Independent attendance job" } : zoomOn ? importZoomAttendance(db, 1).catch(err) : { skipped: "Zoom not connected" },
     { skipped: "Lab attendance comes from the lab PC tool (POST /api/webhooks/lab-pc)" },
     ontimeOn ? runOnTime(db, repo, "10-minute job", 1).catch(err) : { skipped: "OnTime biometric not switched on" },
   ]);
-  if (zoomOn) await recordZoomSync("10-minute job", registrants as never, zoomAttendance as never);
+  if (zoomOn && !separate) await recordZoomSync("10-minute job", registrants as never, zoomAttendance as never);
   // On the hour the hourly job sends them; running both at once could send a reminder twice.
   const reminders = new Date().getUTCMinutes() < 5 ? { skipped: "hourly job" } : await createCalendarRepo(db).sendDue(await repo.staff()).catch(err);
   return NextResponse.json({ ok: true, registrants, zoomAttendance, teamviewer, ontime, reminders });

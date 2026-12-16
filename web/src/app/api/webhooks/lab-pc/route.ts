@@ -17,6 +17,7 @@ const Line = z.object({
   end: z.coerce.string().max(40).optional(),
 });
 const Body = z.object({
+  log_found: z.boolean().optional(),
   pc: z.string().trim().min(1).max(80),
   teamviewer_id: z.coerce.string().max(40).optional(),
   utc_offset_minutes: z.coerce.number().int().min(-900).max(900).optional(),
@@ -33,6 +34,6 @@ export async function POST(req: Request) {
   const { recordLabLog } = await import("@/lib/integrations/attendance-import");
   const { getServiceStore } = await import("@/lib/session");
   const b = parsed.data;
-  const r = await recordLabLog(getServiceStore(), repo, { name: b.pc, teamviewer_id: b.teamviewer_id, utc_offset_minutes: b.utc_offset_minutes }, b.sessions);
+  const r = await recordLabLog(getServiceStore(), { name: b.pc, log_found: b.log_found, teamviewer_id: b.teamviewer_id, utc_offset_minutes: b.utc_offset_minutes }, b.sessions);
   return NextResponse.json({ system: r.system, sessions: r.sessions, saved: r.saved, blocked: r.blocked, not_linked: r.unknown.length });
 }

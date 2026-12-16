@@ -28,26 +28,36 @@ function merge(rows: Session[]) {
   }
   return [...by.values()];
 }
-async function save(repo: Repo, source: "zoom" | "teamviewer" | "biometric", rows: Session[]) {
-  let saved = 0, blocked = 0;
-  for (const s of merge(rows)) {
-    const r = await repo.recordAttendance({ student_id: s.student_id, source, session_date: s.day, check_in: s.in, check_out: s.out, duration_minutes: s.mins, external_ref: s.ref });
-    if (r.ok) saved++; else blocked++;
-  }
-  return { saved, blocked };
+// One write per batch, including replays after a timeout. A joined/left event and
+// the final report share the same attendance key. Recheck access before writing.
+async function save(db: Store, source: "zoom" | "teamviewer", rows: Session[]) {
+  const merged = merge(rows);
+  if (!merged.length) return { saved: 0, blocked: 0 };
+  const access = await db.select<AccessRow>("student_access", { eq: { channel: source } });
+  const enabled = new Set(access.filter(a => a.enabled).map(a => a.student_id));
+  const records = merged.filter(s => enabled.has(s.student_id)).map(s => ({
+    student_id: s.student_id, source, session_date: s.day, check_in: s.in,
+    check_out: s.out, duration_minutes: s.mins, external_ref: s.ref,
+  }));
+  if (records.length) await db.upsert("attendance_records", records, "student_id,source,session_date,external_ref");
+  return { saved: records.length, blocked: merged.length - records.length };
 }
 
 // ---------------------------------------------------------------- Zoom
 /** Finds the student for a Zoom participant: Zoom email under Access, admission email, enrolment no. in the name, exact unique name. */
 export function zoomMatcher(students: Student[], access: AccessRow[]) {
-  const byRef = new Map(access.filter((a) => a.external_ref).map((a) => [lc(a.external_ref), a.student_id]));
-  const byEmail = new Map(students.filter((s) => s.email).map((s) => [lc(s.email), s.id]));
+  const byEmail = new Map<string, string | null>();
+  function link(email: string, id: string) {
+    if (email) byEmail.set(email, byEmail.has(email) && byEmail.get(email) !== id ? null : id);
+  }
+  for (const row of access) link(lc(row.external_ref), row.student_id);
+  for (const student of students) link(lc(student.email), student.id);
   const byEnrol = new Map(students.map((s) => [lc(s.enrollment_no), s.id]));
   const names = new Map<string, string[]>();
   for (const s of students) names.set(lc(s.full_name).replace(/\s+/g, " "), [...(names.get(lc(s.full_name).replace(/\s+/g, " ")) ?? []), s.id]);
   return (email?: string | null, name?: string | null) => {
     const e = lc(email);
-    if (e && (byRef.get(e) || byEmail.get(e))) return byRef.get(e) ?? byEmail.get(e)!;
+    if (e && byEmail.has(e)) return byEmail.get(e) ?? null;
     const enrol = (name ?? "").match(/\bMVL\s*-?\s*\d{5,}\b/i)?.[0].replace(/[\s-]/g, "").toLowerCase();
     if (enrol && byEnrol.get(enrol)) return byEnrol.get(enrol)!;
     const same = names.get(lc(name).replace(/\s+/g, " ")) ?? [];
@@ -59,7 +69,7 @@ export function zoomMatcher(students: Student[], access: AccessRow[]) {
  * Pulls attendance for the class meeting from Zoom's participant report (each occurrence in the last `days` days).
  * Needs the Zoom app scope to read meeting reports (report:read:list_meeting_participants:admin).
  */
-export async function importZoomAttendance(db: Store, repo: Repo, days = 3) {
+export async function importZoomAttendance(db: Store, days = 3) {
   const c = await zoomConfig();
   if (!c) throw new Error("Zoom is not connected yet.");
   const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "zoom" } })]);
@@ -73,7 +83,7 @@ export async function importZoomAttendance(db: Store, repo: Repo, days = 3) {
     const uuid = m.uuid.startsWith("/") || m.uuid.includes("//") ? encodeURIComponent(encodeURIComponent(m.uuid)) : encodeURIComponent(m.uuid);
     let next = "";
     for (let page = 0; page < 10; page++) {
-      const j = (await zoom(`/report/meetings/${uuid}/participants?page_size=300${next ? `&next_page_token=${next}` : ""}`)) as {
+      const j = (await zoom(`/report/meetings/${uuid}/participants?page_size=300${next ? `&next_page_token=${encodeURIComponent(next)}` : ""}`)) as {
         participants?: { name?: string; user_email?: string; join_time: string; leave_time?: string; duration?: number }[]; next_page_token?: string;
       };
       for (const p of j.participants ?? []) {
@@ -84,9 +94,10 @@ export async function importZoomAttendance(db: Store, repo: Repo, days = 3) {
       }
       next = j.next_page_token ?? "";
       if (!next) break;
+      if (page === 9) throw new Error("Zoom report exceeded the page limit.");
     }
   }
-  return { meetings: occurrences.length, ...(await save(repo, "zoom", rows)), unknown };
+  return { meetings: occurrences.length, ...(await save(db, "zoom", rows)), unknown };
 }
 
 // ---------------------------------------------------------------- TeamViewer
@@ -120,7 +131,7 @@ export async function teamviewerDevices() {
  */
 export type LabLogLine = { remote_id: string; remote_name?: string; start: string; end?: string };
 export type LabPcReport = {
-  at: string; pc: string; system?: string; teamviewer_id?: string; sessions: number; saved: number; blocked: number;
+  at: string; pc: string; log_found?: boolean; system?: string; teamviewer_id?: string; sessions: number; saved: number; blocked: number;
   unknown: { id: string; name: string; last: string; count: number }[];
   recent: { student_id: string; name: string; start: string; end: string }[];
 };
@@ -139,15 +150,18 @@ export function labTime(t: string | undefined, offsetMinutes: number) {
 /** TeamViewer IDs saved under each student's Access tab (several allowed, comma-separated) → student. */
 export async function teamviewerIdMatcher(db: Store) {
   const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "teamviewer" } })]);
-  const byId = new Map<string, string>();
-  for (const a of access) for (const id of (a.external_ref ?? "").split(/[,;/]+/)) if (digits(id).length >= 6) byId.set(digits(id), a.student_id);
+  const byId = new Map<string, string | null>();
+  for (const a of access) for (const id of (a.external_ref ?? "").split(/[,;/]+/)) {
+    const key = digits(id);
+    if (key.length >= 6) byId.set(key, byId.has(key) && byId.get(key) !== a.student_id ? null : a.student_id);
+  }
   const names = new Map<string, string[]>();
   for (const s of students) { const n = lc(s.full_name).replace(/\s+/g, " "); names.set(n, [...(names.get(n) ?? []), s.id]); }
   const nameOf = new Map(students.map((s) => [s.id, s.full_name]));
   return {
     match: (remoteId: string, remoteName?: string) => {
       const byTv = byId.get(digits(remoteId));
-      if (byTv) return byTv;
+      if (byTv !== undefined) return byTv;
       const same = names.get(lc(remoteName).replace(/\s+/g, " ")) ?? [];
       return same.length === 1 ? same[0] : null;
     },
@@ -155,7 +169,7 @@ export async function teamviewerIdMatcher(db: Store) {
   };
 }
 
-export async function recordLabLog(db: Store, repo: Repo, pc: { name: string; teamviewer_id?: string; utc_offset_minutes?: number }, lines: LabLogLine[], days = 3) {
+export async function recordLabLog(db: Store, pc: { name: string; log_found?: boolean; teamviewer_id?: string; utc_offset_minutes?: number }, lines: LabLogLine[], days = 3) {
   const systems = await db.select<LabSystem>("lab_systems");
   const tvId = digits(pc.teamviewer_id);
   const sys = systems.find((s) => tvId && digits(s.teamviewer_id) === tvId) ?? systems.find((s) => lc(s.code) === lc(pc.name));
@@ -164,11 +178,15 @@ export async function recordLabLog(db: Store, repo: Repo, pc: { name: string; te
   const since = Date.now() - days * 864e5;
   const { match, nameOf } = await teamviewerIdMatcher(db);
   const rows: Session[] = [];
+  const seen = new Set<string>();
   const unknown = new Map<string, { id: string; name: string; last: string; count: number }>();
   let sessions = 0;
   for (const l of lines) {
     const start = labTime(l.start, offset), end = labTime(l.end, offset) || start;
     if (!start || Date.parse(start) < since || !digits(l.remote_id)) continue;
+    const signature = [digits(l.remote_id), start, end].join("|");
+    if (seen.has(signature)) continue;
+    seen.add(signature);
     sessions++;
     const id = match(l.remote_id, l.remote_name);
     if (!id) {
@@ -178,9 +196,9 @@ export async function recordLabLog(db: Store, repo: Repo, pc: { name: string; te
     }
     rows.push({ student_id: id, day: istDate(start), ref, in: start, out: end > start ? end : start, mins: minutes(start, end) });
   }
-  const result = await save(repo, "teamviewer", rows);
+  const result = await save(db, "teamviewer", rows);
   const recent = [...rows].sort((a, b) => b.in.localeCompare(a.in)).slice(0, 10).map((r) => ({ student_id: r.student_id, name: nameOf(r.student_id), start: r.in, end: r.out }));
-  const report: LabPcReport = { at: new Date().toISOString(), pc: pc.name, system: sys?.code, teamviewer_id: tvId || undefined, sessions, ...result, unknown: [...unknown.values()], recent };
+  const report: LabPcReport = { at: new Date().toISOString(), pc: pc.name, log_found: pc.log_found, system: sys?.code, teamviewer_id: tvId || undefined, sessions, ...result, unknown: [...unknown.values()], recent };
   await putFile(reportPath(ref), new File([JSON.stringify(report)], "report.json", { type: "application/json" }), { upsert: true });
   return { system: sys?.code ?? null, ...report };
 }

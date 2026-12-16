@@ -83,7 +83,7 @@ export async function importZoomStudentsAction(fd: FormData) {
   }
   // Best effort: the 10-minute job does both anyway.
   const sync = await syncRegistrants(db).catch(() => null);
-  const att = await importZoomAttendance(db, repo, 14).catch(() => null);
+  const att = await importZoomAttendance(db, 14).catch(() => null);
   if (sync) msg += ` Zoom: ${sync.approved} registration(s) approved.`;
   if (att) msg += ` ${att.saved} attendance record(s) saved from the last 14 days.`;
   revalidatePath("/student-desk");

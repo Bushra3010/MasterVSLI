@@ -79,7 +79,7 @@ export async function syncNowAction(kind: "zoom" | "teamviewer") {
   try {
     if (kind === "zoom") {
       const r = await syncRegistrants(db).catch((e) => ({ error: why(e) }) as const);
-      const a = await importZoomAttendance(db, getServiceRepo(), 7).catch((e) => ({ error: why(e) }));
+      const a = await importZoomAttendance(db, 7).catch((e) => ({ error: why(e) }));
       await recordZoomSync(s.name ?? "admin", r, a);
       if ("error" in r) throw new Error(r.error);
       msg = `Zoom: ${r.approved} approved, ${r.denied} denied, ${r.waiting} waiting (not in admissions). Attendance: ${"error" in a ? `could not read the report — ${a.error}` : `${a.saved} saved from ${a.meetings} class(es) in the last 7 days, ${a.unknown} participants not matched`}.`;
