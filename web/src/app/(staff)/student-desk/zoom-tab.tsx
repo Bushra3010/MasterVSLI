@@ -109,7 +109,7 @@ async function ZoomImport({ db }: { db: Store }) {
         <form action={importZoomStudentsAction} data-free="">
           <div className="mb-3 grid gap-2 rounded-[8px] border border-[#e2e8f0] bg-slate-50 p-3 sm:grid-cols-4">
             <label className="text-xs">Course for new admissions *
-              <select name="course_id" required className="input mt-1" defaultValue="">
+              <select name="course_id" className="input mt-1" defaultValue="">
                 <option value="" disabled>Select course…</option>
                 {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>

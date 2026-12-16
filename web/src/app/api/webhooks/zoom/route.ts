@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import type { AccessRow, Student } from "@/lib/types";
+import { zoomMatcher } from "@/lib/integrations/attendance-import";
 import { istDate } from "@/lib/format";
 import { hmacHex, safeEqual } from "@/lib/integrations/crypto";
 import { attendanceMeetings, norm } from "@/lib/integrations/zoom";
@@ -60,19 +62,19 @@ export async function POST(req: Request) {
   const display: string = p.user_name ?? "";
 
   const repo = getServiceRepo();
-  let student = email ? await repo.findByRef("zoom", email.toLowerCase()) : null;
-  const enrol = display.match(/\bMVL\s*-?\s*\d{5,}\b/i)?.[0].replace(/[\s-]/g, "").toUpperCase();
-  if (!student && enrol) student = await repo.findByRef("zoom", enrol);
-  if (!student && norm(display)) {
-    const same = (await repo.students({ status: "all" })).filter((s) => norm(s.full_name) === norm(display));
-    if (same.length === 1) student = same[0];
-  }
-  if (!student) return NextResponse.json({ ignored: "unknown participant", name: display || null });
+  // The live webhook must reject shared addresses just like the scheduled report.
+  const db = getServiceStore();
+  const [students, access] = await Promise.all([
+    db.select<Student>("students"),
+    db.select<AccessRow>("student_access", { eq: { channel: "zoom" } }),
+  ]);
+  const studentId = zoomMatcher(students, access)(email, display);
+  if (!studentId) return NextResponse.json({ ignored: "unknown or ambiguous participant" });
 
   const joined: string = p.join_time ?? new Date().toISOString();
   const left: string | undefined = body.event === "meeting.participant_left" ? (p.leave_time ?? new Date().toISOString()) : undefined;
   const result = await repo.recordAttendance({
-    student_id: student.id,
+    student_id: studentId,
     source: "zoom",
     session_date: istDate(joined),
     check_in: joined,

@@ -65,7 +65,13 @@ export default async function Integrations() {
         </Badge>}>
           <Result data={auto} />
           <p>Every 10 minutes · Rechecks the last 72 hours for delayed reports.</p>
-          <Link className="underline" href="/attendance">View attendance</Link>
+          <div className="flex flex-wrap gap-4">
+            <Link className="underline" href="/attendance">View attendance</Link>
+            <Link className="underline" href="/student-desk?tab=zoom&view=import">Review unlinked Zoom participants</Link>
+          </div>
+          {auto && "unknown" in auto && auto.unknown > 0 && <p className="text-amber-800">
+            Unmatched entries are excluded. Verify student enrolment numbers before linking. Shared email addresses need review.
+          </p>}
         </Card>
         <Card title="Zoom · Recover missed attendance">
           <Result data={manual} />
