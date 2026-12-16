@@ -405,7 +405,7 @@ function tempPassword() {
 export type PortalLoginResult = { ok: true; email: string; password: string; reset: boolean } | { ok: false; message: string };
 
 /** Creates (or resets) the student's portal login and returns a one-time temporary password for staff to share. */
-export async function portalLoginAction(studentId: string): Promise<PortalLoginResult> {
+export async function portalLoginAction(studentId: string, expectedUserId: string | null, expectedEmail: string): Promise<PortalLoginResult> {
   await requireStaff();
   const { isSupabaseConfigured, supabaseAdmin } = await import("@/lib/supabase/clients");
   if (!isSupabaseConfigured()) return { ok: false, message: "Portal logins need Supabase (demo mode uses the persona picker)." };
@@ -420,9 +420,20 @@ export async function portalLoginAction(studentId: string): Promise<PortalLoginR
   const other = await studentWithEmail(await (await import("@/lib/session")).getStore(), email, studentId);
   if (other) return { ok: false, message: `${emailTakenMessage(email, other)} Change one of them before giving portal access.` };
 
-  const admin = supabaseAdmin().auth.admin;
+  if ((p.student.user_id ?? null) !== expectedUserId || email !== expectedEmail.trim().toLowerCase()) {
+    return { ok: false, message: "The login details changed. Refresh the student profile and try again." };
+  }
+  const db = supabaseAdmin();
+  const admin = db.auth.admin;
   const password = tempPassword();
   if (p.student.user_id) {
+    const [account, profile] = await Promise.all([
+      admin.getUserById(p.student.user_id),
+      db.from("profiles").select("role").eq("id", p.student.user_id).maybeSingle(),
+    ]);
+    if (account.error || profile.data?.role !== "student" || account.data.user.email?.toLowerCase() !== email) {
+      return { ok: false, message: "Cannot verify this student's linked portal email and role. Check the account before resetting." };
+    }
     const { error } = await admin.updateUserById(p.student.user_id, { password });
     if (error) return { ok: false, message: error.message };
     return { ok: true, email, password, reset: true };

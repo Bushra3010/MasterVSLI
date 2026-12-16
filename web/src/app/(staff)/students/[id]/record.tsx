@@ -214,7 +214,7 @@ export async function StudentRecord({ id, sp, initial }: { id: string; sp: Recor
         <form action={verifyProfileAction.bind(null, s.id)}><button className="btn border border-emerald-300 bg-emerald-50 py-1 text-xs text-emerald-800 hover:bg-emerald-100">Mark profile verified</button></form>
       )}
       <a href={`/students/${s.id}/report`} className="btn-ghost py-1 text-xs">Download report</a>
-      <PortalLoginButton studentId={s.id} hasLogin={Boolean(s.user_id)} />
+      <PortalLoginButton key={s.id} studentId={s.id} userId={s.user_id ?? null} email={s.email ?? ""} />
       <a href={`/documents?subject=student:${s.id}`} className="btn-ghost py-1 text-xs">Issue letter</a>
     </>
   );

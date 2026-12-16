@@ -4,10 +4,10 @@ import { KeyRound } from "lucide-react";
 import { useState, useTransition } from "react";
 import { portalLoginAction, type PortalLoginResult } from "../../actions";
 
-export function PortalLoginButton({ studentId, hasLogin }: { studentId: string; hasLogin: boolean }) {
+export function PortalLoginButton({ studentId, userId, email }: { studentId: string; userId: string | null; email: string }) {
   const [pending, start] = useTransition();
   const [res, setRes] = useState<PortalLoginResult | null>(null);
-  const label = hasLogin || (res?.ok && !res.reset) ? "Reset portal password" : "Create portal login";
+  const label = userId ? "Reset portal password" : "Create portal login";
 
   return (
     <div className="relative">
@@ -16,14 +16,21 @@ export function PortalLoginButton({ studentId, hasLogin }: { studentId: string; 
         className="btn-ghost"
         disabled={pending}
         onClick={() => {
-          if (hasLogin && !confirm("Reset this student's portal password? Their current password will stop working.")) return;
-          start(async () => setRes(await portalLoginAction(studentId)));
+          if (userId && !confirm(`Reset the portal password for ${email}? Their current password will stop working.`)) return;
+          setRes(null);
+          start(async () => {
+            try {
+              setRes(await portalLoginAction(studentId, userId, email));
+            } catch {
+              setRes({ ok: false, message: "Could not confirm the result. Refresh the student profile before retrying." });
+            }
+          });
         }}
       >
         <KeyRound size={15} /> {pending ? "Working…" : label}
       </button>
       {res && (
-        <div className="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-line bg-white p-3 text-sm shadow-lg" role="status">
+        <div className="absolute right-0 z-20 mt-2 w-80 max-w-[90vw] break-words rounded-lg border border-line bg-white p-3 text-sm shadow-lg" role="status">
           {res.ok ? (
             <>
               <div className="font-semibold text-emerald-700">{res.reset ? "Password reset" : "Portal login created"}</div>
