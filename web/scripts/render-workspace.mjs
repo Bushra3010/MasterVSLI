@@ -120,7 +120,22 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     editor.querySelector("button[type=button]").click();
     assert.equal(unified.document.querySelector("#inlineEditor"), null);
     directory.querySelector("tbody button").click();
+    assert.equal(unified.eval("tab"), "Personal");
+    const profile = unified.document.querySelector("#main");
+    assert.ok(profile.querySelector("#wholePersonal"));
+    const selected = unified.eval("sid");
+    const labels = ["Overview","Personal Information","Education","Professional","Admission","Training","Attendance","Finance","Placement","Resumes & Certificates","Earnings & Rewards","Access Management","Requests & Support","History"];
+    for (const [index,label] of labels.entries()) {
+      const tabs = profile.querySelectorAll(".profileTabs button");
+      assert.equal(tabs[index].textContent, label);
+      tabs[index].click();
+      assert.equal(profile.querySelector(".profileTabs button.active").textContent, label);
+      assert.equal(unified.eval("sid"),selected);
+    }
+    profile.querySelector(".directoryHead button:last-child").click();
     assert.equal(unified.eval("tab"), "360 Summary");
+    profile.querySelector(".directoryHead button:last-child").click();
+    assert.equal(unified.eval("tab"), "Personal");
     const back = () => unified.document.querySelector(".directoryHead button").click();
     back();
     unified.document.querySelector("#erpAdmit").click();

@@ -774,7 +774,7 @@ window.addEventListener('message',e=>{
  setupExtra(s)
  D.students.push(s)
  sid=s.id
- if(window.erpStudentList){page='Student';tab='360 Summary'}
+ if(window.erpStudentList){page='Student';tab='Personal'}
  $('dlg').close()
  save('New admission')
  draw()
@@ -830,7 +830,13 @@ if(unified&&role==='Super Admin'){
    }
  }
  const originalDraw=draw;
+ let reportStudent=null;
+ window.mv360Open=id=>{
+   reportStudent=null;sid=id;page='Student';tab='Personal';draw();window.scrollTo(0,0);
+ };
  draw=function(){
+   if(page!=='Student'||tab!=='360 Summary')reportStudent=null;
+   else if(reportStudent!==sid)tab='Personal';
    originalDraw();
    const m=$('main');
    const bar=m.querySelector(':scope > .erp-return-bar');
@@ -841,8 +847,25 @@ if(unified&&role==='Super Admin'){
      const back=document.createElement('button');
      back.type='button';back.textContent='← Student list';back.onclick=directory;
      const title=document.createElement('strong');
-     title.textContent=tab==='360 Summary'?student()?.Name||'Student profile':tab;
-     head.append(back,title);m.prepend(head);
+     const report=tab==='360 Summary';
+     const active=m.querySelector('.profileTabs button.active');
+     title.textContent='Student profile / '+(active?.textContent||tab);
+     const toggle=document.createElement('button');
+     toggle.type='button';toggle.style.marginLeft='auto';
+     toggle.textContent=report?'Open profile':'360 Summary';
+     toggle.onclick=()=>{
+       if(report)return mv360Open(sid);
+       reportStudent=sid;tab='360 Summary';draw();window.scrollTo(0,0);
+     };
+     head.append(back,title,toggle);m.prepend(head);
+     if(!report){
+       m.querySelector(':scope > .globalTools')?.remove();
+       const picker=m.querySelector(':scope > .bar');
+       if(picker?.querySelector('select[onchange*="sid"]'))picker.remove();
+       const tabs=m.querySelector('.profileTabs');
+       const pending=m.querySelector(':scope > .pending');
+       if(tabs&&pending)tabs.after(pending);
+     }
      for(const b of m.querySelectorAll('button'))if(b.textContent.trim()==='+ Admission')b.remove();
      m.querySelector(':scope > .profileTitle')?.remove();
    }else if(page==='Lead'){
@@ -884,7 +907,7 @@ if(unified&&role==='Super Admin'){
  // Enter through a directory. Opening a record still uses the client's original profile and admission forms.
  const listState={query:'',course:'',status:'',size:20,index:0};
  const directory=()=>{
-   page='Student';
+   reportStudent=null;page='Student';
    const main=$('main');
    main.innerHTML='<section class="erpDirectory"><div class="directoryHead"><h3>Student list</h3><span id="erpTotal"></span><button type="button" class="primary" id="erpAdmit">+ New Admission</button></div><div class="bar"><input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px"><select aria-label="Course"></select><select aria-label="Status"></select><select aria-label="Show records"></select><button type="button" id="erpPrev">Previous</button><button type="button" id="erpNext">Next</button></div><div class="sheet" style="overflow:auto;max-height:max(260px,calc(100dvh - 185px))"><table><thead><tr></tr></thead><tbody></tbody></table></div></section>';
    const search=main.querySelector('input'),[course,status,size]=main.querySelectorAll('select');
