@@ -59,7 +59,7 @@ export default async function Integrations() {
   const healthy = auto && !("error" in auto) && recent(auto.at);
   return <>
     <PageHeader title="Integration Dashboard" subtitle="Attendance imports and lab activity · All times in India"
-      actions={<a className="btn-ghost bg-white" href="/integrations">Refresh status</a>} />
+      actions={<><Link className="btn-primary" href="/attendance/live">Live Attendance Report</Link><a className="btn-ghost bg-white" href="/integrations">Refresh status</a></>} />
     <div className="space-y-4 text-xs leading-6 text-slate-700">
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Zoom · Automatic attendance" actions={<Badge tone={healthy && ready ? "green" : "amber"}>

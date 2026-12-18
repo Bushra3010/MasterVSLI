@@ -1,0 +1,26 @@
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  .live-att table {
+    width: 100%;
+    table-layout: auto;
+  }
+  .live-att .table :is(th, td) {
+    font-size: 9pt;
+    padding: 4pt;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .live-att thead {
+    display: table-header-group;
+  }
+  .live-att tr,
+  .live-att h2 {
+    break-inside: avoid;
+  }
+  .live-att section {
+    overflow: visible;
+  }
+}

@@ -1,3 +1,4 @@
+import { getSession, isSuperAdmin } from "@/lib/session";
 import { AlertTriangle, Download, Fingerprint, MonitorPlay, Video } from "lucide-react";
 import Link from "@/components/link";
 import { DataGrid } from "@/components/data-grid";
@@ -13,6 +14,7 @@ export const metadata = { title: "Attendance" };
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
   const sp = await searchParams;
+  const superAdmin = isSuperAdmin(await getSession());
   const to = typeof sp.to === "string" ? sp.to : todayISO();
   const from = typeof sp.from === "string" ? sp.from : addDays(to, -13);
   const repo = await getRepo();
@@ -48,6 +50,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
         subtitle="Zoom (live), TeamViewer (recorded) and Biometric (classroom) sync into one central attendance table."
         actions={
           <>
+            {superAdmin && <a className="btn-primary" href={`/attendance/live?date=${encodeURIComponent(to)}`}>Live Attendance Report</a>}
             <a href={`/api/export/attendance?${qs}`} className="btn-navy"><Download size={15} /> Export CSV (Excel)</a>
             <a href={`/attendance/print?${qs}`} className="btn-ghost">Print / PDF</a>
           </>

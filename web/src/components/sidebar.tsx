@@ -279,6 +279,10 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
             <input type="search" aria-label="Search modules" placeholder="Search modules"
               className="sticky top-0 z-10 mb-2 w-full rounded bg-white px-2 py-2 text-xs text-slate-900"
               value={query} onChange={(e) => setQuery(e.target.value)} />
+            {"live attendance report zoom teamviewer biometric".includes(query.trim().toLowerCase()) && (
+              <Link href="/attendance/live" className={itemClass(path === "/attendance/live")}
+                onClick={() => {setOpen(false);setQuery("");}}>Live Attendance Report</Link>
+            )}
             {"integration dashboard zoom teamviewer".includes(query.trim().toLowerCase()) && (
               <Link href="/integrations" className={itemClass(path === "/integrations")}
                 onClick={() => {setOpen(false);setQuery("");}}>Integration Dashboard</Link>
