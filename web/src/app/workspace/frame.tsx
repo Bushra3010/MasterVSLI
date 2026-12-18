@@ -159,7 +159,7 @@ export default function Frame({
     }
     window.addEventListener("message", message);
     window.addEventListener("beforeunload", guard);
-    fetch("/workspace.txt")
+    fetch("/workspace.txt", { cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw Error();
         return r.text();

@@ -113,10 +113,36 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     assert.equal(directory.querySelectorAll("tbody tr").length, Math.min(20,data.students.length));
     directory.querySelector("#erpAdmit").click();
     assert.match(unified.document.querySelector("#inlineEditor").textContent, /New admission/i);
-    unified.document.querySelector("#dlg").close();
+    const editor = unified.document.querySelector("#inlineEditor");
+    const form = editor.querySelector("form");
+    const course = form.querySelector("select[name=Course]");
+    assert.ok(course.required && course.options.length > 1);
+    editor.querySelector("button[type=button]").click();
+    assert.equal(unified.document.querySelector("#inlineEditor"), null);
     directory.querySelector("tbody button").click();
     assert.equal(unified.eval("tab"), "360 Summary");
-    unified.erpStudentList();
+    const back = () => unified.document.querySelector(".directoryHead button").click();
+    back();
+    unified.document.querySelector("#erpAdmit").click();
+    const admission = unified.document.querySelector("#inlineEditor form");
+    admission.elements.namedItem("Name").value = "Demo admission";
+    admission.elements.namedItem("Course").selectedIndex = 1;
+    admission.dispatchEvent(new unified.Event("submit", {cancelable:true}));
+    assert.ok(admission.querySelector("button.primary").disabled);
+    const result = (fields) => unified.dispatchEvent(new unified.MessageEvent("message", {
+      source: unified.parent, data: {kind:"admissionResult", ...fields},
+    }));
+    unified.alert = () => {};
+    result({error:"Duplicate student"});
+    assert.equal(admission.querySelector("button.primary").disabled, false);
+    admission.dispatchEvent(new unified.Event("submit", {cancelable:true}));
+    const id = "11111111-2222-3333-4444-555555555555";
+    result({id, enrolment:"MV-TEST", months:6, course:"VLSI", joining:"2026-12-18"});
+    assert.equal(unified.eval("sid"),id);
+    assert.ok(!unified.document.querySelector("#main").textContent.includes(id));
+    unified.eval("tab='Overview';draw()");
+    assert.ok(!unified.document.querySelector("#main").textContent.includes("+ Admission"));
+    back();
     assert.ok(unified.document.querySelector("#erpAdmit"));
     for (const selector of ["header", "#side", "#mvSideGrip"]) {
       const el = unified.document.querySelector(selector);

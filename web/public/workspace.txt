@@ -760,7 +760,11 @@ window.addEventListener('message',e=>{
  if(e.source!==parent||e.data?.kind!=='admissionResult'||!awaitingAdmission)return
  const result=e.data,fields=awaitingAdmission
  awaitingAdmission=null
- if(result.error)return alert(result.error)
+ if(result.error){
+   const form=document.querySelector('#inlineEditor.admitting form');
+   if(form){for(const b of form.querySelectorAll('button'))b.disabled=false;form.querySelector('.primary').textContent='Save admission'}
+   return alert(result.error)
+ }
  const s={...fields,id:result.id,Enrolment:result.enrolment,Course:result.course,Joining:result.joining,'Course duration':result.months,'Mandatory months':result.months,'Complementary months':0,'Validity months':result.months,Fee:0,Status:'active',education:[],previous:[],family:[{Relationship:'Father'},{Relationship:'Mother'}],addresses:[{Type:'Permanent'},{Type:'Current'}],references:[],gaps:[],history:[],pg:{},'Training mode':'hybrid'}
  if(fields.leadId){
   const lead=D.leads.find(x=>x.id===fields.leadId)
@@ -786,12 +790,103 @@ if(unified&&role==='Super Admin'){
  const style=document.createElement('style');
  style.textContent='html body>header,html body>#side,html body>#mvSideGrip{display:none!important}html body:not(.login) main#main{margin:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box;padding-top:12px!important}';
  document.head.append(style);
+ style.textContent+=`
+ html body:not(.login) main#main{padding:12px!important;min-width:0}
+ #main .erp-return-bar,#main .globalTools{position:static!important;flex-wrap:wrap;top:auto!important}
+ #main .bar,#main .profileTabs,#main .gridTools{flex-wrap:wrap!important;gap:8px;max-width:100%;height:auto!important}
+ #main .bar>*{max-width:100%;min-width:0}
+ #main .wrap,.erpDirectory .sheet{max-width:100%;overflow:auto!important;border:1px solid #dce4ed;border-radius:6px}
+ #main .wrap table,.erpDirectory table{width:100%;table-layout:auto!important;border-collapse:separate;border-spacing:0}
+ #main .wrap td,#main .wrap th,.erpDirectory td{padding:7px 9px!important;border-right:1px solid #dfe7ef;border-bottom:1px solid #dfe7ef;overflow-wrap:normal}
+ #main .wrap th,.erpDirectory th{background:#e9f0f7!important;white-space:nowrap;position:sticky;top:0;z-index:1}
+ #main tbody tr:hover td{background:#edf6ff!important}
+ .erpDirectory tr:has(button){cursor:pointer}
+ .erpDirectory tbody button{border:0;background:transparent;color:#125993;font-weight:650;text-align:left}
+ #main .directoryHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+ #main .directoryHead h3{font-size:17px;margin:0}
+ #erpAdmit{margin-left:auto}
+ #main #inlineEditor{border:1px solid #ccd9e6;padding:16px}
+ #main:has(>#inlineEditor.admitting)>:not(#inlineEditor){display:none!important}
+ #inlineEditor.admitting .grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))!important;gap:14px}
+ #inlineEditor.admitting .grid>*{min-width:0}
+ #inlineEditor.admitting p{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 0}
+ #main .profileTabs{display:flex;position:static!important}
+ #main .identity{overflow-wrap:anywhere}
+ @media(max-width:700px){#main .cards{grid-template-columns:repeat(2,minmax(0,1fr))!important}#main .bar select{width:auto!important;max-width:100%}}
+ `;
+ // Format visible references only. Keep identifiers intact for actions and form submissions.
+ const uuid=/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/ig;
+ const recordCode=(s,prefix='ST')=>s.Enrolment&&!String(s.Enrolment).match(uuid)?s.Enrolment:String(s.id).replace(uuid,id=>prefix+'-'+id.slice(0,8).toUpperCase());
+ const displayReferences=root=>{
+   const codes=new Map();
+   for(const s of D.students)codes.set(s.id,recordCode(s));
+   for(const l of D.leads||[])codes.set(l.id,recordCode(l,'LD'));
+   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+   while(walker.nextNode()){
+     const node=walker.currentNode;
+     if(node.length<36||node.parentElement.closest('style,script,textarea,[contenteditable],option:not([value])'))continue;
+     const label=node.data.replace(uuid,id=>codes.get(id)||'#'+id.slice(0,8).toUpperCase());
+     if(label!==node.data)node.data=label;
+   }
+ }
+ const originalDraw=draw;
+ draw=function(){
+   originalDraw();
+   const m=$('main');
+   const bar=m.querySelector(':scope > .erp-return-bar');
+   if(page==='Student'){
+     bar?.remove();
+     const head=document.createElement('div');
+     head.className='directoryHead no-print';
+     const back=document.createElement('button');
+     back.type='button';back.textContent='← Student list';back.onclick=directory;
+     const title=document.createElement('strong');
+     title.textContent=tab==='360 Summary'?student()?.Name||'Student profile':tab;
+     head.append(back,title);m.prepend(head);
+     for(const b of m.querySelectorAll('button'))if(b.textContent.trim()==='+ Admission')b.remove();
+     m.querySelector(':scope > .profileTitle')?.remove();
+   }else if(page==='Lead'){
+     const grid=m.querySelector(':scope > .wrap');
+     const heading=m.querySelector(':scope > h2');
+     if(grid&&heading){
+       const before=[...m.children].slice(0,[...m.children].indexOf(heading));
+       for(const el of before)if(el.matches('section'))m.append(el);
+     }
+     if(bar)m.prepend(bar);
+   }else if(page==='Dashboard'){
+     const list=[...m.children].find(el=>el.querySelector('h3')?.textContent.includes('Students · student list'));
+     const cards=m.querySelector(':scope > .cards');
+     if(list&&cards)m.prepend(cards,list);
+   }
+   displayReferences(m);
+ };
+ const originalAdmission=newStudent;
+ newStudent=function(){
+   if(awaitingAdmission)return;
+   originalAdmission();
+   const editor=$('inlineEditor'),form=editor.querySelector('form');
+   editor.classList.add('admitting');
+   const course=form.elements.namedItem('Course');
+   const choices=D.admissionCourses||D.masters?.Course||[];
+   if(course&&choices.length){
+     const select=document.createElement('select');select.name='Course';select.required=true;
+     select.add(new Option('Select course',''));
+     for(const name of choices)select.add(new Option(name,name));
+     course.replaceWith(select);
+   }
+   const submit=form.querySelector('button.primary'),cancel=editor.querySelector(':scope > button');
+   submit.textContent='Save admission';
+   cancel.type='button';submit.after(cancel);
+   cancel.onclick=()=>{editor.remove();$('erpAdmit')?.focus()};
+   form.addEventListener('submit',()=>{if(awaitingAdmission){submit.disabled=cancel.disabled=true;submit.textContent='Saving…'}});
+   window.scrollTo(0,0);form.elements.namedItem('Name')?.focus();
+ };
  // Enter through a directory. Opening a record still uses the client's original profile and admission forms.
  const listState={query:'',course:'',status:'',size:20,index:0};
  const directory=()=>{
    page='Student';
    const main=$('main');
-   main.innerHTML='<section class="erpDirectory"><div class="bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3>Student list</h3><button type="button" class="primary" id="erpAdmit">+ New Admission</button><span id="erpTotal"></span></div><div class="bar"><input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px"><select aria-label="Course"></select><select aria-label="Status"></select><select aria-label="Show records"></select><button type="button" id="erpPrev">Previous</button><button type="button" id="erpNext">Next</button></div><div style="overflow:auto;max-height:calc(100dvh - 185px)"><table><thead><tr></tr></thead><tbody></tbody></table></div></section>';
+   main.innerHTML='<section class="erpDirectory"><div class="directoryHead"><h3>Student list</h3><span id="erpTotal"></span><button type="button" class="primary" id="erpAdmit">+ New Admission</button></div><div class="bar"><input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px"><select aria-label="Course"></select><select aria-label="Status"></select><select aria-label="Show records"></select><button type="button" id="erpPrev">Previous</button><button type="button" id="erpNext">Next</button></div><div class="sheet" style="overflow:auto;max-height:max(260px,calc(100dvh - 185px))"><table><thead><tr></tr></thead><tbody></tbody></table></div></section>';
    const search=main.querySelector('input'),[course,status,size]=main.querySelectorAll('select');
    const head=main.querySelector('tr'),body=main.querySelector('tbody');
    const cols=['Name','Enrolment','Mobile No','Gender','Email','Course','Batch','Joining','Status','Fee','Profile'];
@@ -804,7 +899,7 @@ if(unified&&role==='Super Admin'){
      el.onchange=()=>{listState[key]=el.value;listState.index=0;render()};
    };
    const mobile=s=>s.Mobile?primaryPhone(s.Mobile,s['Mobile country code']).filter(Boolean).join(' '):'';
-   const cellsFor=s=>[s.Name,s.Enrolment||s.id,mobile(s),s.Gender,s.Email,s.Course,s.Batch,s.Joining,s.Status,s.Fee,s.locked?'Locked':'Editable'];
+   const cellsFor=s=>[s.Name,recordCode(s),mobile(s),s.Gender,s.Email,s.Course,s.Batch,s.Joining,s.Status,s.Fee,s.locked?'Locked':'Editable'];
    const render=()=>{
      const all=students.filter(s=>(!listState.course||s.Course===listState.course)&&(!listState.status||s.Status===listState.status)&&cellsFor(s).join(' ').toLowerCase().includes(listState.query.trim().toLowerCase()));
      const n=listState.size||all.length||1;
@@ -819,7 +914,7 @@ if(unified&&role==='Super Admin'){
          const cell=row.insertCell();cell.style.whiteSpace='nowrap';
          if(i){cell.textContent=v??'';return}
          const open=document.createElement('button');open.type='button';open.textContent=v||s.Enrolment||'Open profile';
-         open.onclick=()=>{mv360Open(s.id);window.scrollTo(0,0)};cell.append(open);
+         open.onclick=()=>{mv360Open(s.id);window.scrollTo(0,0)};cell.append(open);row.onclick=e=>{if(!e.target.closest("button")&&!window.getSelection()?.toString())open.click()};
        })
      }
      if(!all.length){const c=body.insertRow().insertCell();c.colSpan=cols.length;c.textContent=students.length?'No matching records. Clear the search or filters.':'No students yet. Use New Admission to add a student.'}
@@ -835,6 +930,7 @@ if(unified&&role==='Super Admin'){
  };
  window.erpStudentList=directory;
  const navigate=name=>{
+   if(awaitingAdmission)return;
    if(name==='Student'){directory();return}
    const button=Array.from($('side').querySelectorAll('button')).find(b=>b.textContent.trim()===name);
    if(button){button.click();window.scrollTo(0,0)}
@@ -842,6 +938,6 @@ if(unified&&role==='Super Admin'){
  window.addEventListener('message',event=>{
    if(event.source===parent&&event.data?.kind==='navigate')navigate(event.data.name);
  });
- if(initialModule&&initialModule!=='Dashboard')navigate(initialModule);
+ if(initialModule&&initialModule!=='Dashboard')navigate(initialModule);else draw();
 }
 </script>

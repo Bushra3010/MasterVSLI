@@ -632,6 +632,7 @@ export async function workspace() {
       throw error;
     }
   }
+  if (role === "Super Admin") view.admissionCourses = courses.map((c) => c.name).sort();
   view.demoMode = user.demo;
   return { view, role, revision, save };
 }
