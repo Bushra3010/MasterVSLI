@@ -1,4 +1,5 @@
 "use client";
+import Link from "@/components/link";
 import { useState } from "react";
 import { Download, Printer, RefreshCw } from "lucide-react";
 import {
@@ -13,6 +14,12 @@ import "./report.css";
 
 type Member = { id: string; name: string; enrollment: string; batch: string };
 type Props = {
+  tv: {
+    items: { name: string; system: string; state: string; last: string }[];
+    incoming: string;
+    latest?: string;
+    active: boolean;
+  };
   date: string;
   today: string;
   rows: Entry[];
@@ -55,8 +62,11 @@ export function Report({
   sync,
   checked,
   messages,
+  tv,
 }: Props) {
-  const [source, setSource] = useState("All");
+  const [source, setSource] = useState(tv.active ? "TeamViewer" : "All");
+  const daily = (d: string) =>
+    url(d) + (source === "TeamViewer" ? "&source=TeamViewer" : "");
   const [status, setStatus] = useState("All");
   const [query, setQuery] = useState("");
   const [batch, setBatch] = useState("");
@@ -155,7 +165,7 @@ export function Report({
           </p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
-          <a className="btn-ghost bg-white text-navy" href={url(date)}>
+          <a className="btn-ghost bg-white text-navy" href={daily(date)}>
             <RefreshCw size={14} /> Refresh
           </a>
           <button className="btn-ghost bg-white text-navy" onClick={download}>
@@ -171,7 +181,7 @@ export function Report({
         action="/attendance/live"
         className="no-print my-4 flex flex-wrap items-center gap-2"
       >
-        <a className="btn-ghost" href={url(addDays(date, -1))}>
+        <a className="btn-ghost" href={daily(addDays(date, -1))}>
           ← Previous
         </a>
         <input
@@ -183,18 +193,26 @@ export function Report({
           defaultValue={date}
           className="input !w-auto"
         />
+        {source === "TeamViewer" && (
+          <input type="hidden" name="source" value="TeamViewer" />
+        )}
         <button className="btn-primary">Apply date</button>
         {date < today && (
-          <a className="btn-ghost" href={url(addDays(date, 1))}>
+          <a className="btn-ghost" href={daily(addDays(date, 1))}>
             Next →
           </a>
         )}
-        <a className="btn-ghost" href={url(today)}>
+        <a className="btn-ghost" href={daily(today)}>
           Today
         </a>
         {latest && (
           <a className="btn-ghost" href={url(latest)}>
             Latest Zoom class · {latest}
+          </a>
+        )}
+        {tv.latest && (
+          <a className="btn-ghost" href={url(tv.latest) + "&source=TeamViewer"}>
+            Latest TeamViewer record · {tv.latest}
           </a>
         )}
         <a className="ml-auto text-xs underline" href="/integrations">
@@ -231,10 +249,71 @@ export function Report({
                 ))}
               </div>
               <p className="text-xs">{messages[s]}</p>
+              {s === "TeamViewer" && (
+                <button
+                  className="no-print mt-2 text-xs font-semibold underline"
+                  onClick={() => {
+                    setSource(source === "TeamViewer" ? "All" : "TeamViewer");
+                    setBatch("");
+                    setConfirmed(false);
+                    setQuery("");
+                    setStatus("All");
+                  }}
+                >
+                  {source === "TeamViewer"
+                    ? "Show all sources"
+                    : "View devices & sessions"}
+                </button>
+              )}
             </section>
           );
         })}
       </div>
+      {source === "TeamViewer" && (
+        <section className="mb-3 rounded-xl border border-line bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-navy">
+              TeamViewer · Device activity
+            </h2>
+            <Link className="no-print underline" href="/lab">
+              Lab PCs &amp; student IDs
+            </Link>
+          </div>
+          <p className="my-2 text-xs">
+            {tv.incoming} Online status is current. Saved student sessions for{" "}
+            {date} appear below.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Computer</th>
+                  <th>ERP lab</th>
+                  <th>Current state</th>
+                  <th>Last PC report (IST)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tv.items.map((r, i) => (
+                  <tr key={i}>
+                    <td>{r.name}</td>
+                    <td>{r.system}</td>
+                    <td>{r.state}</td>
+                    <td>{r.last}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="no-print mt-2 text-xs">
+            If no logs are arriving, run the{" "}
+            <Link className="underline" href="/settings">
+              lab PC setup
+            </Link>{" "}
+            on each Windows computer and link each student’s TeamViewer ID.
+          </p>
+        </section>
+      )}
       <p className="mb-3 text-xs leading-5">
         * {warning} A dash means absence cannot be confirmed. In and out count
         populated time fields. Biometric rows show first and last punches per

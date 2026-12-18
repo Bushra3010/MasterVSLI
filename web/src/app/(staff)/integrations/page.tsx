@@ -104,7 +104,7 @@ export default async function Integrations() {
           </div>
         </Card>
       </div>
-      <Card title="TeamViewer · Lab tracking" actions={<Link className="underline" href="/lab">Link student IDs</Link>}>
+      <Card title="TeamViewer · Lab tracking" actions={<><a className="underline" href="/attendance/live?source=TeamViewer">Devices &amp; sessions</a><Link className="underline" href="/lab">Link student IDs</Link></>}>
         <div className="mb-3 flex flex-wrap gap-3">
           <Badge tone={devices ? "green" : "amber"}>{devices ? `API connected · ${devices.length} devices` : "Check API token"}</Badge>
           <Badge tone={live && live === systems.length ? "green" : "amber"}>{live} of {systems.length} PCs reporting</Badge>

@@ -415,7 +415,7 @@ const key=s=>JSON.stringify([s.role,s.page,s.tab,s.sid]);
 const base=draw;
 async function back(){let d=document.querySelector('dialog[open]');if(d){d.close();return}if(document.querySelector('.inline-cert')){if(await erpDialog.confirm('Close the unsaved certificate application?'))draw();return}if(!trail.length)return;let s=trail.pop();if(s.role!==role)return;restoring=true;({page,tab,sid,q,sortCol}=s);try{draw();window.scrollTo(0,s.scroll||0)}finally{restoring=false}}
 function button(label,fn){let b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b}
-function decorate(){let m=$('main');if(!role||!m)return;let bar=document.createElement('div');bar.className='erp-return-bar';let b=button('← Back',back);b.disabled=!trail.length;bar.append(b);if(role!=='Student'&&page==='Student'){bar.append(button('+ Admission',()=>newStudent()));bar.append(button('Student list / Dashboard',()=>{go('Dashboard')}))}let label=document.createElement('span');label.textContent=page==='Student'?`${role==='Student'?'My portal':'Student profile'} / ${tab}`:page;bar.append(label);m.prepend(bar)}
+function decorate(){let m=$('main');if(!role||!m)return;let bar=document.createElement('div');bar.className='erp-return-bar';let b=button('← Back',back);b.disabled=!trail.length;bar.append(b);if(role!=='Student'&&page==='Student'){bar.append(button('+ Admission',()=>newStudent()));bar.append(button('Student list / Dashboard',()=>{if(window.erpStudentList)window.erpStudentList();else go('Dashboard')}))}let label=document.createElement('span');label.textContent=page==='Student'?`${role==='Student'?'My portal':'Student profile'} / ${tab}`:page;bar.append(label);m.prepend(bar)}
 draw=function(){let now=state();if(!last||last.role!==now.role){trail=[]}else if(!restoring&&key(last)!==key(now)){trail.push(last);if(trail.length>100)trail.shift()}base();last=state();decorate()};
 const oldModal=modal;modal=function(h){oldModal(h);let d=$('dlg');let bar=document.createElement('div');bar.className='erp-dialog-return';bar.append(button('← Back / Cancel',()=>d.close()));d.prepend(bar)};
 // Keep a close control visible even for dialogs opened by other modules.
@@ -761,7 +761,7 @@ window.addEventListener('message',e=>{
  const result=e.data,fields=awaitingAdmission
  awaitingAdmission=null
  if(result.error)return alert(result.error)
- const s={...fields,id:result.id,Course:result.course,Joining:result.joining,'Course duration':result.months,'Mandatory months':result.months,'Complementary months':0,'Validity months':result.months,Fee:0,Status:'active',education:[],previous:[],family:[{Relationship:'Father'},{Relationship:'Mother'}],addresses:[{Type:'Permanent'},{Type:'Current'}],references:[],gaps:[],history:[],pg:{},'Training mode':'hybrid'}
+ const s={...fields,id:result.id,Enrolment:result.enrolment,Course:result.course,Joining:result.joining,'Course duration':result.months,'Mandatory months':result.months,'Complementary months':0,'Validity months':result.months,Fee:0,Status:'active',education:[],previous:[],family:[{Relationship:'Father'},{Relationship:'Mother'}],addresses:[{Type:'Permanent'},{Type:'Current'}],references:[],gaps:[],history:[],pg:{},'Training mode':'hybrid'}
  if(fields.leadId){
   const lead=D.leads.find(x=>x.id===fields.leadId)
   if(lead){lead.studentId=s.id;lead.Status='enrolled'}
@@ -770,6 +770,7 @@ window.addEventListener('message',e=>{
  setupExtra(s)
  D.students.push(s)
  sid=s.id
+ if(window.erpStudentList){page='Student';tab='360 Summary'}
  $('dlg').close()
  save('New admission')
  draw()
@@ -785,7 +786,56 @@ if(unified&&role==='Super Admin'){
  const style=document.createElement('style');
  style.textContent='html body>header,html body>#side,html body>#mvSideGrip{display:none!important}html body:not(.login) main#main{margin:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box;padding-top:12px!important}';
  document.head.append(style);
+ // Enter through a directory. Opening a record still uses the client's original profile and admission forms.
+ const listState={query:'',course:'',status:'',size:20,index:0};
+ const directory=()=>{
+   page='Student';
+   const main=$('main');
+   main.innerHTML='<section class="erpDirectory"><div class="bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3>Student list</h3><button type="button" class="primary" id="erpAdmit">+ New Admission</button><span id="erpTotal"></span></div><div class="bar"><input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px"><select aria-label="Course"></select><select aria-label="Status"></select><select aria-label="Show records"></select><button type="button" id="erpPrev">Previous</button><button type="button" id="erpNext">Next</button></div><div style="overflow:auto;max-height:calc(100dvh - 185px)"><table><thead><tr></tr></thead><tbody></tbody></table></div></section>';
+   const search=main.querySelector('input'),[course,status,size]=main.querySelectorAll('select');
+   const head=main.querySelector('tr'),body=main.querySelector('tbody');
+   const cols=['Name','Enrolment','Mobile No','Gender','Email','Course','Batch','Joining','Status','Fee','Profile'];
+   for(const title of cols){const th=document.createElement('th');th.textContent=title;th.style.cssText='position:sticky;top:0;z-index:1;white-space:nowrap';head.append(th)}
+   const students=D.students.slice().reverse().sort((a,b)=>String(b.Joining||'').localeCompare(String(a.Joining||'')));
+   const options=(el,label,key,values)=>{
+     el.add(new Option(label,''));
+     for(const v of [...new Set(values.filter(Boolean))].sort())el.add(new Option(v,v));
+     el.value=listState[key];if(el.selectedIndex<0){el.selectedIndex=0;listState[key]=''}
+     el.onchange=()=>{listState[key]=el.value;listState.index=0;render()};
+   };
+   const mobile=s=>s.Mobile?primaryPhone(s.Mobile,s['Mobile country code']).filter(Boolean).join(' '):'';
+   const cellsFor=s=>[s.Name,s.Enrolment||s.id,mobile(s),s.Gender,s.Email,s.Course,s.Batch,s.Joining,s.Status,s.Fee,s.locked?'Locked':'Editable'];
+   const render=()=>{
+     const all=students.filter(s=>(!listState.course||s.Course===listState.course)&&(!listState.status||s.Status===listState.status)&&cellsFor(s).join(' ').toLowerCase().includes(listState.query.trim().toLowerCase()));
+     const n=listState.size||all.length||1;
+     listState.index=Math.max(0,Math.min(listState.index,Math.ceil(all.length/n)-1));
+     const offset=listState.index*n;
+     $('erpTotal').textContent=(all.length?offset+1:0)+'–'+Math.min(offset+n,all.length)+' of '+all.length+' records';
+     $('erpPrev').disabled=!offset;$('erpNext').disabled=offset+n>=all.length;
+     body.replaceChildren();
+     for(const s of all.slice(offset,offset+n)){
+       const row=body.insertRow();
+       cellsFor(s).forEach((v,i)=>{
+         const cell=row.insertCell();cell.style.whiteSpace='nowrap';
+         if(i){cell.textContent=v??'';return}
+         const open=document.createElement('button');open.type='button';open.textContent=v||s.Enrolment||'Open profile';
+         open.onclick=()=>{mv360Open(s.id);window.scrollTo(0,0)};cell.append(open);
+       })
+     }
+     if(!all.length){const c=body.insertRow().insertCell();c.colSpan=cols.length;c.textContent=students.length?'No matching records. Clear the search or filters.':'No students yet. Use New Admission to add a student.'}
+   }
+   $('erpAdmit').onclick=()=>newStudent();
+   search.value=listState.query;search.oninput=()=>{listState.query=search.value;listState.index=0;render()};
+   options(course,'All courses','course',students.map(s=>s.Course));
+   options(status,'All statuses','status',students.map(s=>s.Status));
+   for(const n of [10,20,50,100,0])size.add(new Option(n?n+' rows':'All rows',String(n)));
+   size.value=String(listState.size);size.onchange=()=>{listState.size=Number(size.value);listState.index=0;render()};
+   $('erpPrev').onclick=()=>{listState.index--;render()};$('erpNext').onclick=()=>{listState.index++;render()};
+   render();window.scrollTo(0,0);
+ };
+ window.erpStudentList=directory;
  const navigate=name=>{
+   if(name==='Student'){directory();return}
    const button=Array.from($('side').querySelectorAll('button')).find(b=>b.textContent.trim()===name);
    if(button){button.click();window.scrollTo(0,0)}
  };

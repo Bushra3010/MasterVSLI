@@ -266,28 +266,12 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
   const activeHref = staff ? [...primary, ...extras].filter((i) => isActive(path, i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href : undefined;
 
   const link = ({ href, label }: Item, hidden = false) => (
-    <Link key={href} href={href} hidden={hidden} onClick={() => setOpen(false)} className={itemClass(staff ? activeHref === href : isActive(path, href))}>
+    <Link key={href} href={href} hidden={hidden} onClick={() => setOpen(false)} className={itemClass(role === "super_admin" ? path === href : staff ? activeHref === href : isActive(path, href))}>
       {label}
     </Link>
   );
 
-  const body = (
-    <div className="flex h-full flex-col">
-      <nav className="flex-1 space-y-[3px] overflow-y-auto p-1.5">
-        {role === "super_admin" ? (
-          <>
-            <input type="search" aria-label="Search modules" placeholder="Search modules"
-              className="sticky top-0 z-10 mb-2 w-full rounded bg-white px-2 py-2 text-xs text-slate-900"
-              value={query} onChange={(e) => setQuery(e.target.value)} />
-            {"live attendance report zoom teamviewer biometric".includes(query.trim().toLowerCase()) && (
-              <Link href="/attendance/live" className={itemClass(path === "/attendance/live")}
-                onClick={() => {setOpen(false);setQuery("");}}>Live Attendance Report</Link>
-            )}
-            {"integration dashboard zoom teamviewer".includes(query.trim().toLowerCase()) && (
-              <Link href="/integrations" className={itemClass(path === "/integrations")}
-                onClick={() => {setOpen(false);setQuery("");}}>Integration Dashboard</Link>
-            )}
-            {workspaceMenu.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase())).map((name) => (
+  const modules = (names: readonly string[]) => names.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase())).map((name) => (
               path !== "/workspace" ? (
                 <Link key={name} href={"/workspace#" + encodeURIComponent(name)} className={itemClass(false)}
                   onClick={() => {setOpen(false);setQuery("");}}>{name}</Link>
@@ -302,7 +286,27 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
                 }}>
                 {name}
               </a>
-            ))}
+            ));
+
+  const body = (
+    <div className="flex h-full flex-col">
+      <nav className="flex-1 space-y-[3px] overflow-y-auto p-1.5">
+        {role === "super_admin" ? (
+          <>
+            <input type="search" aria-label="Search modules" placeholder="Search modules"
+              className="sticky top-0 z-10 mb-2 w-full rounded bg-white px-2 py-2 text-xs text-slate-900"
+              value={query} onChange={(e) => setQuery(e.target.value)} />
+            <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">Control center</div>
+            {modules(workspaceMenu.slice(0,3))}
+            {["attendance","zoom","teamviewer","biometric","integration","reports","live attendance report","integration dashboard"].some(term=>term.includes(query.trim().toLowerCase())) && (
+              <div className="mt-3 border-t border-white/15 pt-2">
+                <div className="px-2 pb-1 text-[10px] font-bold tracking-wide text-slate-300 uppercase">Attendance &amp; sync</div>
+                {link({href:"/attendance/live",label:"Live Attendance Report",icon:CalendarDays})}
+                {link({href:"/integrations",label:"Integration Dashboard",icon:Settings})}
+              </div>
+            )}
+            <div className="mt-3 border-t border-white/15 px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">ERP modules</div>
+            {modules(workspaceMenu.slice(3))}
             {staffNav.map((section) => {
               const items = section.items.concat(section.title === "Finance" ?
                 primaryNav.filter((item) => item.href === "/finance/transactions") : [])

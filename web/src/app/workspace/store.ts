@@ -216,6 +216,7 @@ export async function workspace() {
     })),
     id: s.id,
     Name: s.full_name,
+    Enrolment: s.enrollment_no,
     Mobile: s.phone || "",
     "Mobile country code": s.extra?.phone_cc || "+91",
     Email: s.email || "",
@@ -283,6 +284,7 @@ export async function workspace() {
     return {
       ...s,
       ...extra,
+      Enrolment: s.Enrolment,
       Status: s.Status,
       Fee: s.Fee,
       Joining: s.Joining,

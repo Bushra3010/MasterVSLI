@@ -102,6 +102,22 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       initialModule: "Student",
     });
     assert.equal(unified.eval("page"), "Student");
+    const directory = unified.document.querySelector(".erpDirectory");
+    assert.ok(directory);
+    const search = directory.querySelector("input");
+    search.value = "not-a-student-id-xyz";
+    search.dispatchEvent(new unified.Event("input"));
+    assert.match(directory.textContent, /No matching records/);
+    search.value = "";
+    search.dispatchEvent(new unified.Event("input"));
+    assert.equal(directory.querySelectorAll("tbody tr").length, Math.min(20,data.students.length));
+    directory.querySelector("#erpAdmit").click();
+    assert.match(unified.document.querySelector("#inlineEditor").textContent, /New admission/i);
+    unified.document.querySelector("#dlg").close();
+    directory.querySelector("tbody button").click();
+    assert.equal(unified.eval("tab"), "360 Summary");
+    unified.erpStudentList();
+    assert.ok(unified.document.querySelector("#erpAdmit"));
     for (const selector of ["header", "#side", "#mvSideGrip"]) {
       const el = unified.document.querySelector(selector);
       if (el)

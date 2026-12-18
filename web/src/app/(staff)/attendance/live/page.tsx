@@ -1,3 +1,5 @@
+import { incomingReport } from "@/lib/integrations/teamviewer-report";
+import type { LabSystem } from "@/lib/types";
 import { redirect } from "next/navigation";
 import { isSuperAdmin, requireStaff, getServiceStore } from "@/lib/session";
 import { istDate, todayISO, istDateTime } from "@/lib/format";
@@ -70,7 +72,7 @@ async function readZoom(date: string) {
 export default async function Live({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{ date?: string; source?: string }>;
 }) {
   if (!isSuperAdmin(await requireStaff())) redirect("/dashboard");
   const today = todayISO(),
@@ -95,6 +97,9 @@ export default async function Live({
     machines,
     settings,
     last,
+    lab,
+    saved,
+    incoming,
   ] = await Promise.all([
     db.select<AttendanceRecord>("attendance_records", {
       eq: { session_date: date },
@@ -108,7 +113,33 @@ export default async function Live({
     seenDevices(),
     integrationSettings(),
     lastAttendance("scheduled"),
+    db.select<LabSystem>("lab_systems"),
+    db.select<AttendanceRecord>("attendance_records", {
+      eq: { source: "teamviewer" },
+      order: { column: "session_date", ascending: false },
+      limit: 1,
+    }),
+    incomingReport(date),
   ]);
+  const deviceRows = (devices ?? []).map((device, i) => {
+    const id = String(device.remotecontrol_id || "").replace(/\D/g, "");
+    const system = lab.find(
+      (s) => id && String(s.teamviewer_id || "").replace(/\D/g, "") === id,
+    );
+    const file =
+      system &&
+      pcs.find(
+        (p) =>
+          p.name ===
+          system.code.toUpperCase().replace(/[^A-Z0-9_-]/g, "_") + ".json",
+      );
+    return {
+      name: device.alias || system?.code || "Device " + (i + 1),
+      system: system?.code || "Not linked",
+      state: device.online_state || "Unknown",
+      last: file ? istDateTime(file.updatedAt) : "No report",
+    };
+  });
   const report = buildReport(
     records,
     students,
@@ -141,7 +172,13 @@ export default async function Live({
     .filter((s) => s.batch);
   return (
     <Report
-      key={date}
+      key={date + ((await searchParams).source || "")}
+      tv={{
+        items: deviceRows,
+        incoming,
+        latest: saved[0]?.session_date,
+        active: (await searchParams).source === "TeamViewer",
+      }}
       date={date}
       today={today}
       {...report}

@@ -49,6 +49,7 @@ export async function admit(form: Record<string, string>) {
     await repo.updateStudent(student.id, { alt_phone, alt_email });
   return {
     id: student.id,
+    enrolment: student.enrollment_no,
     course: course.name,
     joining: student.admission_date,
     months: course.duration_months,

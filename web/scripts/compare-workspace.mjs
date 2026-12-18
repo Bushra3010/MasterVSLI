@@ -37,6 +37,11 @@ compare(
     '<select aria-label="Demo student" onchange="mv360Open(this.value)">',
   ],
   [
+    // Super Admin directory filters are additional to the client's profile controls.
+    '<input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px">',
+    '<select aria-label="Course">',
+    '<select aria-label="Show records">',
+    '<select aria-label="Status">',
     "<input autofocus>",
     '<input name="Mobile country code" aria-label="Mobile country code" type="tel" list="mvDialCodes" placeholder="+91" title="Country code, e.g. +91 India or +1 USA" pattern="[+][1-9][0-9]{0,2}" required style="flex:0 0 4.6rem;min-width:0" value="${E(cc)}" ${l?\'disabled\':\'\'}>',
     '<input name="${k}" type="${k===\'Email\'?\'email\':\'tel\'}" value="${E(number)}" ${l?\'disabled\':\'\'} oninput="syncPairs(this.form)"${mobile?\' id="mvPrimaryPhone" aria-label="Primary mobile / WhatsApp" style="min-width:0;flex:1" onchange="splitMobile(this)"\':\'\'}>',
