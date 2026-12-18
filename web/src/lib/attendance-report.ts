@@ -150,3 +150,48 @@ export function csvCell(value: string) {
   const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
   return '"' + safe.replaceAll('"', '""') + '"';
 }
+
+// One report covers one IST date. Keys are opaque identities assigned by buildReport.
+export function dailyAttendance(rows: Entry[]) {
+  const groups = new Map<string, Entry[]>();
+  rows.forEach((r, i) => {
+    const key =
+      r.source === "Zoom" && r.status === "Present"
+        ? "zoom:" + r.key
+        : String(i);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(r);
+  });
+  return Array.from(groups.values(), (sessions) => {
+    sessions.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const first = sessions[0];
+    if (sessions.length === 1) return { ...first, sessions };
+    let total = 0,
+      last = -Infinity,
+      complete = true;
+    for (const s of sessions) {
+      const start = Date.parse(s.start);
+      const end = s.end
+        ? Date.parse(s.end)
+        : s.seconds == null
+          ? NaN
+          : start + s.seconds * 1000;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+        complete = false;
+        continue;
+      }
+      // Reconnect gaps are excluded. Simultaneous devices count only once.
+      total += Math.max(0, end - Math.max(start, last));
+      last = Math.max(last, end);
+    }
+    return {
+      ...first,
+      sessions,
+      end:
+        complete && sessions.every((s) => s.end)
+          ? new Date(last).toISOString()
+          : "",
+      seconds: complete ? Math.round(total / 1000) : null,
+    };
+  });
+}

@@ -6,6 +6,7 @@ import {
   sources,
   duration,
   csvCell,
+  dailyAttendance,
   type Entry,
   type Source,
 } from "@/lib/attendance-report";
@@ -40,6 +41,7 @@ const labels = [
   "Duration",
   "Status",
   "Evidence",
+  "Zoom sessions (IST)",
 ];
 function clock(s: string, date: string) {
   if (!s) return "—";
@@ -96,22 +98,24 @@ export function Report({
           seconds: null,
         });
   }
-  const detail = dayRows
-    .filter(
-      (r) =>
-        (source === "All" || source === r.source) &&
-        (status === "All" || status === r.status) &&
-        (r.name + " " + r.enrollment)
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-    )
-    .sort(
-      (a, b) =>
-        b.status.localeCompare(a.status) ||
-        a.start.localeCompare(b.start) ||
-        a.name.localeCompare(b.name),
-    );
-  const fields = (r: Entry) => [
+  const detail = dailyAttendance(
+    dayRows
+      .filter(
+        (r) =>
+          (source === "All" || source === r.source) &&
+          (status === "All" || status === r.status) &&
+          (r.name + " " + r.enrollment)
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      )
+      .sort(
+        (a, b) =>
+          b.status.localeCompare(a.status) ||
+          a.start.localeCompare(b.start) ||
+          a.name.localeCompare(b.name),
+      ),
+  );
+  const fields = (r: (typeof detail)[number]) => [
     date,
     r.name,
     r.enrollment || "—",
@@ -121,6 +125,14 @@ export function Report({
     duration(r.seconds),
     r.status,
     r.origin,
+    r.source === "Zoom" && r.status === "Present"
+      ? r.sessions
+          .map(
+            (s, i) =>
+              `#${i + 1}  ${clock(s.start, date)} – ${clock(s.end, date)} · ${duration(s.seconds)}`,
+          )
+          .join("\n")
+      : "—",
   ];
   const batchName = members[0]?.batch || "";
   const scope = batch ? batchName + " · " + source : source;
@@ -315,7 +327,10 @@ export function Report({
         </section>
       )}
       <p className="mb-3 text-xs leading-5">
-        * {warning} A dash means absence cannot be confirmed. In and out count
+        Zoom shows first login, last logout and total connected time per person.
+        Gaps are excluded and overlapping sessions count once. Incomplete totals
+        show a dash. Each login and logout is listed in the last column. *{" "}
+        {warning} A dash means absence cannot be confirmed. In and out count
         populated time fields. Biometric rows show first and last punches per
         day and device. TeamViewer rows may combine multiple connections. Device
         status is current. {batch && "Summary limited to " + batchName + "."}
@@ -421,7 +436,11 @@ export function Report({
                           : ""
                       }
                     >
-                      {v}
+                      {j === 9 ? (
+                        <span className="whitespace-pre-line">{v}</span>
+                      ) : (
+                        v
+                      )}
                     </td>
                   ))}
                 </tr>

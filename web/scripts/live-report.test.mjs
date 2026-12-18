@@ -75,3 +75,32 @@ test("export quotes and protects spreadsheet cells", () => {
   assert.equal(csvCell("=test"), '"\'=test"');
   assert.equal(csvCell('a,"b"'), '"a,""b"""');
 });
+
+import { dailyAttendance } from "../src/lib/attendance-report.ts";
+test("Zoom reconnects preserve each login and sum connected time only", () => {
+  const entry = (a, b) => ({
+    source: "Zoom",
+    status: "Present",
+    key: "1",
+    name: "Test",
+    start: "2026-12-16T" + a + "+05:30",
+    end: b ? "2026-12-16T" + b + "+05:30" : "",
+    seconds: null,
+  });
+  const a = entry("06:29:42", "06:29:52"),
+    b = entry("06:29:52", "07:50:11");
+  const [merged] = dailyAttendance([b, a]);
+  assert.equal(duration(merged.seconds), "01:20:29");
+  assert.deepEqual(merged.sessions, [a, b]);
+  assert.equal(dailyAttendance([a, b, b])[0].seconds, 4829);
+  assert.equal(
+    dailyAttendance([a, entry("07:00:00", "07:01:00")])[0].seconds,
+    70,
+  );
+  assert.equal(dailyAttendance([a, entry("07:00:00", "")])[0].seconds, null);
+  assert.equal(
+    dailyAttendance([a, { ...a, key: "2" }, { ...a, source: "TeamViewer" }])
+      .length,
+    3,
+  );
+});
