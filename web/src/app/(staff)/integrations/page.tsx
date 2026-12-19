@@ -45,6 +45,9 @@ export default async function Integrations() {
     getServiceStore().select<AccessRow>("student_access", { eq: { channel: "teamviewer" } }),
     teamviewerDevices().catch(() => null), readJob("approvals"), readJob("reminders"),
   ]);
+  const bioLinks = await getServiceStore().select<AccessRow>("student_access", { eq: { channel: "biometric" } });
+  const ontime = settings.ontime_last_sync;
+  const ontimeOn = settings.ontime_on === "yes";
   const codes = new Set(systems.map(s => s.code));
   const known = new Set(systems.map(s => s.code.toUpperCase().replace(/[^A-Z0-9_-]/g, "_")));
   for (const file of files) {
@@ -104,6 +107,24 @@ export default async function Integrations() {
           </div>
         </Card>
       </div>
+      <Card title="Biometric · OnTime Employee Manager" actions={<Link className="underline" href="/settings">Connection settings</Link>}>
+        <div className="mb-3 flex flex-wrap gap-3">
+          <Badge tone={ontimeOn ? "green" : "amber"}>{ontimeOn ? "Importing every 10 minutes" : "Import switched off"}</Badge>
+          <Badge tone={settings.ontime_url ? "green" : "amber"}>{settings.ontime_url ? "API address saved" : "API address not entered"}</Badge>
+          <span>{bioLinks.filter(a => a.external_ref?.trim()).length} students with a biometric card number</span>
+        </div>
+        {!ontime ? <p>No import has run yet.</p> : <>
+          <p className="my-2 text-sm font-semibold">{istDateTime(ontime.at)} IST · {ontime.by}</p>
+          {ontime.ok
+            ? <p>{ontime.rows ?? 0} punches read · {ontime.saved ?? 0} attendance rows saved or updated · {ontime.unknown?.length ?? 0} card numbers not linked to a student</p>
+            : <p className="break-words text-red-800">{ontime.error}</p>}
+        </>}
+        <p className="mt-2 text-[#9a3412]">
+          {!settings.ontime_url ? "Paste the attendance API address OnTime issued for MasterVLSI in Settings, then press Test OnTime and switch the import on."
+            : !ontimeOn ? "The address is saved. Press Test OnTime in Settings, then tick Import every 10 minutes."
+            : "Each OnTime card number must be the student's biometric ID, or the digits of the enrolment number."}
+        </p>
+      </Card>
       <Card title="TeamViewer · Lab tracking" actions={<><a className="underline" href="/attendance/live?source=TeamViewer">Devices &amp; sessions</a><Link className="underline" href="/lab">Link student IDs</Link></>}>
         <div className="mb-3 flex flex-wrap gap-3">
           <Badge tone={devices ? "green" : "amber"}>{devices ? `API connected · ${devices.length} devices` : "Check API token"}</Badge>
