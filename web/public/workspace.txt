@@ -837,6 +837,67 @@ for(const type of ['input','change'])document.addEventListener(type,e=>{const s=
 document.addEventListener('submit',e=>{for(const s of e.target.querySelectorAll?.('select[data-mvopt]')||[])if(s.value===MANAGE)s.value=s.dataset.mvprev||''},true);
 document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target)&&!busy)close()},true);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu&&!busy)close()});
 let pending=false;new MutationObserver(()=>{if(!pending){pending=true;setTimeout(()=>{pending=false;scan()},120)}}).observe(document.body,{childList:true,subtree:true});scan()})();</script>
+<style>/* The back bar stays in the page flow: a sticky bar sat below the header with a gap and covered the title and profile header while scrolling. */
+#main .erp-return-bar{position:static!important;top:auto!important;margin:0 0 8px!important;padding:4px 0!important}
+#main .wf-title,#main>h2{font-size:18px!important;line-height:1.35!important;font-weight:700;color:#16263a;margin:2px 0 8px!important;overflow:visible!important}
+#main .identity{overflow:visible;align-items:center;gap:10px;padding:8px 10px!important}
+#main .identity .avatar{width:44px!important;height:44px!important;min-width:44px;border-radius:50%!important;overflow:hidden;display:grid!important;place-items:center;padding:0!important;font-size:15px;font-weight:700;letter-spacing:.5px}
+#main .identity .avatar img{width:44px!important;height:44px!important;font-size:0;display:block}
+#main .identity>b{font-size:15px;color:#16263a;white-space:nowrap}</style>
+<script>// A photo that cannot be shown gives way to the student's initials, not to its caption.
+document.addEventListener('error',e=>{const t=e.target;if(!t.matches?.('.identity .avatar img'))return;const name=t.closest('.identity').querySelector('b')?.textContent.split('·')[0]||'';t.parentElement.textContent=name.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'•'},true);</script>
+<style>input[name=Languages]{cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,#52657a 50%),linear-gradient(135deg,#52657a 50%,transparent 50%);background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:24px!important;text-overflow:ellipsis}.mvLangMenu{position:fixed;z-index:3000;width:290px;max-height:320px;overflow:auto;background:#fff;border:1px solid #b8c8da;border-radius:6px;box-shadow:0 8px 24px #0003;padding:6px;display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;font-size:12px}.mvLangMenu label{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;padding:3px 4px;margin:0!important;cursor:pointer;font-weight:400}.mvLangMenu label:hover{background:#eef3f8}.mvLangMenu input[type=checkbox]{width:14px!important;height:14px;margin:0;flex:none}.mvLangFoot{grid-column:1/-1;display:flex;gap:5px;border-top:1px solid #e2e8f0;padding-top:6px;margin-top:4px;position:sticky;bottom:-6px;background:#fff}.mvLangFoot input{flex:1;min-width:0}</style>
+<style>#main input.mvFixed{border:0!important;background:transparent!important;box-shadow:none!important;outline:0!important;font-weight:600;color:#23354b;cursor:default;pointer-events:none;user-select:none}</style>
+<style>.mvDraftBar{display:flex;align-items:center;gap:8px;padding:6px 0;flex-wrap:wrap}.mvDraftBar small,.personalFooter small{color:#52657a}button.mvDraft{background:#1f6f4a!important;color:#fff!important;border-color:#1f6f4a!important;font-weight:600}</style>
+<script>(()=>{
+// Save on every profile page: keeps whatever is filled so far without locking the profile, and the same
+// save runs by itself shortly after each change, so closing the tab or being signed out loses nothing.
+let timer;
+const stamp=()=>new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+function keep(){const form=$('wholePersonal'),s=student();if(!form||!s||!canEditProfile())return false;
+ syncPairs(form);const data=Object.fromEntries(new FormData(form));
+ for(const k of personalKeys)if(k in data)s[k]=data[k];
+ for(const key of ['family','addresses']){const rows=[];form.querySelectorAll('[data-group='+key+']').forEach(el=>{if(el.closest('tr')?.hidden)return;(rows[+el.dataset.index]||={})[el.dataset.key]=el.value});
+  if(rows.length)s[key]=rows.filter(Boolean)}
+ if(s.family){s.family.forEach((r,i)=>r.Emergency=data.emergency===String(i)?'Yes':'No');s['Emergency contact']=s.family.find(r=>r.Emergency==='Yes')?.Mobile||''}
+ if(s.addresses)s.Address=s.addresses[0]?.Address||'';
+ if('Staying in PG' in data){s.pg={'Staying in PG':data['Staying in PG']};if(data['Staying in PG']==='Yes')for(const k of pgKeys)s.pg[k]=data[k]||''}
+ return true}
+window.mvSaveDraft=quiet=>{clearTimeout(timer);const had=keep();save('Profile details saved '+sid);
+ const note=document.querySelector('#personalStatus,#mvDraftStatus');
+ if(note)note.textContent=(quiet?'Saved automatically at ':'Saved at ')+stamp()+'. You can continue later'+(had&&!student().locked?'; press Final submit when everything is complete.':'.')};
+const tabs=['Personal','Family','Address','Education','Professional','Previous training','Training'];
+// Parent and family occupation: common choices to pick from; anything else can still be typed.
+const OCCUPATIONS=['Farmer','Business','Self-employed','Shop owner','Government employee','Private employee','Teacher / Professor','Engineer','Doctor','Lawyer','Banker','Defence / Police','Driver','Tailor','Daily wage worker','Homemaker','Retired','Not working','Late','Other'];
+const before=draw;draw=function(){before();if(!role||page!=='Student'||!student()||!canEditProfile())return;const m=$('main'),form=$('wholePersonal');
+ if(form){if(!$('mvOccupations'))document.body.insertAdjacentHTML('beforeend','<datalist id="mvOccupations">'+OCCUPATIONS.map(x=>'<option value="'+E(x)+'">').join('')+'</datalist>');
+  // Row names are fixed labels: Father / Mother / Husband and Permanent / Current cannot be typed over or cleared.
+  for(const [sel,names] of [['[data-group=family][data-key=Relationship]',['Father','Mother','Husband']],['[data-group=addresses][data-key=Type]',['Permanent','Current']]])
+   form.querySelectorAll(sel).forEach(x=>{const fixed=names[+x.dataset.index];if(fixed)x.value=fixed;if(x.value){x.readOnly=true;x.tabIndex=-1;x.classList.add('mvFixed')}});
+  form.querySelectorAll('[data-group=family][data-key=Occupation]').forEach(x=>{x.setAttribute('list','mvOccupations');x.placeholder='Select or type'});
+  const foot=form.querySelector('.personalFooter'),submit=foot?.querySelector('button[type=submit]');
+  if(foot&&!foot.querySelector('.mvDraft')){const b=document.createElement('button');b.type='button';b.className='mvDraft';b.textContent='Save this page';b.onclick=()=>mvSaveDraft();foot.prepend(b);
+   if(submit){submit.textContent='Final submit & lock';submit.title='Checks every required detail, then locks the profile'}}
+  if(!form.dataset.mvDraft){form.dataset.mvDraft='1';form.addEventListener('change',e=>{if(e.target.type==='file')return;clearTimeout(timer);timer=setTimeout(()=>mvSaveDraft(true),1500)})}}
+ else if(tabs.includes(tab)&&m.querySelector('input:not([type=search]):not([disabled]),select:not([disabled]),textarea:not([disabled])')&&!m.querySelector('.mvDraftBar'))
+  m.insertAdjacentHTML('beforeend','<div class="mvDraftBar"><button type="button" class="mvDraft" onclick="mvSaveDraft()">Save this page</button><small id="mvDraftStatus" role="status">Each change on this page is saved as you make it.</small></div>')};
+// Languages: pick any number from a list in place of typing them.
+const LANGS=['Hindi','English','Kannada','Telugu','Tamil','Malayalam','Marathi','Bengali','Gujarati','Punjabi','Odia','Urdu','Assamese','Bhojpuri','Rajasthani','Konkani','Tulu','Maithili','Sanskrit','Sindhi','Kashmiri','Nepali','Manipuri','Dogri','Haryanvi','Chhattisgarhi','Garhwali','Kumaoni','French','German','Japanese'];
+let langMenu;const langClose=()=>{langMenu?.remove();langMenu=null};
+function langOpen(input){langClose();const picked=new Set(input.value.split(',').map(x=>x.trim()).filter(Boolean)),all=[...new Set([...LANGS,...picked])];
+ langMenu=document.createElement('div');langMenu.className='mvLangMenu';langMenu.setAttribute('role','listbox');langMenu.setAttribute('aria-label','Languages');
+ langMenu.innerHTML=all.map(x=>'<label><input type=checkbox value="'+E(x)+'" '+(picked.has(x)?'checked':'')+'>'+E(x)+'</label>').join('')+'<div class=mvLangFoot><input type=text placeholder="Other language" aria-label="Other language"><button type=button data-add>Add</button><button type=button data-done>Done</button></div>';
+ const r=input.getBoundingClientRect();langMenu.style.left=Math.max(4,Math.min(r.left,innerWidth-300))+'px';langMenu.style.top=Math.min(r.bottom+2,innerHeight-330)+'px';document.body.append(langMenu);
+ const put=()=>{input.value=[...langMenu.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value).join(', ');input.dispatchEvent(new Event('change',{bubbles:true}))};
+ langMenu.addEventListener('change',e=>{if(e.target.type==='checkbox')put()});
+ langMenu.addEventListener('click',e=>{if(e.target.dataset.done!==undefined)return langClose();if(e.target.dataset.add===undefined)return;const box=langMenu.querySelector('input[type=text]'),v=box.value.trim().slice(0,40);if(!v)return;
+  const have=[...langMenu.querySelectorAll('input[type=checkbox]')].find(c=>c.value.toLowerCase()===v.toLowerCase());if(have)have.checked=true;else langMenu.querySelector('.mvLangFoot').insertAdjacentHTML('beforebegin','<label><input type=checkbox value="'+E(v)+'" checked>'+E(v)+'</label>');box.value='';put()})}
+document.addEventListener('click',e=>{const t=e.target;if(t.matches?.('input[name=Languages]:not([disabled])')){t.readOnly=true;langOpen(t)}else if(langMenu&&!langMenu.contains(t))langClose()});
+document.addEventListener('focusin',e=>{const t=e.target;if(t.matches?.('input[name=Languages]:not([disabled])')&&!langMenu){t.readOnly=true;t.classList.add('mvLang');t.placeholder='Select languages'}});
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Escape'&&langMenu)langClose();else if((e.key==='Enter'||e.key===' '||e.key==='ArrowDown')&&t.matches?.('input[name=Languages]:not([disabled])')){e.preventDefault();langOpen(t);langMenu.querySelector('input').focus()}});
+// Leaving the page saves what is on screen.
+addEventListener('pagehide',()=>{if(timer)mvSaveDraft(true)});
+draw()})();</script>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.

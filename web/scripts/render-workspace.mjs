@@ -220,9 +220,10 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
           e.tagName,
           e.type,
           e.name,
-          e.placeholder,
+          // Family occupation offers choices, and row names (Father, Permanent…) are fixed labels in the ERP.
+          e.dataset.key === "Occupation" ? "" : e.placeholder,
           e.required,
-          e.readOnly,
+          e.classList.contains("mvFixed") ? false : e.readOnly,
           e.disabled,
           e.maxLength,
           e.pattern,

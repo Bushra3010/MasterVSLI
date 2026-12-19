@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "@/components/link";
 import { useActionState } from "react";
-import { signIn } from "../auth-actions";
+import { requestPasswordResetAction, signIn } from "../auth-actions";
 
 export function LoginForm({ demo, students }: { demo: boolean; students: { id: string; label: string }[] }) {
   const [state, action, pending] = useActionState(signIn, null);
+  // Forgot password uses the email typed in this form; there is no separate page to type another address into.
+  const [reset, resetAction, resetting] = useActionState(requestPasswordResetAction, null);
 
   if (demo)
     return (
@@ -40,11 +41,19 @@ export function LoginForm({ demo, students }: { demo: boolean; students: { id: s
       <div>
         <div className="flex items-baseline justify-between">
           <label className="label" htmlFor="password">Password</label>
-          <Link href="/login/forgot" className="text-xs font-medium text-navy hover:text-brand">Forgot password?</Link>
+          <button type="submit" formAction={resetAction} formNoValidate disabled={resetting}
+            className="text-xs font-medium text-navy hover:text-brand disabled:opacity-60">
+            {resetting ? "Sending…" : "Forgot password?"}
+          </button>
         </div>
         <input id="password" name="password" type="password" required autoComplete="current-password" className="input" />
       </div>
       {state?.error && <p className="text-sm text-brand">{state.error}</p>}
+      {reset && (
+        <p role="status" className={reset.ok ? "rounded-md bg-emerald-50 p-3 text-sm text-emerald-900" : "text-sm text-brand"}>
+          {reset.ok ? reset.message : "Type your email above, then press Forgot password."}
+        </p>
+      )}
       <button className="btn-primary w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </button>

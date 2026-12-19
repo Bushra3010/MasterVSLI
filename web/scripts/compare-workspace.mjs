@@ -37,6 +37,10 @@ compare(
     '<select aria-label="Demo student" onchange="mv360Open(this.value)">',
   ],
   [
+    // Languages are picked from a list.
+    `<input type=checkbox value="'+E(v)+'" checked>`,
+    `<input type=checkbox value="'+E(x)+'" '+(picked.has(x)?'checked':'')+'>`,
+    '<input type=text placeholder="Other language" aria-label="Other language">',
     // Attendance in the client's IN / OUT format: month, date and present / not present filters.
     `<input type=date value="'+E(day)+'" max="'+today()+'" onchange="mvAttDay=this.value;draw()">`,
     `<input type=month value="'+E(month)+'" max="'+today().slice(0,7)+'" onchange="mvAttMonth=this.value;draw()">`,
@@ -85,6 +89,9 @@ compare(
     // In-dropdown option manager
     ...["keyOf", "sync", "scan", "close", "store", "open", "say", "paint"].map((name) => "function " + name + "("),
     // Attendance grids and the blank start for live tenant records
+    // Save on every profile page, and the language picker
+    "function keep(",
+    "function langOpen(",
     "function monthly(",
     "function register(",
     "function mvTenantClean(",
