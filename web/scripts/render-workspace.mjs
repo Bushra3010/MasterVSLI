@@ -223,7 +223,8 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
           e.min,
           e.multiple,
           e.labels?.[0]?.firstChild?.nodeValue?.trim(),
-          e.options ? [...e.options].map((o) => o.textContent.trim()) : null,
+          // Admins also get an entry that opens the option manager.
+          e.options ? [...e.options].filter((o) => o.value !== "__mv_manage__").map((o) => o.textContent.trim()) : null,
           e.max,
         ]);
     }
@@ -320,6 +321,29 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       app.document.querySelector("#main").textContent,
       /NaN|Invalid Date/,
     );
+  }
+  if (role !== "Student") {
+    // Dropdown options are added and removed from the dropdown itself.
+    app.eval("student().locked=false;page='Student';tab='Personal';draw()");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const gender = app.document.querySelector('#wholePersonal select[name="Gender"]');
+    const before = gender.value, count = gender.options.length;
+    assert.equal(gender.options[count - 1].value, "__mv_manage__");
+    gender.value = "__mv_manage__";
+    gender.dispatchEvent(new app.Event("change", { bubbles: true }));
+    assert.equal(gender.value, before);
+    const manager = app.document.querySelector(".mvOptMenu");
+    manager.querySelector("input").value = "QA option";
+    manager.querySelector("form").dispatchEvent(new app.Event("submit", { cancelable: true }));
+    assert.ok(app.eval("choices.Gender.includes('QA option')&&D.profileOptions.Gender.includes('QA option')"));
+    assert.equal(gender.options.length, count + 1);
+    assert.equal(gender.options[count].value, "__mv_manage__");
+    [...manager.querySelectorAll("li")].find((li) => li.textContent.startsWith("QA option")).querySelector("button").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(app.eval("!choices.Gender.includes('QA option')&&D.profileOptionsRemoved.Gender.includes('QA option')"));
+    assert.equal(gender.options.length, count);
+    app.document.body.dispatchEvent(new app.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(app.document.querySelector(".mvOptMenu"), null);
   }
   if (role === "Admin") {
     app.eval(`{

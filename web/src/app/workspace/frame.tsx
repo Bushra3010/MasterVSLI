@@ -5,6 +5,7 @@ import { signOut } from "../auth-actions";
 import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
 import { admit } from "./admission";
+import { changeCourse } from "./courses";
 import type { Row } from "./model";
 const PREFS = "mvWorkspacePrefs";
 function savedPrefs(): Record<string, string> {
@@ -165,6 +166,14 @@ export default function Frame({
             if (!failed && !saving) setNotice("");
             admitting = false;
           });
+      }
+      if (msg?.kind === "course" && ["Admin", "Super Admin"].includes(role)) {
+        const reply = (result: object) =>
+          frame.contentWindow?.postMessage({ kind: "courseResult", ...result }, "*");
+        void changeCourse({ op: msg.op, name: msg.name, months: msg.months })
+          .then(reply)
+          .catch(() => reply({ error: "Could not change the course. Try again." }));
+        return;
       }
       if ((saving || failed) && ["back", "review"].includes(msg?.kind)) return;
       if (msg?.kind === "logout") {

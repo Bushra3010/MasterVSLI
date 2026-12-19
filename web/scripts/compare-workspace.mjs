@@ -48,6 +48,9 @@ compare(
     '<input name="City" aria-label="City" placeholder="City" maxlength="80">',
     // A lead is admitted into an existing ERP course.
     '<select name="Course" required>',
+    // In-dropdown option manager
+    '<input name=months type=number min=1 max=60 value=6 required title="Duration in months" aria-label="Duration in months">',
+    `<input name=value maxlength=80 required placeholder="'+(course?'New course name':'New option')+'">`,
     '<input name="Mobile country code" aria-label="Mobile country code" type="tel" list="mvDialCodes" placeholder="+91" title="Country code, e.g. +91 India or +1 USA" pattern="[+][1-9][0-9]{0,2}" required style="flex:0 0 4.6rem;min-width:0" value="${E(cc)}" ${l?\'disabled\':\'\'}>',
     '<input name="${k}" type="${k===\'Email\'?\'email\':\'tel\'}" value="${E(number)}" ${l?\'disabled\':\'\'} oninput="syncPairs(this.form)"${mobile?\' id="mvPrimaryPhone" aria-label="Primary mobile / WhatsApp" style="min-width:0;flex:1" onchange="splitMobile(this)"\':\'\'}>',
   ],
@@ -75,6 +78,8 @@ compare(
     "function close(",
     "function preset(",
     "function store(",
+    // In-dropdown option manager
+    ...["keyOf", "sync", "scan", "close", "store", "open", "say", "paint"].map((name) => "function " + name + "("),
     "function quiet(",
     "function college(",
     "function tenant(",

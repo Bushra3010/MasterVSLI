@@ -1,4 +1,4 @@
-import { profileOptions } from "./options";
+import { cleanOptions, profileOptions } from "./options";
 import { accessRows, applyRequestDecision, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
 import "server-only";
@@ -355,7 +355,7 @@ export async function workspace() {
     d.students.map((s: Row) => [s.id, structuredClone(s)]),
   );
   const view = student ? studentView(d, d.students[0], today) : { ...d };
-  const catalog=profileOptions(payload.profileOptions,masterOptions,colleges);
+  const catalog=profileOptions(payload.profileOptions,masterOptions,colleges,payload.profileOptionsRemoved);
   view.profileOptions=catalog.choices;
   view.masters={...view.masters};
   for(const [field,values] of Object.entries(catalog.lists))
@@ -517,11 +517,21 @@ export async function workspace() {
             "demoMode",
             "trainingLinks",
             "profileOptions",
+            "profileOptionsRemoved",
             "profileInstitutes",
             "admissionCourses",
           ].includes(key)
         )
           d[key] = input[key];
+      }
+      // Admins manage dropdown options from the dropdown itself.
+      if (role !== "Staff") {
+        const options = cleanOptions(input.profileOptions),
+          removed = cleanOptions(input.profileOptionsRemoved ?? {}, 0);
+        if (options && removed) {
+          d.profileOptions = { ...d.profileOptions, ...options };
+          d.profileOptionsRemoved = removed;
+        }
       }
     }
     saveLinks(d, changes);
@@ -659,5 +669,5 @@ export async function workspace() {
 
 export async function portalChoices(demo:boolean){
   const [{payload},colleges]=await Promise.all([read(demo),getServiceStore().select<Row>("colleges")]);
-  return profileOptions(payload.profileOptions,[],colleges);
+  return profileOptions(payload.profileOptions,[],colleges,payload.profileOptionsRemoved);
 }
