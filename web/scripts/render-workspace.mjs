@@ -94,10 +94,15 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     [...w.document.querySelectorAll("#side button")].map((e) =>
       e.textContent.trim(),
     );
-  const menu = buttons(ref);
+  // Developer reference holds the standalone prototypes and their sample data, so only the demo lists it.
+  const live = (name) => name !== "Developer reference";
+  const menu = buttons(ref).filter(live);
   assert.deepEqual(buttons(app), menu);
+  const demo = boot(role, { ...data, demoMode: true });
+  assert.deepEqual(buttons(demo), buttons(ref));
+  demo.close();
   if (role === "Super Admin") {
-    assert.deepEqual(workspaceMenu, menu);
+    assert.deepEqual(workspaceMenu.filter(live), menu);
     const unified = boot(role, data, {
       unified: true,
       initialModule: "Student",
@@ -165,7 +170,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       if (el)
         assert.equal(unified.getComputedStyle(el).display, "none", selector);
     }
-    for (const name of workspaceMenu) {
+    for (const name of workspaceMenu.filter(live)) {
       const hash = "#" + encodeURIComponent(name);
       assert.equal(workspaceModule(hash), name);
       unified.dispatchEvent(
@@ -209,6 +214,8 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
     function controls(root) {
       return [...root.querySelectorAll("input,select,textarea")]
         .filter((e) => e.name !== "Mobile country code")
+        // The attendance month, date and present / not present filters are the ERP's own.
+        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg"))
         .map((e) => [
           e.tagName,
           e.type,

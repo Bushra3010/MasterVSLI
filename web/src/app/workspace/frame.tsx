@@ -232,7 +232,8 @@ export default function Frame({
             : "fixed inset-0 h-dvh w-full border-0"
         }
         title="MasterVLSI 360°"
-        sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups"
+        // Group invite links open as ordinary tabs, outside the sandbox.
+        sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"
       />
       {notice && (
         <div

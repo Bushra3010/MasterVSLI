@@ -1,5 +1,5 @@
 import { cleanOptions, profileOptions } from "./options";
-import { accessRows, applyRequestDecision, officeRemovalQueue } from "./model";
+import { accessRows, applyRequestDecision, groupLinks, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
 import "server-only";
 import { loadFiles } from "./files";
@@ -355,6 +355,7 @@ export async function workspace() {
     d.students.map((s: Row) => [s.id, structuredClone(s)]),
   );
   const view = student ? studentView(d, d.students[0], today) : { ...d };
+  view.groupLinks = groupLinks(payload.groupLinks);
   const catalog=profileOptions(payload.profileOptions,masterOptions,colleges,payload.profileOptionsRemoved);
   view.profileOptions=catalog.choices;
   view.masters={...view.masters};
@@ -524,6 +525,8 @@ export async function workspace() {
         )
           d[key] = input[key];
       }
+      // Keep only valid WhatsApp invite links; a cleared link stays cleared.
+      d.groupLinks = groupLinks(input.groupLinks);
       // Admins manage dropdown options from the dropdown itself.
       if (role !== "Staff") {
         const options = cleanOptions(input.profileOptions),

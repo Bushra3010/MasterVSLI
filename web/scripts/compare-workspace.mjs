@@ -37,6 +37,10 @@ compare(
     '<select aria-label="Demo student" onchange="mv360Open(this.value)">',
   ],
   [
+    // Attendance in the client's IN / OUT format: month, date and present / not present filters.
+    `<input type=date value="'+E(day)+'" max="'+today()+'" onchange="mvAttDay=this.value;draw()">`,
+    `<input type=month value="'+E(month)+'" max="'+today().slice(0,7)+'" onchange="mvAttMonth=this.value;draw()">`,
+    '<select onchange="mvAttShow=this.value;draw()">',
     // Super Admin directory filters are additional to the client's profile controls.
     '<input type="search" placeholder="Search student list" aria-label="Search student list" style="min-width:200px">',
     '<select aria-label="Course">',
@@ -80,6 +84,10 @@ compare(
     "function store(",
     // In-dropdown option manager
     ...["keyOf", "sync", "scan", "close", "store", "open", "say", "paint"].map((name) => "function " + name + "("),
+    // Attendance grids and the blank start for live tenant records
+    "function monthly(",
+    "function register(",
+    "function mvTenantClean(",
     "function quiet(",
     "function college(",
     "function tenant(",

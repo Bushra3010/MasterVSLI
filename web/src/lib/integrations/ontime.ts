@@ -19,8 +19,11 @@ type Row = Record<string, unknown>;
 
 /** Field by name, ignoring case and stray spaces (the vendor's sample has "Transaction_ID "). */
 function field(r: Row, ...names: string[]) {
-  const want = names.map((n) => n.toLowerCase());
-  for (const [k, v] of Object.entries(r)) if (want.includes(k.trim().toLowerCase()) && v != null && String(v).trim() !== "") return String(v).trim();
+  // The first name listed wins, so a card number is used ahead of the employee ID when both are sent.
+  for (const name of names) {
+    const want = name.toLowerCase();
+    for (const [k, v] of Object.entries(r)) if (k.trim().toLowerCase() === want && v != null && String(v).trim() !== "") return String(v).trim();
+  }
   return "";
 }
 /** "2023-07-01T10:00:00" (India time, no zone) → ISO instant; empty / 1900 placeholder dates → "". */
@@ -65,9 +68,11 @@ export async function fetchOnTime(days = 1) {
   }
   const text = await r.text();
   if (!r.ok) throw new Error(`OnTime replied ${r.status}${r.status === 401 || r.status === 403 ? " (access refused — the IP or key is not allowed)" : ""}: ${text.slice(0, 160)}`);
-  let j: { STATUS?: unknown; Data?: Row[] | null; data?: Row[] | null };
+  let j: { STATUS?: unknown; Data?: Row[] | string | null; data?: Row[] | string | null };
   try { j = JSON.parse(text); } catch { throw new Error(`OnTime did not send JSON: ${text.slice(0, 120)}`); }
-  const data = j.Data ?? j.data ?? [];
+  let data = j.Data ?? j.data ?? [];
+  // With no punches in the period OnTime sends the text "Record not found" in place of the list.
+  if (typeof data === "string" && /not found|no record/i.test(data)) data = [];
   if (String(j.STATUS ?? "true").toLowerCase() === "false" && !data.length) return { start, end, rows: [] as Row[] };
   if (!Array.isArray(data)) throw new Error("OnTime reply has no Data list.");
   return { start, end, rows: data };

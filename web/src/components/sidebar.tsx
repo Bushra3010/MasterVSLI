@@ -321,7 +321,8 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
               </div>
             )}
             <div className="mt-3 border-t border-white/15 px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">ERP modules</div>
-            {modules(workspaceMenu.slice(3))}
+            {/* Developer reference holds the standalone prototypes and their sample data: demo only. */}
+            {modules(workspaceMenu.slice(3).filter((name) => demo || name !== "Developer reference"))}
             {staffNav.map((section) => {
               const items = section.items.concat(section.title === "Finance" ?
                 primaryNav.filter((item) => item.href === "/finance/transactions") : [])

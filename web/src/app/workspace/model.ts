@@ -77,6 +77,7 @@ export function studentView(d: Row, s: Row, today: string) {
   const view = empty();
   view.students = [s];
   view.approvedOptions = d.approvedOptions || {};
+  view.groupLinks = groupLinks(d.groupLinks);
   view.learning = (d.learning || []).filter(
     (x: Row) => !x.Course || x.Course === s.Course,
   );
@@ -266,6 +267,26 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
     }
     for (const k of personal) if (Object.hasOwn(profile, k)) s[k] = profile[k];
   }
+}
+
+/** WhatsApp invite links by group. Opening one sends the join request to that group's admins. */
+const defaultGroupLinks: Record<string, string> = {
+  "Placement Group": "https://chat.whatsapp.com/LuYandVxrTj9s4Mq3ndTCj",
+};
+export function groupLinks(saved: unknown) {
+  const links: Record<string, string> = { ...defaultGroupLinks };
+  if (saved && typeof saved === "object" && !Array.isArray(saved))
+    for (const name of accessNames.slice(3)) {
+      const url = (saved as Row)[name];
+      // An empty value means an admin cleared the link on purpose.
+      if (url === "") links[name] = "";
+      else if (
+        typeof url === "string" &&
+        /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,40}$/.test(url)
+      )
+        links[name] = url;
+    }
+  return links;
 }
 
 const accessNames = [
