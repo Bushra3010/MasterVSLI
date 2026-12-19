@@ -47,7 +47,7 @@ export function matches(r: Row, s: Row, payments: Row[], today: string) {
   return fields[r.target]?.some((x) => x && r.values.includes(String(x)));
 }
 const personal =
-  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
+  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|previousEvaluations|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
     "|",
   );
 const ownLists = [

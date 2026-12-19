@@ -90,6 +90,8 @@ compare(
     ...["keyOf", "sync", "scan", "close", "store", "open", "say", "paint"].map((name) => "function " + name + "("),
     // Attendance grids and the blank start for live tenant records
     // Save on every profile page, and the language picker
+    // One saved assessment per previous institute
+    "function collect(",
     "function keep(",
     "function langOpen(",
     "function monthly(",

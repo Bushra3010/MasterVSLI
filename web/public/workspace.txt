@@ -329,7 +329,7 @@ draw=function(){finalLayoutDraw();if(!role)return;let m=$('main');
 };
 draw();
 
-window.masterVlsiInstituteLookup=function(q){let rows=D.students.map(x=>x.previousEvaluation).filter(x=>x&&x.previousTraining==='Yes'&&String(x.institute).toLowerCase()===q.institute.toLowerCase()&&(!q.course||x.course===q.course)&&(!q.location||x.location===q.location));if(!rows.length)return null;let fields={};for(let k of ['location','course','hours','validity','placementStart','screening','screeningFailure','opportunities','gapSupport','lab','jobSupport']){let vals=rows.map(r=>r[k]).filter(Boolean);if(vals.length&&vals.every(v=>v===vals[0]))fields[k]=vals[0]}return {fields,trainers:[...new Set(rows.flatMap(r=>Object.keys(r).filter(k=>/^trainer_\d+_name$/.test(k)).map(k=>r[k]).filter(Boolean)))],companies:[...new Set(rows.flatMap(r=>r.companies||[]))],topics:[...new Set(rows.flatMap(r=>(r.knowledge||[]).map(k=>k.topic)))]}};
+window.masterVlsiInstituteLookup=function(q){let rows=D.students.flatMap(x=>x.previousEvaluations?.length?x.previousEvaluations:[x.previousEvaluation]).filter(x=>x&&x.previousTraining==='Yes'&&String(x.institute).toLowerCase()===q.institute.toLowerCase()&&(!q.course||x.course===q.course)&&(!q.location||x.location===q.location));if(!rows.length)return null;let fields={};for(let k of ['location','course','hours','validity','placementStart','screening','screeningFailure','opportunities','gapSupport','lab','jobSupport']){let vals=rows.map(r=>r[k]).filter(Boolean);if(vals.length&&vals.every(v=>v===vals[0]))fields[k]=vals[0]}return {fields,trainers:[...new Set(rows.flatMap(r=>Object.keys(r).filter(k=>/^trainer_\d+_name$/.test(k)).map(k=>r[k]).filter(Boolean)))],companies:[...new Set(rows.flatMap(r=>r.companies||[]))],topics:[...new Set(rows.flatMap(r=>(r.knowledge||[]).map(k=>k.topic)))]}};
 const integratedDraw=draw;draw=function(){integratedDraw();if(role==='Student'&&page==='Student'&&['Personal','Education','Professional','Training'].includes(tab)){let m=$('main'),nav=m.querySelector('nav');if(!nav){nav=document.createElement('nav');nav.className='profileTabs';m.querySelector('.profileTitle')?.after(nav);for(let [label,t] of [['Personal Details','Personal'],['Education','Education'],['Professional','Professional']]){let b=document.createElement('button');b.textContent=label;b.onclick=()=>{tab=t;draw()};nav.append(b)}}if(nav&&!Array.from(nav.querySelectorAll('button')).some(b=>b.textContent==='Training')){let b=document.createElement('button');b.textContent='Training';b.className=tab==='Training'?'active':'';b.onclick=()=>{tab='Training';draw()};nav.append(b)}}};
 draw();
 
@@ -462,11 +462,12 @@ function tabs(labels,selected,click){let n=document.createElement('nav');n.class
 draw=function(){prior();if(role!=='Student'||page!=='Student')return;let m=$('main');
 if(['Personal','Education','Professional','Training'].includes(tab)){
  const old=m.querySelector('nav'),f=$('wholePersonal');
- const labels=['Personal Details','Family Details','Address & ID','Education Details','Professional Details','Training'];
- const current=tab==='Personal'?personalPart:({Education:3,Professional:4,Training:5}[tab]);
+ const labels=['Personal Details','Family Details','Address & ID','Education Details','Professional Details','Previous Training'];
+ const current=tab==='Personal'?personalPart:({Education:3,Professional:4,Training:window.mvPrevious?5:-1}[tab]);
  const n=tabs(labels,current,i=>{
    if(i<3&&f){personalPart=i;show(i);return}
-   personalPart=i<3?i:0;window.mvPrevious=false;
+   // The last profile tab opens the previous-institute assessment; MasterVLSI Learning has its own menu entry.
+   personalPart=i<3?i:0;window.mvPrevious=i===5;
    tab=i<3?'Personal':['Education','Professional','Training'][i-3];draw();
  });
  if(old)old.replaceWith(n);else m.prepend(n);
@@ -898,6 +899,33 @@ document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Escape'&&la
 // Leaving the page saves what is on screen.
 addEventListener('pagehide',()=>{if(timer)mvSaveDraft(true)});
 draw()})();</script>
+<script>(()=>{
+// Previous training at other institutes: one saved assessment per institute, so a student who trained at
+// several places records the details and feedback for each. The form is filled again for the next institute.
+const key=r=>[r.institute,r.location,r.course].map(x=>String(x||'').trim().toLowerCase()).join('|');
+const label=k=>k.replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+const text=v=>Array.isArray(v)?v.map(x=>x&&typeof x==='object'?Object.values(x).filter(Boolean).join(' · '):x).join(', '):v&&typeof v==='object'?Object.entries(v).map(([a,b])=>a+': '+b).join(', '):String(v??'');
+const trainers=r=>Object.keys(r).filter(k=>/^trainer_\d+_name$/.test(k)&&r[k]).map(k=>r[k]);
+function collect(s){const one=s.previousEvaluation;if(!one||one.previousTraining!=='Yes'||!String(one.institute||'').trim())return false;
+ const list=s.previousEvaluations||=[];if(list.some(r=>r.exportedAt===one.exportedAt))return false;
+ const i=list.findIndex(r=>key(r)===key(one));if(i<0)list.push({...one});else list[i]={...one};
+ // Kept in the list now; clearing the single slot makes the form start blank for the next institute.
+ s.previousEvaluation=null;return true}
+window.mvPrevView=i=>{const r=student().previousEvaluations?.[i];if(!r)return;const skip=['previousTraining','declaration','instituteSuggestionReview','exportedAt'];
+ modal('<h3>'+E(r.institute)+'</h3>'+grid(['Detail','Recorded'],Object.entries(r).filter(([k,v])=>!skip.includes(k)&&text(v).trim()).map(([k,v])=>[E(label(k)),E(text(v))]))+'<p><small>Saved '+E(String(r.exportedAt||'').slice(0,10))+'</small></p>')};
+window.mvPrevRemove=async i=>{const s=student(),r=s.previousEvaluations?.[i];if(!r||!canEditProfile())return;if(!await erpDialog.confirm('Remove the saved details for '+r.institute+'?'))return;
+ s.previousEvaluations.splice(i,1);save('Previous institute removed');draw()};
+const before=draw;draw=function(){before();if(!role||page!=='Student'||tab!=='Training')return;const s=student();if(!s)return;
+ if(canEditProfile()&&collect(s)){save('Previous institute assessment saved');draw();return}
+ const sec=[...$('main').querySelectorAll('section')].find(x=>/Previous Training & Skills Assessment/i.test(x.querySelector('h3')?.textContent||''));if(!sec||sec.querySelector('.mvPrevList'))return;
+ [...$('main').children].filter(x=>!x.children.length&&/^Learning & Assessments$/.test(x.textContent.trim())).forEach(x=>x.textContent='Previous Institute Training');
+ sec.querySelector(':scope > details')?.remove();const list=s.previousEvaluations||[],none=s.previousEvaluation?.previousTraining==='No'&&!list.length;
+ const box=document.createElement('div');box.className='mvPrevList';
+ box.innerHTML='<h4>Institutes recorded · '+list.length+'</h4>'+(list.length?grid(['Institute','Location','Course','Trainers rated','Interview companies','Saved','Action'],list.map((r,i)=>[E(r.institute),E(r.location||'—'),E(r.course||'—'),E(trainers(r).join(', ')||'—'),E((r.companies||[]).map(c=>c&&typeof c==='object'?(c.name||c.company||Object.values(c)[0]):c).join(', ')||'—'),E(String(r.exportedAt||'').slice(0,10)),B('View details',`mvPrevView(${i})`)+(canEditProfile()?B('Remove',`mvPrevRemove(${i})`):'')])):'<p>'+(none?'Recorded: no VLSI training before joining MasterVLSI.':'No institute recorded yet.')+'</p>')
+  +(canEditProfile()?'<p class=mvPrevHint><b>Trained at more than one institute?</b> Fill the form below for one institute and press <b>Save assessment</b>. The form then starts blank: fill it again for the next institute. Each institute is kept separately with its own trainer ratings and feedback.</p>':'');
+ sec.querySelector('h3').after(box)};
+draw()})();</script>
+<style>.mvPrevList{margin:4px 0 10px}.mvPrevList h4{margin:4px 0 6px;font-size:13px;color:#16263a}.mvPrevHint{background:#eef6ff;border:1px solid #c9dff5;border-radius:6px;padding:7px 10px;margin:8px 0 0;font-size:12px;color:#23354b}</style>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.
