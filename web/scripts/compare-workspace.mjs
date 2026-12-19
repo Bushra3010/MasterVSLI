@@ -43,6 +43,11 @@ compare(
     '<select aria-label="Show records">',
     '<select aria-label="Status">',
     "<input autofocus>",
+    // Shown only while the live college list is empty.
+    '<input name="Name" aria-label="College name" placeholder="College name" maxlength="150" required>',
+    '<input name="City" aria-label="City" placeholder="City" maxlength="80">',
+    // A lead is admitted into an existing ERP course.
+    '<select name="Course" required>',
     '<input name="Mobile country code" aria-label="Mobile country code" type="tel" list="mvDialCodes" placeholder="+91" title="Country code, e.g. +91 India or +1 USA" pattern="[+][1-9][0-9]{0,2}" required style="flex:0 0 4.6rem;min-width:0" value="${E(cc)}" ${l?\'disabled\':\'\'}>',
     '<input name="${k}" type="${k===\'Email\'?\'email\':\'tel\'}" value="${E(number)}" ${l?\'disabled\':\'\'} oninput="syncPairs(this.form)"${mobile?\' id="mvPrimaryPhone" aria-label="Primary mobile / WhatsApp" style="min-width:0;flex:1" onchange="splitMobile(this)"\':\'\'}>',
   ],
@@ -50,10 +55,28 @@ compare(
 compare(
   "Field helper expressions",
   /\b(?:field|fields|selectField|inp|input|form|F|fld)\([^\n)]*\)/gi,
+  // The ERP course sets validity and the Finance tab holds the fee plan.
+  ["inp('Fee',0,'number')", "inp('Validity months',6,'number')"],
+  ["inp('Reference details','','text',true)", "inp('Required by','','date',true)", "inp('Term','','text',false)"],
 );
 compare(
   "Named function declarations",
   /function \w+\(/g,
   [],
-  ["function askUser("],
+  [
+    "function askUser(",
+    // Profile and reward tabs.
+    "function show(",
+    "function showReward(",
+    // Institute course master and skill matrix, kept from the previous approved HTML.
+    ...["close", "list", "move", "persist", "pickCourse", "pickInstitute", "render", "set", "show", "trainer"].map((name) => "function " + name + "("),
+    // Embedded College and Tenant modules exchange records with the ERP by message.
+    // Ten-column chooser
+    "function close(",
+    "function preset(",
+    "function store(",
+    "function quiet(",
+    "function college(",
+    "function tenant(",
+  ],
 );

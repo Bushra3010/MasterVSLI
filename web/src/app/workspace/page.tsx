@@ -22,7 +22,7 @@ export default async function Workspace() {
         signOut={signOut}
       />
       <Topbar name={session.name} staff />
-      <main className="min-h-0 flex-1 lg:ml-[170px]">{content}</main>
+      <main className="min-h-0 flex-1 lg:ml-[var(--side-w,170px)]">{content}</main>
     </div>
   );
 }

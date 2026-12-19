@@ -6,6 +6,17 @@ import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
 import { admit } from "./admission";
 import type { Row } from "./model";
+const PREFS = "mvWorkspacePrefs";
+function savedPrefs(): Record<string, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS) || "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved)
+      ? saved
+      : {};
+  } catch {
+    return {};
+  }
+}
 export default function Frame({
   role,
   data,
@@ -96,6 +107,22 @@ export default function Frame({
     function message(e: MessageEvent) {
       if (e.source !== frame.contentWindow) return;
       const msg = e.data;
+      // Column choices stay in this browser. They are never sent to the server.
+      if (
+        msg?.kind === "pref" &&
+        typeof msg.key === "string" &&
+        typeof msg.value === "string" &&
+        /^(?:mvGlobalCols:|mvExcelColumnsV1$|mvSidebarWidthV2$|mvSidebarCollapsed$)/.test(msg.key) &&
+        msg.key.length < 2000 &&
+        msg.value.length < 4000
+      ) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(PREFS) || "{}");
+          saved[msg.key] = msg.value;
+          localStorage.setItem(PREFS, JSON.stringify(saved));
+        } catch {}
+        return;
+      }
       if (msg?.kind === "document" && /^[a-z0-9-]+$/i.test(msg.id)) {
         const a = document.createElement("a");
         a.href = "/api/documents/" + encodeURIComponent(msg.id);
@@ -148,8 +175,6 @@ export default function Frame({
           void signOut();
         return;
       }
-      if (msg?.kind === "back" && !unified)
-        router.push(role === "Student" ? "/portal" : "/dashboard");
       if (msg?.kind === "review" && role !== "Student")
         router.push("/students/" + encodeURIComponent(msg.id));
       if (msg?.kind === "save" && typeof msg.value === "string") {
@@ -171,6 +196,7 @@ export default function Frame({
             role,
             data,
             countryCodes: COUNTRY_CODES,
+            prefs: savedPrefs(),
             unified,
             initialModule: workspaceModule(location.hash),
           }).replaceAll("<", "\\u003c"),

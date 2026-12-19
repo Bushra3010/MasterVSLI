@@ -1,3 +1,4 @@
+import { profileOptions } from "./options";
 import { accessRows, applyRequestDecision, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
 import "server-only";
@@ -164,6 +165,8 @@ export async function workspace() {
     payments,
     attendance,
     access,
+    masterOptions,
+    colleges,
   ] = await Promise.all([
     read(user.demo),
     db.select<Student>("students", student ? { eq: { id: id! } } : {}),
@@ -173,6 +176,8 @@ export async function workspace() {
     db.select<Payment>("payments", filter),
     db.select<AttendanceRecord>("attendance_records", filter),
     db.select<Row>("student_access", filter),
+    db.select<Row>("master_options", {order:{column:"sort"}}),
+    db.select<Row>("colleges"),
   ]);
   if (student && !students.length) return null;
   const d: Row = { ...empty(), basicVideos: [], ...payload };
@@ -350,9 +355,18 @@ export async function workspace() {
     d.students.map((s: Row) => [s.id, structuredClone(s)]),
   );
   const view = student ? studentView(d, d.students[0], today) : { ...d };
+  const catalog=profileOptions(payload.profileOptions,masterOptions,colleges);
+  view.profileOptions=catalog.choices;
+  view.masters={...view.masters};
+  for(const [field,values] of Object.entries(catalog.lists))
+    view.masters[field]=[...new Set([...values,...(view.masters[field]||[])])];
+  // Only public institution details are shared across accounts.
+  view.profileInstitutes=catalog.institutes;
   if (!student && user.role !== "super_admin") {
     view.audit = [];
     view.vendors = [];
+    // Vendor bank and UPI details are for Super Admin only.
+    delete view.vendorMeta;
   }
   if (role === "Staff") {
     for (const k of [
@@ -368,6 +382,7 @@ export async function workspace() {
     ])
       view[k] = d[k].filter((x: Row) => ids.has(x.sid));
     view.registers = { ...d.registers, Tenant: [], "Staff & Payroll": [] };
+    delete view.tenant360;
     view.globalDirectory = {};
   }
   // Sign only resources visible to this session. Never persist a signed link.
@@ -431,6 +446,7 @@ export async function workspace() {
         for (const k of ["Tenant", "Staff & Payroll"])
           input.registers[k] = d.registers[k] ?? [];
         input.globalDirectory = d.globalDirectory;
+        input.tenant360 = d.tenant360;
       }
       if (role !== "Super Admin") {
         for (const r of d.mvContent) {
@@ -440,6 +456,7 @@ export async function workspace() {
         }
         input.audit = d.audit;
         input.vendors = d.vendors;
+        input.vendorMeta = d.vendorMeta;
         const queue = officeRemovalQueue(d.mvDeleteQueue ?? [], input, role);
         if (!queue) return false;
         input.mvDeleteQueue = queue;
@@ -499,6 +516,9 @@ export async function workspace() {
             "prototype",
             "demoMode",
             "trainingLinks",
+            "profileOptions",
+            "profileInstitutes",
+            "admissionCourses",
           ].includes(key)
         )
           d[key] = input[key];
@@ -632,7 +652,12 @@ export async function workspace() {
       throw error;
     }
   }
-  if (role === "Super Admin") view.admissionCourses = courses.map((c) => c.name).sort();
+  if (!student) view.admissionCourses = courses.map((c) => c.name).sort();
   view.demoMode = user.demo;
   return { view, role, revision, save };
+}
+
+export async function portalChoices(demo:boolean){
+  const [{payload},colleges]=await Promise.all([read(demo),getServiceStore().select<Row>("colleges")]);
+  return profileOptions(payload.profileOptions,[],colleges);
 }

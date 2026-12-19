@@ -1,3 +1,4 @@
+import { portalChoices } from "@/app/workspace/store";
 import { ProfileForm } from "@/components/profile-form";
 import { RecordHeader } from "@/components/form-sections";
 import { Card, PageHeader, StatusBadge } from "@/components/ui";
@@ -26,7 +27,7 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
   const sp = await searchParams;
   const s = await requireStudent();
   const read = await getStudentReadRepo();
-  const [p, options, d, submissions, mods, prog] = await Promise.all([
+  const [p, options, d, submissions, mods, prog, directory] = await Promise.all([
     (await getStudentReadRepo()).profile(s.studentId),
     createProfileRepo(getServiceStore()).options(),
     // Shared with the portal layout's request-scoped cache; only the completion % is used here.
@@ -36,6 +37,7 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
       .catch(() => [] as CollegeSubmission[]),
     read.profile(s.studentId).then((x) => x?.student.course_id ? read.list<CourseModule>("course_modules", { eq: { course_id: x.student.course_id } }) : []).catch(() => [] as CourseModule[]),
     read.list<ModuleProgress>("module_progress", { eq: { student_id: s.studentId } }).catch(() => [] as ModuleProgress[]),
+    portalChoices(s.demo),
   ]);
   if (!p) return <p>Profile not found.</p>;
   const ids = currentDocs(p.documents).filter((x) => ["photo", "id_proof", "address_proof"].includes(x.kind));
@@ -65,9 +67,9 @@ export default async function MyProfile({ searchParams }: PageProps<"/portal/pro
       >
         {d && <PendingDetails name={p.student.full_name} pct={d.completion.pct} items={d.completion.missing} completeHref="/portal/profile?pending=1" />}
       </RecordHeader>
-      <ProfileForm mode="student" pendingMode={pending} fullHref="/portal/profile" slots={{ training: <CurrentTraining p={p} mods={mods} prog={prog} /> }} action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
+      <ProfileForm directory={directory} mode="student" pendingMode={pending} fullHref="/portal/profile" slots={{ training: <CurrentTraining p={p} mods={mods} prog={prog} /> }} action={saveOwnProfileAction} student={p.student} education={p.education} refs={{}} options={options} cancelHref="/portal" />
       {/* Photo, ID proof and address proof: Personal Information tab only. The office verifies them. */}
-      <ShowOnFormTab tab="personal-tab" first>
+      <ShowOnFormTab tab="address-tab">
       <Card title="Photo, ID proof & address proof" className="mt-4" bodyClass="p-4">
         <table className="grid-edit w-full text-[13px]">
           <thead><tr><th>Document</th><th>File</th><th>Uploaded</th><th>Verified</th></tr></thead>

@@ -50,7 +50,9 @@ import {
 import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { workspaceMenu, workspaceModule } from "@/lib/workspace-menu";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const SIDE_KEY = "mvShellSidebarWidth", SIDE_DEFAULT = 170, SIDE_MIN = 120, SIDE_MAX = 380;
 
 type Item = { href: string; label: string; icon: LucideIcon };
 type Section = { title: string; items: Item[]; adminOnly?: boolean };
@@ -239,7 +241,7 @@ const alumniSection: Section = { title: "Alumni", items: [{ href: "/portal/alumn
 const isActive = (path: string, href: string) =>
   path === href || (href !== "/portal" && href !== "/incentives" && href !== "/portal/earn" && path.startsWith(href + "/"));
 
-const ITEM = "block w-full rounded-[6px] border-l-[3px] px-2.5 py-[7px] text-left text-[12px] leading-tight";
+const ITEM = "block w-full truncate rounded-[6px] border-l-[3px] px-2.5 py-[7px] text-left text-[12px] leading-tight";
 const itemClass = (active: boolean) => clsx(ITEM, active ? "border-[#e68a4b] bg-[#e1ebf5] font-medium text-[#20354b]" : "border-transparent text-white hover:bg-white/10");
 
 export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: string; name: string; demo: boolean; signOut: () => Promise<void>; alumni?: boolean }) {
@@ -248,6 +250,19 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
   const [more, setMore] = useState(false);
   const [moduleName, setModuleName] = useState("Dashboard");
   const [query, setQuery] = useState("");
+  // Drag the right edge to resize; the width stays in this browser.
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const resize = (w: number, keep = false) => {
+    const width = Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, window.innerWidth - 320, w)));
+    document.documentElement.style.setProperty("--side-w", width + "px");
+    if (keep) try { localStorage.setItem(SIDE_KEY, String(width)); } catch {}
+  };
+  const sideWidth = () => parseInt(getComputedStyle(document.documentElement).getPropertyValue("--side-w")) || SIDE_DEFAULT;
+  useEffect(() => {
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(SIDE_KEY)); } catch {}
+    if (saved) resize(saved);
+  }, []);
   useEffect(() => {
     if (path !== "/workspace") return;
     const sync = () => setModuleName(workspaceModule(window.location.hash));
@@ -368,7 +383,33 @@ export function Sidebar({ role, name, demo, signOut, alumni = false }: { role: s
           <Menu size={18} />
         </button>
       </div>
-      <aside className="no-print fixed top-[44px] bottom-0 left-0 z-20 hidden w-[170px] bg-[#182a40] lg:block">{body}</aside>
+      <aside className="no-print fixed top-[44px] bottom-0 left-0 z-20 hidden w-[var(--side-w,170px)] bg-[#182a40] lg:block">{body}</aside>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize navigation sidebar"
+        tabIndex={0}
+        title="Drag to resize · double-click to reset"
+        className="no-print group fixed top-[44px] bottom-0 left-[calc(var(--side-w,170px)-4px)] z-30 hidden w-2 cursor-col-resize touch-none outline-none lg:block"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, w: sideWidth() };
+        }}
+        onPointerMove={(e) => drag.current && resize(drag.current.w + e.clientX - drag.current.x)}
+        onPointerUp={() => { if (drag.current) { drag.current = null; resize(sideWidth(), true); } }}
+        onPointerCancel={() => { drag.current = null; }}
+        onDoubleClick={() => resize(SIDE_DEFAULT, true)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          resize(sideWidth() + (e.key === "ArrowLeft" ? -10 : 10), true);
+        }}
+      >
+        <span className="absolute inset-y-0 left-[3px] w-[2px] bg-transparent group-hover:bg-[#e68a4b] group-focus-visible:bg-[#e68a4b] group-active:bg-[#e68a4b]" />
+        <span className="absolute top-1/2 left-0 grid h-9 w-2 -translate-y-1/2 place-items-center rounded-[3px] bg-[#dce5ef] text-[10px] leading-none font-bold text-[#40566d]">⋮</span>
+      </div>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />

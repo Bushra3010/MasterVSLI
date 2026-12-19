@@ -32,6 +32,14 @@ export async function admit(form: Record<string, string>) {
   const phone_cc = form["Mobile country code"] || "+91";
   if (!/^\+[1-9]\d{0,2}$/.test(phone_cc))
     return { error: "Enter the mobile country code, e.g. +91 or +1" };
+  // A lead may have been admitted on an earlier day than it is entered.
+  const today = todayISO();
+  const joining =
+    /^\d{4}-\d{2}-\d{2}$/.test(form.Joining ?? "") &&
+    !Number.isNaN(Date.parse(form.Joining)) &&
+    form.Joining <= today
+      ? form.Joining
+      : today;
   const student = await repo.createStudent({
     full_name: name,
     email,
@@ -39,7 +47,7 @@ export async function admit(form: Record<string, string>) {
     phone_cc,
     course_id: course.id,
     training_mode: "hybrid",
-    admission_date: todayISO(),
+    admission_date: joining,
     total_fee: 0,
     allocations: [],
   });

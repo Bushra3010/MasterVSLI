@@ -28,7 +28,7 @@ export default async function PortalLayout({ children }: { children: React.React
       <Sidebar role={s.role} name={s.name} demo={s.demo} signOut={signOut} alumni={d ? isAlumni(d.p.student) : false} />
       <Topbar name={s.name} staff={false} />
       <FormGuard />
-      <main className="min-h-screen p-4 sm:p-6 lg:ml-[170px] lg:px-6 lg:py-5">
+      <main className="min-h-screen p-4 sm:p-6 lg:ml-[var(--side-w,170px)] lg:px-6 lg:py-5">
         {d && <HideOn path="/portal"><ActionStrip items={d.actions} /></HideOn>}
         {children}
       </main>

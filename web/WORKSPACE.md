@@ -35,3 +35,31 @@ NODE_PATH="$deps/node_modules" node scripts/render-workspace.mjs "$CLIENT_HTML"
 ```
 
 The static comparison includes embedded templates. The DOM comparison renders profile tabs and office pages with shared sample data for Super Admin, Admin and Student. It compares control attributes in the main panel. It does not test every modal, visual styling or database round trip. Account selection replaces demo role and student selectors. A sandbox dialog supplies one additional prompt input.
+
+## Embedded modules
+
+College Management, Tenant Management and the training forms load as nested frames. The workspace frame is sandboxed without same-origin access, so a nested frame cannot read the workspace window or browser storage. The workspace rewrites each module as it loads. It passes the stored records in, and the module reports changes by message. College records are stored under collegeCRMIntegratedV2, tenant records under tenant360, vendor payment details under vendorMeta and lead history under leadCRM.
+
+Tenant records are returned to Admin and Super Admin only. Vendor payment details are returned to Super Admin only. A save from any other role keeps the stored values. Tenant self-login from the client HTML is not available because the ERP has no tenant account type.
+
+A lead is admitted through the ERP admission action, so the student receives an enrolment number and access rows. The lead form supplies the joining date and an ERP course. Validity follows the course and the fee plan is added on the Finance tab.
+
+Column choices are stored in the browser under mvWorkspacePrefs. They are not sent to the server.
+
+## Applying a new client HTML
+
+The template was last merged from MasterVLSI_ERP_Uniform_Grid_Colors.html (SHA-256 a29f481b8c1dc65794a2c630d22161ce43b15ca44c4f02ee9338af112a21f129). Keep each approved client file. The next merge needs the previous one as its base.
+
+```sh
+git merge-file -p public/workspace.txt "$PREVIOUS_CLIENT_HTML" "$CLIENT_HTML" > merged.txt
+```
+
+Resolve each conflict by hand and check every changed line against the client file. Client lines 379 to 381, 409 and 417 of the Uniform Grid Colors file contain style text pasted inside script strings. That breaks the institute course master and the skill matrix in the client file, so the template keeps those two scripts from the previous approved HTML. Client code that writes a student, reads browser storage or reaches a parent frame needs an ERP equivalent before it can ship. Update the fixture hash in render-workspace.mjs, then run both comparison scripts.
+
+
+## Grid and shell rules
+
+- A grid shows at most ten columns. Wider grids hide the rest behind the `Columns` button above the grid; ticking an eleventh column is refused until another is unticked. Choices stay in the browser (`mvGlobalCols:*`). `scripts/render-workspace.mjs` fails if any page renders a grid wider than ten columns.
+- The sidebar is resized by dragging its right edge; double-click resets it. Super Admin uses the ERP sidebar (`mvShellSidebarWidth`); other roles use the sidebar inside the workspace (`mvSidebarWidthV2`, `mvSidebarCollapsed`).
+- Every role works in its own `/workspace` panel: no header shows "Back to ERP", and `/` opens the workspace for everyone except college logins.
+- Summary cards (`.cards > .card`) take an accent colour from an eight-colour cycle.

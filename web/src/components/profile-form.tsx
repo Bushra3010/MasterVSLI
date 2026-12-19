@@ -293,6 +293,7 @@ function hasBlank(sec: HTMLElement) {
 
 export function ProfileForm({
   mode,
+  directory,
   action,
   student: s,
   education,
@@ -314,6 +315,7 @@ export function ProfileForm({
   pendingMode = false,
   fullHref,
 }: {
+  directory?: ReturnType<typeof import("@/app/workspace/options").profileOptions>;
   mode: "staff" | "student";
   action: (prev: Result, form: FormData) => Promise<Result>;
   student: Student;
@@ -345,6 +347,15 @@ export function ProfileForm({
 }) {
   void cancelHref;
   const staff = mode === "staff";
+  const choices = directory?.choices ?? {};
+  const studentLabels: Record<string,string> = {personal:"Personal Details",family:"Family Details",address:"Address & ID",education:"Education Details",professional:"Professional Details",training:"Training"};
+  const copyPrimary = (from:string,to:string,checked:boolean,form:HTMLFormElement|null) => {
+    const source = form?.elements.namedItem(from) as HTMLInputElement|null;
+    const target = form?.elements.namedItem(to) as HTMLInputElement|null;
+    if(!source||!target)return;
+    target.readOnly=checked;
+    if(checked)target.value=source.value;
+  };
   const tabs = useRecordTabs();
   const formRef = useRef<HTMLFormElement>(null);
   const pendingView = pendingMode || tabs?.active === "pending";
@@ -523,26 +534,36 @@ export function ProfileForm({
             <WhatsAppField same={x.whatsapp_same !== false} number={x.whatsapp} cc={x.whatsapp_cc} />
             <F label="Full name" name="full_name" value={s.full_name} required />
             <F label="Email" name="email" type="email" value={s.email} required />
+            <F label="Alternate email" name="alt_email" type="email" value={s.alt_email} />
+            {["phone","email"].map(key=><label key={key} className="flex items-center gap-2"><input type="checkbox" onChange={e=>{
+              const form=e.currentTarget.form;
+              copyPrimary(key,"alt_"+key,e.currentTarget.checked,form);
+              if(key==="phone")copyPrimary("extra.phone_cc","extra.alt_cc",e.currentTarget.checked,form);
+            }}/> Alternate {key==="phone"?"mobile":"email"} same as primary</label>)}
             <F label="Date of birth" name="dob" type="date" value={s.dob} required />
-            <S label="Gender" name="gender" value={s.gender} options={withCurrent(["Female", "Male", "Other"], s.gender)} onChange={setGender} required />
-            <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(["Married", "Single"], s.marital_status)} onChange={setMarital} required />
+            <S label="Gender" name="gender" value={s.gender} options={withCurrent(choices.Gender||["Female","Male","Other","Prefer not to say"],s.gender)} onChange={setGender} required />
+            <S label="Marital status" name="marital_status" value={s.marital_status} options={withCurrent(choices["Marital status"]||["Married","Single","Other"],s.marital_status)} onChange={setMarital} required />
             <div>
               <span className="label">Blood group<span className="text-red-600"> *</span></span>
-              <OtherSelect name="blood_group" value={s.blood_group} choices={BLOOD_GROUPS} label="Blood group" placeholder="Type the blood group" required exact />
+              <OtherSelect name="blood_group" value={s.blood_group} choices={choices["Blood group"]?.filter(v=>v!=="Others")||BLOOD_GROUPS} label="Blood group" placeholder="Type the blood group" required exact />
             </div>
             <F label="Native place" name="native_place" value={s.native_place} required />
             <F label="District" name="extra.native_district" value={x.native_district} required />
             <S label="State" name="extra.native_state" value={x.native_state} options={withCurrent(states, x.native_state)} required />
-            <F label="Nationality" name="nationality" value={s.nationality ?? "Indian"} placeholder="Indian" required />
+            <S label="Nationality" name="nationality" value={s.nationality ?? "Indian"} options={withCurrent(choices.Nationality||["Indian","Other"],s.nationality)} required />
             <F label="Languages known" name="languages" value={s.languages?.join(", ")} placeholder="English, Hindi, Kannada" required />
             <F label="LinkedIn profile" name="linkedin" value={s.linkedin} placeholder="https://www.linkedin.com/in/… or NA" wide required />
           </Grid>
           <p className="mt-2 text-[12px] text-[#475569]">Age: {age !== null && age >= 0 ? `${age} years` : "—"}</p>
           {/* Saved details the ERP 360 form does not show; kept as they are. */}
-          <Keep name="alt_email" value={s.alt_email} />
+
           {x.alt_whatsapp && <input type="hidden" name="extra.alt_whatsapp" value="on" />}
         </Section>
 
+      </div>
+    ) },
+    {id:"family",content:(
+      <div className="space-y-4">
         <Section id="family" title="Family & emergency contact">
           <input type="hidden" name="famemail.present" value="1" />
           <datalist id="occupation-list">{OCCUPATIONS.map((o) => <option key={o} value={o} />)}</datalist>
@@ -583,6 +604,10 @@ export function ProfileForm({
           )}
         </Section>
 
+      </div>
+    ) },
+    {id:"address",content:(
+      <div className="space-y-4">
         <Section id="address" title="Address & identity">
           <label className="mb-2 flex items-center gap-2 text-[13px] text-[#23354b]">
             <input type="checkbox" name="extra.current_same" checked={sameAddress} onChange={(e) => setSameAddress(e.target.checked)} className="size-4" /> Current address same as permanent
@@ -624,6 +649,7 @@ export function ProfileForm({
       <div className="space-y-4">
         <Section id="education" title="Complete education">
           <input type="hidden" name="edu.present" value="1" />
+          <datalist id="profile-institutes">{directory?.institutes.map((c,i)=><option key={i} value={c.Institute}/>)}</datalist>
           <datalist id="edu-list-university">{[...new Set(["VTU", "Bangalore University", ...options.university])].map((o) => <option key={o} value={o} />)}</datalist>
           <div className="overflow-x-auto">
             <table className="grid-edit min-w-[70rem]">
@@ -654,7 +680,19 @@ export function ProfileForm({
                           </select>
                         ) : r.label}
                       </th>
-                      <td className="min-w-40"><input name={`edu.${i}.institution`} required defaultValue={e?.institution ?? ""} onChange={(ev) => setEduInst((m) => ({ ...m, [r.key]: ev.target.value }))} aria-label={`${r.label} institute`} className="input" /></td>
+                      <td className="min-w-40"><input name={`edu.${i}.institution`} list="profile-institutes" required defaultValue={e?.institution ?? ""} onChange={(ev) => {
+                        const v=ev.currentTarget.value;
+                        setEduInst((m) => ({ ...m, [r.key]: v }));
+                        const record=directory?.institutes.find(c=>c.Institute===v);
+                        if(!record)return;
+                        for(const [key,value] of Object.entries({location:record.Location,state:record.State,board:record["Board / University"]})){
+                          const field=ev.currentTarget.form?.elements.namedItem(`edu.${i}.${key}`);
+                          if((field instanceof HTMLInputElement||field instanceof HTMLSelectElement)&&!field.value&&value&&field.type!=="hidden"){
+                            field.value=value;
+                            field.dispatchEvent(new Event("change",{bubbles:true}));
+                          }
+                        }
+                      }} aria-label={`${r.label} institute`} className="input" /></td>
                       <td className="min-w-44">
                         {r.list === "board" ? (
                           <OtherSelect name={`edu.${i}.board`} value={e?.board} choices={boards} label={`${r.label} board`} placeholder="Type the board name" required />
@@ -1044,6 +1082,10 @@ export function ProfileForm({
     ) }] : []),
   ];
 
+  if(staff||pendingView||tabs){
+    const parts=panels.splice(0,3);
+    panels.unshift({id:"personal",content:<>{parts.map(part=><div key={part.id}>{part.content}</div>)}</>});
+  }
   // A save refused by the server (e.g. overlapping job dates) is shown in the tab it is about, not only beside Save All.
   const errTab = state && !state.ok ? tabOfError(state.message) : null;
   const errBox = (id: string) => errTab === id && state && !state.ok
@@ -1090,8 +1132,16 @@ export function ProfileForm({
     </form>
   );
   return (
-    <form action={run} onSubmit={keep} data-keep-na className="space-y-5">
-      <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: PROFILE_TAB_LABEL[p.id], content: <>{errBox(p.id)}{p.content}</> }))} />
+    <form action={run} onSubmit={keep} data-keep-na className="space-y-5" onInput={event=>{
+      const input=event.target;
+      if(!(input instanceof HTMLInputElement))return;
+      const pair:Record<string,string>={phone:"alt_phone",email:"alt_email","extra.phone_cc":"extra.alt_cc"};
+      const alt=pair[input.name];
+      if(!alt)return;
+      const field=input.form?.elements.namedItem(alt);
+      if(field instanceof HTMLInputElement&&field.readOnly)field.value=input.value;
+    }}>
+      <FormTabs tabs={panels.map((p) => ({ id: `${p.id}-tab`, label: (!staff && studentLabels[p.id]) || PROFILE_TAB_LABEL[p.id], content: <>{errBox(p.id)}{p.content}</> }))} />
       <MissingNotice go={(id) => { location.hash = `${id}-tab`; window.scrollTo({ top: 0, behavior: "smooth" }); }} />
       {saveBar}
     </form>

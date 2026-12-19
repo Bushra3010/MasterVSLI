@@ -61,7 +61,7 @@ html = require("fs").readFileSync(process.argv[2], "utf8");
 // Only execute the reviewed client fixture. Never run arbitrary supplied HTML.
 assert.equal(
   createHash("sha256").update(html).digest("hex"),
-  "c25784eaa0a55111da444ecf27a754b3474cddfc1e9963d7b1cdf620bdbfbf67",
+  "a29f481b8c1dc65794a2c630d22161ce43b15ca44c4f02ee9338af112a21f129",
 );
 // The client’s inline handlers shadow the global helper with button.form.
 html = html
@@ -75,6 +75,7 @@ html = html
   )
   .replaceAll("f.Scope.value", "f.elements.namedItem('Scope').value")
   .replaceAll("f.Targets.", "f.elements.namedItem('Targets').");
+const wide = [];
 const ref = boot("Super Admin", {});
 html = current;
 for (const role of ["Super Admin", "Admin", "Student"]) {
@@ -180,13 +181,14 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   console.log(role, menu.length, "sidebar entries");
   let count = 0,
     total = 0;
-  for (const [page, tab] of [
+  const pages = [
     ...menu.map((n) => [n, null]),
     ...ref.eval("sections.concat(extraPages)").map((t) => ["Student", t]),
     ...(role === "Student"
       ? []
       : ref.eval("officePages").map((p) => [p, "Personal"])),
-  ]) {
+  ];
+  for (const [page, tab] of pages) {
     function get(w) {
       if (tab === null) {
         const button = [...w.document.querySelectorAll("#side button")].find(
@@ -225,8 +227,14 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
           e.max,
         ]);
     }
-    const a = get(ref),
-      b = get(app);
+    const a = get(ref);
+    let b = get(app);
+    // The inline certificate row also asks for the detail each document type needs.
+    if (role === "Student" && [page, tab].includes("Certificates"))
+      b = b.filter(
+        (field) =>
+          !["Required by", "Term", "Reference details"].includes(field[2]),
+      );
     if (page === "Student" && app.eval("sections").includes(tab)) {
       const main = app.document.querySelector("#main");
       if (role !== "Student")
@@ -285,6 +293,23 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         total += expected.length;
         count++;
       }
+    }
+  }
+  for (const [page, tab] of pages) {
+    app.eval("page=" + JSON.stringify(page) + ";tab=" + JSON.stringify(tab ?? "Personal") + ";draw()");
+    // Every grid shows at most ten columns; the rest sit behind its Columns button.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    for (const table of app.document.querySelectorAll("#main table")) {
+      const widest = Math.max(
+        0,
+        ...[...table.rows].map(
+          (row) =>
+            [...row.cells]
+              .filter((cell) => !cell.classList.contains("mvhidden"))
+              .reduce((sum, cell) => sum + cell.colSpan, 0),
+        ),
+      );
+      if (widest > 10) wide.push([role, page, tab, widest, table.className, table.rows[0]?.textContent.trim().slice(0, 80)].join(" | "));
     }
   }
   if (role === "Student") {
@@ -421,4 +446,5 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   await new Promise((resolve) => setImmediate(resolve));
   app.close();
 }
+assert.deepEqual(wide, []);
 ref.close();
