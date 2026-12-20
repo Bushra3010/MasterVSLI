@@ -215,7 +215,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       return [...root.querySelectorAll("input,select,textarea")]
         .filter((e) => e.name !== "Mobile country code")
         // The attendance month, date and present / not present filters are the ERP's own.
-        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg"))
+        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther"))
         .map((e) => [
           e.tagName,
           e.type,
@@ -251,6 +251,10 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       if (["Overview", "Fees"].includes(tab))
         assert.doesNotMatch(main.textContent, /NaN|undefined%/);
     }
+    // Professional Details lists industry job titles in the ERP, not the client's college posts.
+    if (page === "Student" && tab === "Professional")
+      for (const list of [a, b])
+        for (const field of list) if (field[2] === "Designation") field[13] = null;
     for (const field of a)
       if (field[2] === "Blood group" && field[13])
         field[13].push("Bombay (hh / Oh)", "Others");

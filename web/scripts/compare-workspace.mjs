@@ -92,6 +92,11 @@ compare(
     // Save on every profile page, and the language picker
     // One saved assessment per previous institute
     "function collect(",
+    // Hide database ids beside names; default 10th / 12th / UG education rows
+    "function mvId(",
+    "function mvRef(",
+    "function mvEduDefaults(",
+    "function fit(",
     "function keep(",
     "function langOpen(",
     "function monthly(",
