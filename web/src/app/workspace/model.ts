@@ -210,6 +210,15 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
   }
   for (const k of ["learningProgress", "basicProgress"])
     if (profile?.[k]) s[k] = profile[k];
+  // A contact the student adds on the drive card is saved to the profile in this same request (below), so it
+  // counts as theirs here too, unless the profile is locked.
+  const mine = (...keys: string[]) =>
+    keys.flatMap((k) => [
+      s[k],
+      ...(!s.locked && profile?.id === id && typeof profile[k] === "string"
+        ? [profile[k]]
+        : []),
+    ]).filter(Boolean);
   for (const drive of current.sharedDrives) {
     const r = input.sharedDrives?.find((x: Row) => x.id === drive.id)
       ?.responses?.[id];
@@ -236,8 +245,8 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
       r.value === "Interested" &&
       r.email &&
       r.mobile &&
-      [s.Email, s["Alternate email"]].includes(r.email) &&
-      [s.Mobile, s["Alternate mobile"]].includes(r.mobile)
+      mine("Email", "Alternate email").includes(r.email) &&
+      mine("Mobile", "Alternate mobile").includes(r.mobile)
     ) {
       const resume = current.portalItems.find(
         (x: Row) => x.kind === "Resume" && x.file && x.id === r.resumeId,
@@ -249,10 +258,17 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
           mobile: r.mobile,
           // The other number: the one on the profile, else a second number typed on the drive card.
           mobile2:
-            [s.Mobile, s["Alternate mobile"]].find(
+            mine("Mobile", "Alternate mobile").find(
               (v: unknown) => v && v !== r.mobile,
-            ) || (/^\d{10}$/.test(String(r.mobile2 || "")) ? r.mobile2 : ""),
+            ) || (/^[6-9]\d{9}$/.test(String(r.mobile2 || "")) ? r.mobile2 : ""),
           email: r.email,
+          email2:
+            mine("Email", "Alternate email").find(
+              (v: unknown) => v && v !== r.email,
+            ) ||
+            (/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(String(r.email2 || ""))
+              ? String(r.email2).slice(0, 120)
+              : ""),
           resumeId: resume.id,
           resumeName: resume.filename,
         };

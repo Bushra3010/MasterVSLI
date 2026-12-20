@@ -700,7 +700,7 @@ function mvSyncReferral(){for(const x of D.portalItems.filter(x=>x.kind==='Refer
 {const old=erSubmit;erSubmit=async function(k,f){await old(k,f);if(k==='Referral'){mvSyncReferral();save('Referral lead synchronization');draw()}}}
 function mvCollegeData(){let m=new Map();for(const s of D.students){for(const e of s.education||[]){if(!/^(UG|PG|PhD)$/i.test(e.Level)||!e.Institute)continue;let k=mvKey(e.Institute),c=m.get(k)||{name:e.Institute,location:e.Location,state:e.State,students:[],contacts:[]};m.set(k,c);c.students.push({s,e});for(const r of [...(s.references||[]),...(D.collegeMaster||[])]){if(mvKey(r.Institute)!==k||!r.Faculty&&!r.Name)continue;let key=[mvKey(r.Department),mvKey(r.Designation),norm(r.Mobile)||mvKey(r.Email)||mvKey(r.Faculty||r.Name)].join('|');if(!c.contacts.some(x=>x.key===key))c.contacts.push({...r,key})}}}return [...m.values()]}
 function mvPlaced(s){return D.mvPlacementReports.find(r=>r.sid===s.id&&r.Status==='Approved')}
-function mvCollegeView(i){if(!office())return;let c=mvCollegeData()[i];if(!c)return;let rows=c.students.map(({s,e})=>[E(e['Registration number']),B(s.Name,`sid='${s.id}';page='Student';tab='360 Summary';draw()`),E(e.Degree),E(e.Branch),E(e['Passing year']),E(s.Joining),E(s.Course),E(s['Career gap']),E(mvPlaced(s)?'Placed':s['Placement status']),E(mvPlaced(s)?.Company||''),E(mvPlaced(s)?.['Placement date']||'')]);let k=mvKey(c.name);$('mvCollegeDetail').innerHTML=panel(E(c.name),grid(['Registration no.','Student','Degree','Branch','Passed out','Joined','Training','Career gap','Placement status','Company','Placed date'],rows))+panel('Management / TPO / HOD / faculty',grid(['Department','Designation','Name','Mobile','Email'],c.contacts.map(r=>[r.Department,r.Designation,r.Faculty||r.Name,r.Mobile,r.Email].map(E))))+panel('College outreach',`<textarea id=mvCollegeNote rows=3 style="width:100%" placeholder="Seminar, MoU, visit, follow-up notes">${E(D.mvCollegeOutreach[k]||'')}</textarea>`+B('Save outreach notes',`mvCollegeNoteSave(${i})`))+panel('Placement publicity tasks (consent required)',grid(['Student','Company','Placement date','Action'],c.students.filter(({s})=>mvPlaced(s)).map(({s})=>[E(s.Name),E(mvPlaced(s).Company),E(mvPlaced(s)['Placement date']),E(mvPlaced(s).Consent==='Yes'?'Share approved poster / video with college':'Obtain student consent first')])));}
+function mvCollegeView(i){if(!office())return;let c=mvCollegeData()[i];if(!c)return;let rows=c.students.map(({s,e})=>[E(e['Registration number']),B(s.Name,`sid='${s.id}';page='Student';tab='360 Summary';draw()`),E(e.Degree),E(e.Branch),E(e['Passing year']),E(s.Joining),E(s.Course),E(s['Career gap']),E(mvPlaced(s)?'Placed':s['Placement status']),E(mvPlaced(s)?.Company||''),E(mvPlaced(s)?.['Placement date']||'')]);let k=mvKey(c.name);$('mvCollegeDetail').innerHTML=panel(E(c.name),grid(['Registration no.','Student','Degree','Branch / Department','Passed out','Joined','Training','Career gap','Placement status','Company','Placed date'],rows))+panel('Management / TPO / HOD / faculty',grid(['Branch / Department','Designation','Name','Mobile','Email'],c.contacts.map(r=>[r.Department,r.Designation,r.Faculty||r.Name,r.Mobile,r.Email].map(E))))+panel('College outreach',`<textarea id=mvCollegeNote rows=3 style="width:100%" placeholder="Seminar, MoU, visit, follow-up notes">${E(D.mvCollegeOutreach[k]||'')}</textarea>`+B('Save outreach notes',`mvCollegeNoteSave(${i})`))+panel('Placement publicity tasks (consent required)',grid(['Student','Company','Placement date','Action'],c.students.filter(({s})=>mvPlaced(s)).map(({s})=>[E(s.Name),E(mvPlaced(s).Company),E(mvPlaced(s)['Placement date']),E(mvPlaced(s).Consent==='Yes'?'Share approved poster / video with college':'Obtain student consent first')])));}
 function mvCollegeNoteSave(i){if(!office())return;let c=mvCollegeData()[i];D.mvCollegeOutreach[mvKey(c.name)]=$('mvCollegeNote').value;save('College outreach updated')}
 function mvCollegePanel(){return panel('Student-linked college database',grid(['College','Location','Branches','Students','Verified placed','Contacts'],mvCollegeData().map((c,i)=>[B(c.name,`mvCollegeView(${i})`),E(c.location),E([...new Set(c.students.map(x=>x.e.Branch))].join(', ')),E(new Set(c.students.map(x=>x.s.id)).size),E(new Set(c.students.filter(x=>mvPlaced(x.s)).map(x=>x.s.id)).size),E(c.contacts.length)])))+'<div id=mvCollegeDetail></div>'}
 const mvPlaceFields=['Company','Designation','Company location','Placement date','Joining date','HR name','HR designation','HR mobile','HR email','HR LinkedIn','CTC','Placement source'];
@@ -1008,10 +1008,12 @@ draw()})();</script>
 // College contacts take Institute and Department from the student's own education row of the same level,
 // so the branch is typed once. The contact then feeds the college directory as before.
 function mvRefFill(s,was){if(!s?.references||!s.education)return false;let changed=false;
- for(const r of s.references){const e=s.education.find(x=>x.Level&&x.Level===r.Level);if(!e)continue;
+ // "B.Tech / B.E" and "UG" are the same level, as are "M.Tech" and "PG".
+ const kind=l=>{l=String(l||'').trim().toLowerCase();return /^(ug|b\.?\s?tech|b\.?\s?e\b|b\.?\s?sc|bca|bachelor|degree)/.test(l)?'ug':/^(pg|m\.?\s?tech|m\.?\s?e\b|m\.?\s?sc|mca|mba|master)/.test(l)?'pg':/^(12|puc|inter)/.test(l)?'12':/^10/.test(l)?'10':l};
+ for(const r of s.references){const e=s.education.find(x=>x.Level&&kind(x.Level)===kind(r.Level));if(!e)continue;
   const blank=!r.Faculty&&!r.Mobile&&!r.Email;
   for(const [to,from] of [['Department','Branch'],['Institute','Institute']]){const v=String(e[from]||'').trim();if(!v||r[to]===v)continue;
-   const old=was&&was.level===r.Level&&was.key===from?was.value:null;
+   const old=was&&kind(was.level)===kind(r.Level)&&was.key===from?was.value:null;
    if(!r[to]||r[to]===old||(to==='Department'&&blank&&r[to]==='ECE')){r[to]=v;changed=true}}}
  return changed}
 const edit=cellEdit;cellEdit=function(key,i,k,v){const row=key==='education'?student()?.[key]?.[i]:null,was=row&&['Branch','Institute','Level'].includes(k)?{level:row.Level,key:k,value:row[k]}:null;
@@ -1079,39 +1081,72 @@ function mvXlsx(sheet,rows,widths){const enc=new TextEncoder(),x=v=>String(v??''
  return [...parts,...dir,new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(count),...u16(count),...u32(size),...u32(at),...u16(0)])]}
 // One row per interested student of a placement drive, as the sheet sent to the company's HR.
 function mvDriveSheet(d,students,items){const when=v=>{const t=new Date(v);return isNaN(t)?'':t.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\b(am|pm)\b/,m=>m.toUpperCase())};
- const head=['S.No','Student name','Enrolment no.','Primary mobile','Secondary mobile','Preferred number','Email','Alternate email','Course','UG college','Branch','Passing year','Percentage / CGPA','Resume file','Marked interested on'];head.style=1;
+ const head=['S.No','Student name','Enrolment no.','Primary mobile','Alternate mobile','Preferred mobile','Primary email','Alternate email','Preferred email','Course','UG college','Branch / Department','Passing year','Percentage / CGPA','Resume file','Marked interested on'];head.style=1;
  const title=[(d.Company||'')+' · '+(d.Designation||'')+' · Interested students'];title.style=2;
  const info=['Interview date: '+(d['Interview date']||'—')+'   ·   Location: '+(d.Location||'—')+'   ·   Generated: '+when(Date.now())];
  const list=Object.entries(d.responses||{}).filter(([,r])=>r?.value==='Interested').sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
- const body=list.map(([id,r],i)=>{const s=students.find(x=>x.id===id)||{},ug=(s.education||[]).find(e=>e.Level==='UG')||{},other=[s.Mobile,s['Alternate mobile'],r.mobile2].find(v=>v&&v!==r.mobile)||'';
-  const first=s.Mobile||r.mobile||'',second=[s['Alternate mobile'],r.mobile2,r.mobile,other].find(v=>v&&v!==first)||'';
-  const row=[i+1,s.Name||'',s.Enrolment||'',first,second,r.mobile||first,r.email||s.Email||'',[s.Email,s['Alternate email']].find(v=>v&&v!==(r.email||s.Email))||'',s.Course||'',ug.Institute||'',ug.Branch||'',ug['Passing year']||'',ug['Percentage / CGPA']||'',r.resumeName||items.find(x=>x.id===r.resumeId)?.filename||'',when(r.at)];row.style=3;return row});
- return {rows:[title,info,[],head,...body],widths:[6,24,16,16,16,16,30,30,26,34,12,13,16,32,24],count:body.length}}
+ const ug=s=>(s.education||[]).find(e=>/^(ug|b\.?\s?tech|b\.?\s?e\b|bachelor|degree)/i.test(String(e.Level||'')))||{};
+ const body=list.map(([id,r],i)=>{const s=students.find(x=>x.id===id)||{},u=ug(s);
+  const m1=s.Mobile||r.mobile||'',m2=[s['Alternate mobile'],r.mobile2,r.mobile].find(v=>v&&v!==m1)||'',e1=s.Email||r.email||'',e2=[s['Alternate email'],r.email2,r.email].find(v=>v&&v!==e1)||'';
+  const row=[i+1,s.Name||'',s.Enrolment||'',m1,m2,r.mobile||m1,e1,e2,r.email||e1,s.Course||'',u.Institute||'',u.Branch||'',u['Passing year']||'',u['Percentage / CGPA']||'',r.resumeName||items.find(x=>x.id===r.resumeId)?.filename||'',when(r.at)];row.style=3;return row});
+ return {rows:[title,info,[],head,...body],widths:[6,24,16,16,16,16,30,30,30,26,34,18,13,16,32,24],count:body.length}}
 /*mvXlsx:end*/
 (()=>{
 // Company drive: both mobile numbers go to the employer, the resume can be added from the card, and the
 // office downloads the interested students as an Excel sheet.
-const choices=wfChoices;wfChoices=function(d){const s=student();let h=choices(d),cut=h.indexOf('<div class="drive-choice"><strong>Email');if(cut<0)return h;
- let mobile=h.slice(0,cut).replace(' · Alternate</span>',' · Secondary</span>');
- if(!s['Alternate mobile'])mobile+='<div class="drive-choice"><strong>Secondary mobile</strong><div><input class="mvDrive2" name="Mobile2" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="Second number, 10 digits" aria-label="Secondary mobile"></div></div>';
- return (mobile+h.slice(cut)).replace('<p>Upload a resume in Resume Library before applying.</p>','<p class="mvDriveNoResume">No resume uploaded yet. '+B('Upload resume now','mvGoResume()')+' then come back and mark Interested.</p>')};
+// The student picks which mobile and which email HR should use first (primary or alternate) and which of
+// the uploaded resumes to send. An alternate typed here is saved to the profile as well, unless it is locked.
+const choices=wfChoices;wfChoices=function(d){const s=student(),r=d.responses[sid]||{};let h=choices(d);
+ const from=h.indexOf('<div class="drive-choice"><strong>Mobile'),to=h.indexOf('<div class="drive-choice"><strong>Resume');if(from<0||to<0)return h;
+ const contact=(name,key,altKey,type,hint,rule)=>{const p=s[key]||'',alt=s[altKey]||'',sel=r[name.toLowerCase()]||p;
+  const opt=(v,label)=>'<div class="drive-option"><label class="drive-chip"><input type="radio" name="'+name+'" value="'+E(v)+'" '+(v===sel?'checked':'')+' required><span>'+E(label)+'</span></label></div>';
+  const typed='<div class="drive-option mvAltRow"><label class="drive-chip mvAltPick"><input type="radio" name="'+name+'" value="__alt" required><span>Alternate</span></label><input class="mvDriveAlt" name="'+name+'Alt" type="'+type+'" '+rule+' placeholder="'+hint+'" aria-label="Alternate '+name.toLowerCase()+'"></div>';
+  return '<div class="drive-choice"><strong>'+name+' <small>· choose one for HR</small></strong><div>'+(p?opt(p,p+' · Primary'):'')+(alt&&alt!==p?opt(alt,alt+' · Alternate'):typed)+'</div></div>'};
+ const pick=contact('Mobile','Mobile','Alternate mobile','tel','Alternate mobile, 10 digits','inputmode="numeric" maxlength="10"')+contact('Email','Email','Alternate email','email','Alternate email','maxlength="120"');
+ return (h.slice(0,from)+pick+h.slice(to)).replace('<strong>Resume</strong>','<strong>Resume <small>· choose which to send</small></strong>').replace('<p>Upload a resume in Resume Library before applying.</p>','<p class="mvDriveNoResume">No resume uploaded yet. '+B('Upload resume now','mvGoResume()')+' then come back and mark Interested.</p>')};
 window.mvGoResume=()=>{if($('dlg')?.open)$('dlg').close();[...$('side').querySelectorAll('button')].find(b=>/^Resume Library$/.test(b.textContent.trim()))?.click()};
-const confirmDrive=wfConfirm;wfConfirm=function(i,f){const s=student(),second=String(f.elements.Mobile2?.value||'').trim();
- if(second&&(!/^[0-9]{10}$/.test(second)||second===s.Mobile))return alert('Enter a different 10-digit secondary mobile number');
+document.addEventListener('input',e=>{if(e.target.classList?.contains('mvDriveAlt')&&e.target.value.trim()){const r=e.target.closest('.mvAltRow')?.querySelector('input[type=radio]');if(r)r.checked=true}});
+const confirmDrive=wfConfirm;wfConfirm=function(i,f){const s=student(),form=new FormData(f);
+ const take=(name,key,altKey,test,what)=>{const typed=String(f.elements[name+'Alt']?.value||'').trim(),chosen=form.get(name);
+  if(typed&&(!test.test(typed)||typed.toLowerCase()===String(s[key]||'').toLowerCase()))return {err:'Enter a different, valid alternate '+what};
+  if(chosen==='__alt'&&!typed)return {err:'Type the alternate '+what+', or choose the primary one'};
+  if(chosen==='__alt'&&s.locked)return {err:'Your profile is locked, so a new '+what+' cannot be the one HR uses first. Choose the primary one; the alternate is still sent to HR.'};
+  return {typed,altKey,radio:chosen==='__alt'?f.querySelector('input[name="'+name+'"][value="__alt"]'):null}};
+ const m=take('Mobile','Mobile','Alternate mobile',/^[6-9][0-9]{9}$/,'mobile number (10 digits)'),e=take('Email','Email','Alternate email',/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,'email');
+ if(m.err||e.err)return alert(m.err||e.err);
+ for(const x of [m,e])if(x.typed){if(!s.locked)s[x.altKey]=x.typed;if(x.radio)x.radio.value=x.typed}
  confirmDrive(i,f);const r=D.sharedDrives.find(x=>x.id===i)?.responses[sid];if(r?.value!=='Interested')return;
- const other=[s.Mobile,s['Alternate mobile'],second].find(v=>v&&v!==r.mobile)||'';if(r.mobile2===other)return;r.mobile2=other;
- if(second&&!s['Alternate mobile']&&!s.locked)s['Alternate mobile']=second;save('Drive response');draw()};
-window.mvDriveExcel=i=>{if(!office())return;const d=D.sharedDrives.find(x=>x.id===i);if(!d)return;const sheet=mvDriveSheet(d,D.students,D.portalItems);
- if(!sheet.count)return alert('No student has marked Interested for this drive yet.');
+ r.mobile2=[s.Mobile,s['Alternate mobile'],m.typed].find(v=>v&&v!==r.mobile)||'';r.email2=[s.Email,s['Alternate email'],e.typed].find(v=>v&&v!==r.email)||'';
+ save('Drive response');draw();mvMyHR(i)};
+// The student sees exactly what goes to the company's HR, and can download it as the same Excel sheet.
+function mvSheetFile(d,name){const sheet=mvDriveSheet(d,D.students,D.portalItems);if(!sheet.count)return alert('No student has marked Interested for this drive yet.');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(mvXlsx('Interested students',sheet.rows,sheet.widths),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
- a.download=(String(d.Company||'Drive')+'-'+String(d.Designation||'')+'-interested-'+today()).replace(/[^A-Za-z0-9._-]+/g,'-')+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+ a.download=(String(d.Company||'Drive')+'-'+String(d.Designation||'')+'-'+name+'-'+today()).replace(/[^A-Za-z0-9._-]+/g,'-')+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+const mine=i=>{const d=D.sharedDrives.find(x=>x.id===i),r=d?.responses?.[sid];return r?.value==='Interested'?{...d,responses:{[sid]:r}}:null};
+window.mvMyHRExcel=i=>{const d=mine(i);if(d)mvSheetFile(d,'my-details-sent-to-HR')};
+window.mvMyHR=i=>{const d=mine(i),el=document.getElementById('wfApplication');if(!d||!el)return;const sheet=mvDriveSheet(d,D.students,D.portalItems),head=sheet.rows[3],row=sheet.rows[4]||[],id=String(i).replace(/[^\w-]/g,'');
+ const r=d.responses[sid],file=D.portalItems.find(x=>x.id===r.resumeId&&x.file);
+ el.innerHTML='<h3>'+E(d.Company)+' · '+E(d.Designation)+' · your details sent to HR</h3><p class="mvHRNote">This is the row HR receives in the company Excel sheet. To change it, withdraw before the deadline and apply again.</p>'
+  +'<table class="mvHRView"><tbody>'+head.slice(1).map((h,j)=>'<tr><th>'+E(h)+'</th><td>'+(h==='Resume file'&&file?'<a download="'+E(file.filename)+'" href="'+E(file.file)+'">'+E(row[j+1])+'</a>':E(row[j+1]||'—'))+'</td></tr>').join('')+'</tbody></table>'
+  +'<p><button type="button" class="primary" onclick="mvMyHRExcel(\''+id+'\')">Download as Excel</button> <button type="button" onclick="this.closest(\'section\').hidden=true">Close</button></p>';
+ el.hidden=false;el.scrollIntoView({block:'nearest'})};
+const actions=wfStudentActions;wfStudentActions=function(d){const h=actions(d);return d.responses[sid]?.value==='Interested'?h+' <button type="button" class="mvHRBtn" onclick="mvMyHR(\''+String(d.id).replace(/[^\w-]/g,'')+'\')">View details sent to HR</button>':h};
+window.mvDriveExcel=i=>{if(!office())return;const d=D.sharedDrives.find(x=>x.id===i);if(d)mvSheetFile(d,'interested')};
 const responses=wfResponses;wfResponses=function(i){responses(i);const dlg=$('inlineEditor')||$('dlg'),first=[...(dlg?.querySelectorAll('button')||[])].find(b=>/^Copy interested/.test(b.textContent.trim()));if(!office()||!first||dlg.querySelector('.mvDriveXl'))return;
  const d=D.sharedDrives.find(x=>x.id===i),n=Object.values(d?.responses||{}).filter(r=>r?.value==='Interested').length;
  first.insertAdjacentHTML('afterend',' <button type="button" class="primary mvDriveXl" onclick="mvDriveExcel(\''+String(i).replace(/[^\w-]/g,'')+'\')">Download Excel · '+n+' interested</button>');
- const head=[...dlg.querySelectorAll('th')].find(t=>/^Selected mobile/.test(t.textContent.trim()));if(head?.firstChild?.nodeType===3)head.firstChild.nodeValue=head.firstChild.nodeValue.replace('Selected mobile','Mobile (primary · secondary)');
- const col=head?head.cellIndex:-1,keys=Object.keys(d.responses);if(col>=0)[...head.closest('table').tBodies[0].rows].forEach((row,j)=>{const r=d.responses[keys[j]];if(r?.mobile2&&row.cells[col])row.cells[col].textContent=r.mobile+' · '+r.mobile2})};
+ const head=[...dlg.querySelectorAll('th')].find(t=>/^Selected mobile/.test(t.textContent.trim()));if(head?.firstChild?.nodeType===3)head.firstChild.nodeValue=head.firstChild.nodeValue.replace('Selected mobile','Mobile (preferred · other)');
+ const col=head?head.cellIndex:-1,keys=Object.keys(d.responses);if(col>=0)[...head.closest('table').tBodies[0].rows].forEach((row,j)=>{const r=d.responses[keys[j]];if(r?.mobile2&&row.cells[col])row.cells[col].textContent=r.mobile+' · '+r.mobile2;if(r?.email2&&row.cells[col+1])row.cells[col+1].textContent=r.email+' · '+r.email2})};
 })();</script>
-<style>.mvDrive2{width:100%;box-sizing:border-box}.mvDriveNoResume{color:#8a4b00}.mvDriveXl{margin:0 0 8px 6px}</style>
+<style>.mvAltRow{display:flex;gap:4px;align-items:center}.mvAltRow .mvAltPick{flex:0 0 auto}.mvDriveAlt{flex:1;min-width:0;box-sizing:border-box}.drive-choice small{font-weight:400;color:#64748b}.mvHRView{border-collapse:collapse;width:100%;max-width:760px;margin:6px 0}.mvHRView th,.mvHRView td{border:1px solid #c4d1e0;padding:5px 8px;text-align:left;font-size:13px}.mvHRView th{background:#eef3f8;width:34%}.mvHRNote{margin:0 0 4px;color:#475569}.wf-drive-grid td:last-child .mvHRBtn{white-space:nowrap;width:auto!important;padding:2px 8px!important}.mvDriveNoResume{color:#8a4b00}.mvDriveXl{margin:0 0 8px 6px}</style>
+<script>(()=>{
+// One name for the same thing: the student's branch in Education and the department of a college contact
+// are both shown as "Branch / Department". Only the heading changes; saved data keeps its keys.
+const NAME='Branch / Department',label=n=>{for(const t of n.childNodes)if(t.nodeType===3&&/^(Branch|Department)$/.test(t.nodeValue.trim())){t.nodeValue=t.nodeValue.replace(/Branch|Department/,NAME);return}};
+const before=draw;draw=function(){before();const m=$('main');if(!m)return;
+ for(const table of m.querySelectorAll('table')){const heads=[...table.querySelectorAll('th')];if(!heads.some(h=>/^Institute\b/.test(h.textContent.trim())))continue;heads.forEach(label)}
+ for(const l of m.querySelectorAll('#wholePersonal label, form label'))if(l.closest('section')?.querySelector('h3')&&/Education|college contacts|Academic references/i.test(l.closest('section').querySelector('h3').textContent))label(l)};
+draw()})();</script>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.

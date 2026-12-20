@@ -43,8 +43,10 @@ compare(
     '<input type=text placeholder="Other language" aria-label="Other language">',
     // Current address: same as permanent, PG / hostel, or other
     `<input type="radio" class="mvAddrOpt" name="mvCurrentAddress" value="\${v}" \${locked?'disabled':''}>`,
-    // Company drive: a second mobile number for the employer when the profile has only one.
-    '<input class="mvDrive2" name="Mobile2" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="Second number, 10 digits" aria-label="Secondary mobile">',
+    // Company drive: primary or alternate mobile and email for HR; an alternate can be typed on the card.
+    `<input type="radio" name="'+name+'" value="'+E(v)+'" '+(v===sel?'checked':'')+' required>`,
+    `<input type="radio" name="'+name+'" value="__alt" required>`,
+    `<input class="mvDriveAlt" name="'+name+'Alt" type="'+type+'" '+rule+' placeholder="'+hint+'" aria-label="Alternate '+name.toLowerCase()+'">`,
     // Attendance in the client's IN / OUT format: month, date and present / not present filters.
     `<input type=date value="'+E(day)+'" max="'+today()+'" onchange="mvAttDay=this.value;draw()">`,
     `<input type=month value="'+E(month)+'" max="'+today().slice(0,7)+'" onchange="mvAttMonth=this.value;draw()">`,
@@ -115,6 +117,7 @@ compare(
     "function mvCanExtend(",
     "function mvXlsx(",
     "function mvDriveSheet(",
+    "function mvSheetFile(",
     "function keep(",
     "function langOpen(",
     "function monthly(",
