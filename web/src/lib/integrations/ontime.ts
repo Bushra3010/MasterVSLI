@@ -41,12 +41,13 @@ export function ontimePunches(data: Row[]): Punch[] {
     const code = field(r, "Card_Number", "card_number", "EMP_ID", "emp_id");
     if (!code) continue;
     const device = `ONTIME-${field(r, "Device_Code", "device_code") || "1"}`;
+    const name = field(r, "Employee_Name", "employee_name", "NAME", "Name") || undefined;
     const raw = ontimeTime(field(r, "Punch_Date", "punch_date", "Punch_Time"));
-    if (raw) { out.push({ device_id: device, user_code: code, timestamp: raw }); continue; }
+    if (raw) { out.push({ device_id: device, user_code: code, timestamp: raw, name }); continue; }
     const tin = ontimeTime(field(r, "In_Time", "in_time"));
     const tout = ontimeTime(field(r, "Out_Time", "out_time"));
-    if (tin) out.push({ device_id: device, user_code: code, timestamp: tin });
-    if (tout && tout !== tin) out.push({ device_id: device, user_code: code, timestamp: tout });
+    if (tin) out.push({ device_id: device, user_code: code, timestamp: tin, name });
+    if (tout && tout !== tin) out.push({ device_id: device, user_code: code, timestamp: tout, name });
   }
   return out;
 }

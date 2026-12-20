@@ -28,11 +28,12 @@ function punches(rows) {
   for (const r of rows) {
     const code = field(r, "Card_Number", "EMP_ID"); if (!code) continue;
     const device_id = `ONTIME-${field(r, "Device_Code") || "1"}`;
+    const name = field(r, "Employee_Name", "NAME") || undefined;
     const raw = time(field(r, "Punch_Date", "Punch_Time"));
-    if (raw) { out.push({ device_id, user_code: code, timestamp: raw }); continue; }
+    if (raw) { out.push({ device_id, user_code: code, timestamp: raw, name }); continue; }
     const a = time(field(r, "In_Time")), b = time(field(r, "Out_Time"));
-    if (a) out.push({ device_id, user_code: code, timestamp: a });
-    if (b && b !== a) out.push({ device_id, user_code: code, timestamp: b });
+    if (a) out.push({ device_id, user_code: code, timestamp: a, name });
+    if (b && b !== a) out.push({ device_id, user_code: code, timestamp: b, name });
   }
   return out;
 }

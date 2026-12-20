@@ -14,6 +14,7 @@ const Punch = z.object({
   user_code: z.string(),
   timestamp: z.string(),
   direction: z.enum(["in", "out"]).optional(),
+  name: z.string().max(120).optional(),
 });
 const Body = z.object({ punches: z.array(Punch).min(1).max(500) });
 

@@ -25,13 +25,13 @@ const raw = { STATUS: "true", Data: [{ card_number: "2", NAME: "Abhishek Kumar",
 const processed = { STATUS: "true", Data: [{ "Transaction_ID ": 1, Attendance_Date: "2023-07-01T00:00:00", EMP_ID: "2", Card_Number: "2", Employee_Name: "Abhishek Kumar", In_Time: "2023-07-01T10:00:00", Out_Time: "2023-07-01T18:35:00", Device_Code: "1", PreviousDay: "0" }] };
 
 test("raw punch format gives one punch at India time", () => {
-  assert.deepEqual(ontimePunches(raw.Data), [{ device_id: "ONTIME-1", user_code: "2", timestamp: "2022-11-03T04:45:00.000Z" }]);
+  assert.deepEqual(ontimePunches(raw.Data), [{ device_id: "ONTIME-1", user_code: "2", timestamp: "2022-11-03T04:45:00.000Z", name: "Abhishek Kumar" }]);
 });
 
 test("In / Out format gives an in punch and an out punch", () => {
   assert.deepEqual(ontimePunches(processed.Data), [
-    { device_id: "ONTIME-1", user_code: "2", timestamp: "2023-07-01T04:30:00.000Z" },
-    { device_id: "ONTIME-1", user_code: "2", timestamp: "2023-07-01T13:05:00.000Z" },
+    { device_id: "ONTIME-1", user_code: "2", timestamp: "2023-07-01T04:30:00.000Z", name: "Abhishek Kumar" },
+    { device_id: "ONTIME-1", user_code: "2", timestamp: "2023-07-01T13:05:00.000Z", name: "Abhishek Kumar" },
   ]);
 });
 

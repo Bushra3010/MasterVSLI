@@ -130,7 +130,10 @@ export type LabPcReport = {
   at: string; pc: string; log_found?: boolean; system?: string; teamviewer_id?: string; sessions: number; saved: number; blocked: number;
   unknown: { id: string; name: string; last: string; count: number }[];
   recent: { student_id: string; name: string; start: string; end: string }[];
+  /** Every TeamViewer ID that connected to this PC in the last 30 days, linked to a student or not. */
+  ids?: LabId[];
 };
+export type LabId = { id: string; name: string; first: string; last: string; count: number; minutes: number; student_id: string | null };
 const REPORTS = "settings/lab-pcs";
 const reportPath = (code: string) => `${REPORTS}/${code.replace(/[^A-Za-z0-9_-]/g, "_").toUpperCase()}.json`;
 
@@ -176,15 +179,25 @@ export async function recordLabLog(db: Store, pc: { name: string; log_found?: bo
   const rows: Session[] = [];
   const seen = new Set<string>();
   const unknown = new Map<string, { id: string; name: string; last: string; count: number }>();
+  const ids = new Map<string, LabId>();
+  const listSince = Date.now() - 30 * 864e5;
   let sessions = 0;
   for (const l of lines) {
     const start = labTime(l.start, offset), end = labTime(l.end, offset) || start;
-    if (!start || Date.parse(start) < since || !digits(l.remote_id)) continue;
+    if (!start || Date.parse(start) < listSince || !digits(l.remote_id)) continue;
     const signature = [digits(l.remote_id), start, end].join("|");
     if (seen.has(signature)) continue;
     seen.add(signature);
-    sessions++;
     const id = match(l.remote_id, l.remote_name);
+    // The full list of who connected (30 days), kept whether or not the ID belongs to a student.
+    const k = digits(l.remote_id), was = ids.get(k);
+    ids.set(k, {
+      id: k, name: (l.remote_name ?? "").trim() || was?.name || "", student_id: id ?? was?.student_id ?? null,
+      first: !was || start < was.first ? start : was.first, last: !was || start > was.last ? start : was.last,
+      count: (was?.count ?? 0) + 1, minutes: (was?.minutes ?? 0) + (end > start ? minutes(start, end) : 0),
+    });
+    if (Date.parse(start) < since) continue;
+    sessions++;
     if (!id) {
       const k = digits(l.remote_id), u = unknown.get(k);
       unknown.set(k, { id: k, name: (l.remote_name ?? "").trim() || u?.name || "", last: !u || start > u.last ? start : u.last, count: (u?.count ?? 0) + 1 });
@@ -194,7 +207,7 @@ export async function recordLabLog(db: Store, pc: { name: string; log_found?: bo
   }
   const result = await save(db, "teamviewer", rows);
   const recent = [...rows].sort((a, b) => b.in.localeCompare(a.in)).slice(0, 10).map((r) => ({ student_id: r.student_id, name: nameOf(r.student_id), start: r.in, end: r.out }));
-  const report: LabPcReport = { at: new Date().toISOString(), pc: pc.name, log_found: pc.log_found, system: sys?.code, teamviewer_id: tvId || undefined, sessions, ...result, unknown: [...unknown.values()], recent };
+  const report: LabPcReport = { at: new Date().toISOString(), pc: pc.name, log_found: pc.log_found, system: sys?.code, teamviewer_id: tvId || undefined, sessions, ...result, unknown: [...unknown.values()], recent, ids: [...ids.values()].sort((a, b) => b.last.localeCompare(a.last)).slice(0, 1000) };
   await putFile(reportPath(ref), new File([JSON.stringify(report)], "report.json", { type: "application/json" }), { upsert: true });
   return { system: sys?.code ?? null, ...report };
 }
@@ -212,7 +225,37 @@ export async function labPcReports(codes: string[]) {
 }
 
 // ---------------------------------------------------------------- Biometric
-export type Punch = { device_id: string; user_code: string; timestamp: string };
+export type Punch = { device_id: string; user_code: string; timestamp: string; name?: string };
+/** Every punch is kept for 30 days in a per-day log, so the office can see all card numbers, linked or not. */
+export type PunchLogEntry = { code: string; name: string; at: string; device: string; student_id: string | null };
+const PUNCH_LOG = "settings/punch-log";
+async function logPunches(punches: Punch[], match: (code: string) => string | null) {
+  const byDay = new Map<string, Punch[]>();
+  for (const p of punches) if (p.user_code && p.timestamp) byDay.set(istDate(p.timestamp), [...(byDay.get(istDate(p.timestamp)) ?? []), p]);
+  for (const [day, list] of byDay) {
+    const path = `${PUNCH_LOG}/${day}.json`;
+    let old: PunchLogEntry[] = [];
+    try { const f = await readFile(path); if (f) old = JSON.parse(new TextDecoder().decode(f.bytes)); } catch { old = []; }
+    const keyOf = (e: { code: string; at: string }) => lc(e.code) + "|" + e.at;
+    const all = new Map(old.map((e) => [keyOf(e), e]));
+    for (const p of list) {
+      const e: PunchLogEntry = { code: p.user_code.trim(), name: (p.name ?? "").trim(), at: p.timestamp, device: p.device_id, student_id: match(p.user_code) };
+      const was = all.get(keyOf(e));
+      all.set(keyOf(e), { ...e, name: e.name || was?.name || "" });
+    }
+    const rows = [...all.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-5000);
+    await putFile(path, new File([JSON.stringify(rows)], "punches.json", { type: "application/json" }), { upsert: true });
+  }
+}
+/** Punches of the last `days` days (India dates), from the per-day log. */
+export async function punchLog(days = 7) {
+  const out: PunchLogEntry[] = [];
+  const dates = Array.from({ length: Math.max(1, Math.min(31, days)) }, (_, i) => istDate(Date.now() - i * 864e5));
+  await Promise.all(dates.map(async (d) => {
+    try { const f = await readFile(`${PUNCH_LOG}/${d}.json`); if (f) out.push(...(JSON.parse(new TextDecoder().decode(f.bytes)) as PunchLogEntry[])); } catch { /* no punches that day */ }
+  }));
+  return out;
+}
 /** Finds the student for a device user code: their biometric ID under Access, enrolment no., or the enrolment no.'s digits. */
 export async function biometricMatcher(db: Store) {
   const [students, access] = await Promise.all([db.select<Student>("students"), db.select<AccessRow>("student_access", { eq: { channel: "biometric" } })]);
@@ -225,6 +268,7 @@ export async function biometricMatcher(db: Store) {
 /** First punch of the day is check-in; the last one is check-out. */
 export async function recordPunches(db: Store, repo: Repo, punches: Punch[]) {
   const match = await biometricMatcher(db);
+  await logPunches(punches, match).catch(() => null);
   const rows: Session[] = [];
   const unknown: string[] = [];
   for (const p of punches) {

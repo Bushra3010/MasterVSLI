@@ -62,7 +62,7 @@ export default async function Integrations() {
   const healthy = auto && !("error" in auto) && recent(auto.at);
   return <>
     <PageHeader title="Integration Dashboard" subtitle="Attendance imports and lab activity · All times in India"
-      actions={<><Link className="btn-primary" href="/attendance/live">Live Attendance Report</Link><a className="btn-ghost bg-white" href="/integrations">Refresh status</a></>} />
+      actions={<><Link className="btn-primary" href="/attendance/live">Live Attendance Report</Link><Link className="btn-ghost bg-white" href="/integrations/ids">All connected IDs</Link><a className="btn-ghost bg-white" href="/integrations">Refresh status</a></>} />
     <div className="space-y-4 text-xs leading-6 text-slate-700">
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Zoom · Automatic attendance" actions={<Badge tone={healthy && ready ? "green" : "amber"}>
@@ -73,6 +73,7 @@ export default async function Integrations() {
           <div className="flex flex-wrap gap-4">
             <Link className="underline" href="/attendance">View attendance</Link>
             <Link className="underline" href="/student-desk?tab=zoom&view=import">Review unlinked Zoom participants</Link>
+            <Link className="underline" href="/integrations/ids?tab=zoom">All Zoom IDs</Link>
           </div>
           {auto && "unknown" in auto && auto.unknown > 0 && <p className="text-amber-800">
             Unmatched entries are excluded. Verify student enrolment numbers before linking. Shared email addresses need review.
@@ -107,7 +108,7 @@ export default async function Integrations() {
           </div>
         </Card>
       </div>
-      <Card title="Biometric · OnTime Employee Manager" actions={<Link className="underline" href="/settings">Connection settings</Link>}>
+      <Card title="Biometric · OnTime Employee Manager" actions={<><Link className="underline" href="/integrations/ids?tab=biometric">All card numbers</Link><Link className="underline" href="/settings">Connection settings</Link></>}>
         <div className="mb-3 flex flex-wrap gap-3">
           <Badge tone={ontimeOn ? "green" : "amber"}>{ontimeOn ? "Importing every 10 minutes" : "Import switched off"}</Badge>
           <Badge tone={settings.ontime_url ? "green" : "amber"}>{settings.ontime_url ? "API address saved" : "API address not entered"}</Badge>
@@ -125,7 +126,7 @@ export default async function Integrations() {
             : "Each OnTime card number must be the student's biometric ID, or the digits of the enrolment number."}
         </p>
       </Card>
-      <Card title="TeamViewer · Lab tracking" actions={<><a className="underline" href="/attendance/live?source=TeamViewer">Devices &amp; sessions</a><Link className="underline" href="/lab">Link student IDs</Link></>}>
+      <Card title="TeamViewer · Lab tracking" actions={<><a className="underline" href="/attendance/live?source=TeamViewer">Devices &amp; sessions</a><Link className="underline" href="/integrations/ids?tab=teamviewer">All TeamViewer IDs</Link><Link className="underline" href="/lab">Link student IDs</Link></>}>
         <div className="mb-3 flex flex-wrap gap-3">
           <Badge tone={devices ? "green" : "amber"}>{devices ? `API connected · ${devices.length} devices` : "Check API token"}</Badge>
           <Badge tone={live && live === systems.length ? "green" : "amber"}>{live} of {systems.length} PCs reporting</Badge>

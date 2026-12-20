@@ -78,7 +78,7 @@ export async function readFile(path: string): Promise<{ bytes: Uint8Array; type:
   if (!supabaseMode()) return demoFiles().get(path) ?? null;
   // Mutable connection settings and PC heartbeats reuse their object names.
   // A cached download can otherwise hide a new key or a just-completed import.
-  const fresh = /^settings\/(integrations(-status)?\.json|job-(approvals|reminders)\.json|attendance-(manual|scheduled)\.json|lab-pcs\/)/.test(path);
+  const fresh = /^settings\/(integrations(-status)?\.json|job-(approvals|reminders)\.json|attendance-(manual|scheduled)\.json|lab-pcs\/|punch-log\/)/.test(path);
   const { data, error } = await supabaseAdmin().storage.from(BUCKET).download(path,
     fresh ? { cacheNonce: String(Date.now()) } : undefined);
   if (error || !data) return null;
