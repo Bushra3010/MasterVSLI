@@ -47,7 +47,7 @@ export function matches(r: Row, s: Row, payments: Row[], today: string) {
   return fields[r.target]?.some((x) => x && r.values.includes(String(x)));
 }
 const personal =
-  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|previousEvaluations|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
+  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Work from|Work to|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|previousEvaluations|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
     "|",
   );
 const ownLists = [
@@ -247,6 +247,11 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
           value: r.value,
           at: now,
           mobile: r.mobile,
+          // The other number: the one on the profile, else a second number typed on the drive card.
+          mobile2:
+            [s.Mobile, s["Alternate mobile"]].find(
+              (v: unknown) => v && v !== r.mobile,
+            ) || (/^\d{10}$/.test(String(r.mobile2 || "")) ? r.mobile2 : ""),
           email: r.email,
           resumeId: resume.id,
           resumeName: resume.filename,
@@ -415,4 +420,47 @@ export function officeRemovalQueue(prior: Row[], input: Row, role: string) {
     });
   }
   return result;
+}
+
+const facts =
+  "location course fees mode hours validity placementStart screening opportunities gapSupport lab jobSupport".split(
+    " ",
+  );
+/** What earlier students recorded about each previous institute, per training year: only the plain
+ * facts that every record of that year agrees on. No names, ratings or feedback leave a student's record. */
+export function instituteHistory(students: Row[]) {
+  const groups = new Map<
+    string,
+    { institute: string; year: number; count: number; seen: Record<string, Set<string>> }
+  >();
+  for (const s of students || [])
+    for (const r of (s?.previousEvaluations?.length
+      ? s.previousEvaluations
+      : [s?.previousEvaluation]) as Row[]) {
+      if (!r || r.previousTraining !== "Yes" || !String(r.institute || "").trim())
+        continue;
+      const year = String(
+        r.trainingYear || r.start || r.end || r.exportedAt || "",
+      ).slice(0, 4);
+      if (!/^\d{4}$/.test(year)) continue;
+      const institute = String(r.institute).trim().slice(0, 120);
+      const key = institute.toLowerCase() + "|" + year;
+      const g = groups.get(key) || { institute, year: +year, count: 0, seen: {} };
+      g.count++;
+      for (const k of facts) {
+        const v = String(r[k] ?? "").trim().slice(0, 120);
+        if (v) (g.seen[k] ||= new Set()).add(v);
+      }
+      groups.set(key, g);
+    }
+  return [...groups.values()].map((g) => ({
+    institute: g.institute,
+    year: g.year,
+    count: g.count,
+    facts: Object.fromEntries(
+      Object.entries(g.seen)
+        .filter(([, v]) => v.size === 1)
+        .map(([k, v]) => [k, [...v][0]]),
+    ),
+  }));
 }

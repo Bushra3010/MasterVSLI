@@ -57,7 +57,7 @@ const legacy={"Finance": "\u003c!doctype html>\u003chtml lang=\"en\">\u003cmeta 
 sections.splice(0,sections.length,'Overview','Personal','Education','Professional','Admission','Training','Attendance','Fees','Placement','Certificates','Rewards','Access','Requests','History');
 fields.Personal.push('Alternate mobile','Marital status','Blood group','Native place','District','Nationality','Languages');fields.Professional.push('Employment status','Career objective');fields.Admission.push('Batch','Training mode');fields.Access=['Zoom email','Biometric ID','TeamViewer ID'];personalTabs.push('Access');
 const eduCols=['Level','Institute','Board / University','Start year','Passing year','Percentage / CGPA','Location','State','Degree','Branch'];const prevCols=['Previous institute','Location','Course','Faculty','Total hours/week','Validity months','Interview companies','Personal experience'];
-D.students.forEach((s,i)=>{s.education||=[];s.previous||=[];s.family||=[{Relationship:'Father',Name:'',Occupation:'',Mobile:'',Email:''},{Relationship:'Mother',Name:'',Occupation:'',Mobile:'',Email:''}];s.addresses||=[{Type:'Permanent',Address:s.Address||'',City:s.Location||'',State:s.State||'',PIN:''},{Type:'Current',Address:s.Address||'',City:s.Location||'',State:s.State||'',PIN:''}];s.references||=[{Level:'UG',Faculty:'',Designation:'HOD',Institute:s.education.find(r=>r.Level==='UG')?.Institute||'',Department:'ECE',Mobile:'',Email:''}];s.gaps||=[];s['Employment status']||='Fresher';s['Career objective']||='';s.Batch||='';s['Training mode']||='Hybrid';s['Zoom email']||=s.Email;if(D.demoMode)s['Biometric ID']||=s.id;s.history||=[{Date:s.Joining,Activity:'Admission created'}];});
+D.students.forEach((s,i)=>{s.education||=[];s.previous||=[];s.family||=[{Relationship:'Father',Name:'',Occupation:'',Mobile:'',Email:''},{Relationship:'Mother',Name:'',Occupation:'',Mobile:'',Email:''}];s.addresses||=[{Type:'Permanent',Address:s.Address||'',City:s.Location||'',State:s.State||'',PIN:''},{Type:'Current',Address:s.Address||'',City:s.Location||'',State:s.State||'',PIN:''}];s.references||=[{Level:'UG',Faculty:'',Designation:'HOD',Institute:s.education.find(r=>r.Level==='UG')?.Institute||'',Department:s.education.find(r=>r.Level==='UG')?.Branch||'',Mobile:'',Email:''}];s.gaps||=[];s['Employment status']||='Fresher';s['Career objective']||='';s.Batch||='';s['Training mode']||='Hybrid';s['Zoom email']||=s.Email;if(D.demoMode)s['Biometric ID']||=s.id;s.history||=[{Date:s.Joining,Activity:'Admission created'}];});
 function inlineRows(s,key,cols,locked){return grid(cols.concat(locked?[]:['Action']),s[key].map((r,i)=>cols.map(k=>locked?E(r[k]):`<input aria-label="${E(k)}" value="${E(r[k])}" ${common.includes(k)?`list="m${common.indexOf(k)}"`:''} onchange="cellEdit('${key}',${i},${E(JSON.stringify(k))},this.value)">`).concat(locked?[]:[B('Remove',`removeRow('${key}',${i})`)])))+(locked?'':B('+ Add row',`addRow('${key}')`))}
 function canEditProfile(){return !student().locked||admin()}function cellEdit(key,i,k,v){if(!canEditProfile())return;let r=student()[key][i];r[k]=v;if(key==='education'&&k==='Institute'){let match=D.students.flatMap(x=>x.education).find(x=>x!==r&&x.Institute===v&&x.Level===r.Level);if(match){['Board / University','Location','State'].forEach(c=>{if(!r[c])r[c]=match[c]||''});}}learn(r);save('Grid updated '+key);if(key==='education'&&k==='Institute')draw()}
 function addRow(k){if(!canEditProfile())return;student()[k].push({id:id()});save('Row added');draw()}function removeRow(k,i){if(!office()){
@@ -948,12 +948,170 @@ draw()})();</script>
 // The assessment form runs in its own frame, which the page cannot reach into, so its layout fix and
 // its height travel with the form itself: full-width tables, unbroken column names, no inner scrollbar.
 // Several column fitters each add a colgroup; the extra ones made a table of 8 columns lay out as 32, a quarter wide.
-const CSS='<style>header{display:none!important}body{background:#fff!important;margin:0!important}main{max-width:none!important;margin:0!important;padding:0!important}section{margin:6px 0!important;padding:8px!important}html body table,html body table.fitGrid{width:100%!important;min-width:0!important;max-width:none!important}html body table colgroup~colgroup{display:none!important}html body table th{word-break:normal!important;overflow-wrap:normal!important;padding:6px 8px!important;text-align:left}td :is(input,select,textarea){width:100%!important;min-width:96px;box-sizing:border-box}td input[type=checkbox],td input[type=radio]{width:auto!important;min-width:0}:is(div,form,fieldset,label):has(>table){display:block!important;width:100%!important;max-width:none!important;overflow-x:auto}section,form,fieldset{width:auto!important;max-width:none!important}</style>';
+const CSS='<style>header{display:none!important}body{background:#fff!important;margin:0!important}main{max-width:none!important;margin:0!important;padding:0!important}section{margin:6px 0!important;padding:8px!important}html body table,html body table.fitGrid{width:100%!important;min-width:0!important;max-width:none!important}html body table colgroup~colgroup{display:none!important}html body table th{word-break:normal!important;overflow-wrap:normal!important;padding:6px 8px!important;text-align:left}td :is(input,select,textarea){width:100%!important;min-width:96px;box-sizing:border-box}td input[type=checkbox],td input[type=radio]{width:auto!important;min-width:0}:is(div,form,fieldset,label):has(>table){display:block!important;width:100%!important;max-width:none!important;overflow-x:auto}html body :is(th,td).mvhidden{display:table-cell!important}html body .mvcols{display:none!important}html body #topics{display:block!important;width:100%!important;max-width:none!important}html body #topics>*{width:100%!important;max-width:none!important;float:none!important}html body #topics>table{display:table!important}html body #topics table.finalSkills :is(th,td):nth-child(n+3){width:17%!important}section,form,fieldset{width:auto!important;max-width:none!important}</style>';
 const SIZE='<script>addEventListener("load",()=>{const say=()=>parent.postMessage({kind:"mvFrameHeight",height:Math.ceil(document.documentElement.scrollHeight)},"*");new ResizeObserver(say).observe(document.body);say()})<\/script>';
-const inner=embedModule;embedModule=function(source,studentId){if(studentId&&typeof source==='string'){const add=CSS+SIZE;source=source.includes('</head>')?source.replace('</head>',add+'</head>'):add+source}
+// Institute details are offered from what earlier students recorded for the same institute, for the
+// year the student trained there (or the nearest year on record), so old fees and terms are not pulled in.
+// Only facts every record of that year agrees on are filled; ratings and feedback are never copied.
+const SAMPLE=['Silicon Skills Academy','Veda Chip Academy','Logic Bridge Training','Circuit Path Institute','RTL Learning Centre','SoC Skills Hub','Digital Core Academy','Chip Design School','Verification Learning Hub','Semiconductor Skills Centre','LogicCraft Academy','Silicon Edge Training','Vector Learning Centre','CoreLogic Institute','Microchip Skills Hub','Design Path Academy','Protocol Learning Centre','VLSI Career Academy','Digital Systems School','ChipWorks Learning'];
+if(!D.demoMode&&Array.isArray(D.instituteCourseMasterV1))D.instituteCourseMasterV1=D.instituteCourseMasterV1.filter(x=>!SAMPLE.includes(x?.name));
+const FACTS=['location','course','fees','mode','hours','validity','placementStart','screening','opportunities','gapSupport','lab','jobSupport'];
+function mvInstituteHistory(){if(Array.isArray(D.instituteHistory))return D.instituteHistory;const groups=new Map();
+ for(const st of D.students||[])for(const r of st.previousEvaluations?.length?st.previousEvaluations:[st.previousEvaluation]){if(!r||r.previousTraining!=='Yes'||!String(r.institute||'').trim())continue;
+  const year=String(r.trainingYear||r.start||r.end||r.exportedAt||'').slice(0,4);if(!/^\d{4}$/.test(year))continue;const key=String(r.institute).trim().toLowerCase()+'|'+year;
+  const g=groups.get(key)||{institute:String(r.institute).trim(),year:+year,count:0,seen:{}};g.count++;for(const k of FACTS){const v=String(r[k]??'').trim();if(v)(g.seen[k]||=new Set()).add(v)}groups.set(key,g)}
+ return [...groups.values()].map(g=>({institute:g.institute,year:g.year,count:g.count,facts:Object.fromEntries(Object.entries(g.seen).filter(([,v])=>v.size===1).map(([k,v])=>[k,[...v][0]]))}))}
+const FILL='<script>(()=>{const H=HISTORY_DATA,F='+JSON.stringify(FACTS)+',now=new Date().getFullYear();const years=Array.from({length:16},(_,i)=>String(now-i));'
+ +'const add=window["field"],y=add($("basic"),"Training year","trainingYear",years);$("basic").prepend(y.parentElement);'
+ +'const note=make("p",{id:"historyNote",className:"muted"});note.setAttribute("role","status");note.style.cssText="margin:6px 0 0;color:#23527c;font-weight:600";$("basic").after(note);'
+ +'const norm=v=>String(v||"").trim().toLowerCase();let last="";'
+ +'function run(){const name=norm($("institute").value),year=y.value,key=name+"|"+year;if(key===last)return;last=key;'
+ +'const rows=H.filter(r=>norm(r.institute)===name);if(!name||!rows.length){note.textContent=name&&name.length>2?"No earlier record of this institute. Please fill the details.":"";return}'
+ +'if(!year){note.textContent="Select the training year: details are filled from records of that year.";return}'
+ +'let best=rows.find(r=>String(r.year)===year),near=false;if(!best){best=rows.slice().sort((a,b)=>Math.abs(a.year-year)-Math.abs(b.year-year))[0];near=true}'
+ +'let n=0;for(const k of F){const e=$(k),v=best.facts[k];if(!e||v==null)continue;if(e.value&&e.dataset.auto!==e.value&&!(k==="fees"&&e.value==="0"))continue;e.value=v;if(e.value===String(v)){e.dataset.auto=e.value;e.dispatchEvent(new Event("change",{bubbles:true}));n++}}'
+ +'note.textContent=(near?"No record for "+year+". Nearest year on record is "+best.year+": ":"")+(n?n+" detail"+(n>1?"s":"")+" filled from "+best.count+" earlier record"+(best.count>1?"s":"")+" of "+best.year+". Check each one and correct it if yours was different.":"Earlier records of "+best.year+" have nothing more to fill.")}'
+ +'y.addEventListener("change",run);setInterval(run,500)})()<\/script>';
+const inner=embedModule;embedModule=function(source,studentId){if(studentId&&typeof source==='string'){const add=CSS+SIZE;source=source.includes('</head>')?source.replace('</head>',add+'</head>'):add+source;
+  if(source.includes('fetchInstitute')&&source.includes('</body>'))source=source.replace('</body>',()=>FILL.replace('HISTORY_DATA',()=>JSON.stringify(mvInstituteHistory()).replace(/</g,'\\u003c'))+'</body>')}
  const frame=inner(source,studentId);if(studentId)frame.scrolling='no';return frame};
 addEventListener('message',e=>{if(e.data?.kind!=='mvFrameHeight')return;const f=[...document.querySelectorAll('#previousEmbed iframe')].find(x=>x.contentWindow===e.source);const h=Number(e.data.height);if(f&&h>0&&h<20000)f.style.height=(h+12)+'px'});
 })();</script>
+<script>(()=>{
+// Current address is one of three: the permanent address itself, a PG / hostel, or another address
+// (a relative's home, say). PG details show only for PG / hostel; the address row only for "Other".
+const KEYS=['Address','City','State','PIN'];
+function mvCurrentAddress(form){if(form.dataset.mvaddr)return;const stay=form.elements['Staying in PG'],same=form.querySelector('#sameAddress');
+ const at=(i,k)=>form.querySelector(`[data-group=addresses][data-index="${i}"][data-key="${k}"]`);if(!stay||!at(1,'Address'))return;form.dataset.mvaddr='1';
+ const locked=stay.disabled&&at(0,'Address').disabled,row=at(1,'Address').closest('tr'),pgSection=stay.closest('section'),table=row.closest('table');
+ same?.closest('label')?.setAttribute('hidden','');stay.closest('label').hidden=true;
+ const equal=KEYS.every(k=>at(0,k).value.trim()===at(1,k).value.trim())&&KEYS.some(k=>at(0,k).value.trim());
+ let mode=stay.value==='Yes'?'pg':equal?'same':'other';
+ const box=document.createElement('div');box.className='mvAddrPick';box.setAttribute('role','radiogroup');box.setAttribute('aria-label','Current address');
+ box.innerHTML='<b>Current address</b>'+[['same','Same as permanent address'],['pg','PG / Hostel'],['other','Other address (relative / own room)']].map(([v,t])=>`<label><input type="radio" class="mvAddrOpt" name="mvCurrentAddress" value="${v}" ${locked?'disabled':''}> ${t}</label>`).join('');
+ (table.closest('.wrap')||table).after(box);
+ const copy=()=>{if(mode==='same')for(const k of KEYS)at(1,k).value=at(0,k).value};
+ // A class, not the hidden attribute: the draft save skips hidden rows and would drop the current address.
+ function apply(){row.classList.toggle('mvAddrHide',mode!=='other');pgSection.hidden=mode!=='pg';const want=mode==='pg'?'Yes':'No';
+  if(stay.value!==want){stay.value=want;stay.onchange?.()}copy();
+  for(const r of box.querySelectorAll('input'))r.checked=r.value===mode}
+ box.addEventListener('change',e=>{if(!e.target.matches('.mvAddrOpt')||locked)return;const was=mode;mode=e.target.value;
+  if(mode==='other'&&KEYS.every(k=>at(0,k).value.trim()===at(1,k).value.trim()))for(const k of KEYS)at(1,k).value='';apply();if(mode==='pg')form.elements['PG name']?.focus()});
+ for(const k of KEYS)at(0,k).addEventListener('input',copy);
+ apply()}
+// Both address rows always exist, so the choice below has a current row to show or fill.
+function rows(s){if(!s)return;const a=s.addresses||=[];if(!a[0])a[0]={Type:'Permanent',Address:'',City:'',State:'',PIN:''};if(!a[1])a[1]={...a[0],Type:'Current'}}
+const before=draw;draw=function(){if(role&&page==='Student'){try{rows(student())}catch(e){}}before();const f=$('wholePersonal');if(f)try{mvCurrentAddress(f)}catch(e){}};
+draw()})();</script>
+<style>tr.mvAddrHide{display:none!important}.mvAddrPick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:8px 0 2px;padding:8px 10px;background:#f5f8fc;border:1px solid #d6e0ec;border-radius:6px;font-size:13px}.mvAddrPick b{color:#16263a}.mvAddrPick label{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:6px;margin:0!important;font-weight:500;cursor:pointer;text-transform:none!important}.mvAddrPick input{width:16px!important;height:16px!important;min-height:0!important;margin:0!important}</style>
+<script>(()=>{
+// College contacts take Institute and Department from the student's own education row of the same level,
+// so the branch is typed once. The contact then feeds the college directory as before.
+function mvRefFill(s,was){if(!s?.references||!s.education)return false;let changed=false;
+ for(const r of s.references){const e=s.education.find(x=>x.Level&&x.Level===r.Level);if(!e)continue;
+  const blank=!r.Faculty&&!r.Mobile&&!r.Email;
+  for(const [to,from] of [['Department','Branch'],['Institute','Institute']]){const v=String(e[from]||'').trim();if(!v||r[to]===v)continue;
+   const old=was&&was.level===r.Level&&was.key===from?was.value:null;
+   if(!r[to]||r[to]===old||(to==='Department'&&blank&&r[to]==='ECE')){r[to]=v;changed=true}}}
+ return changed}
+const edit=cellEdit;cellEdit=function(key,i,k,v){const row=key==='education'?student()?.[key]?.[i]:null,was=row&&['Branch','Institute','Level'].includes(k)?{level:row.Level,key:k,value:row[k]}:null;
+ edit(key,i,k,v);if(was&&canEditProfile()&&mvRefFill(student(),was)){save('College contact filled from education');draw()}};
+const before=draw;draw=function(){if(role&&page==='Student'){try{const s=student();if(canEditProfile()&&mvRefFill(s))save('College contact filled from education')}catch(e){}}before()};
+
+// Professional Details: a job has a From and a To date and the experience follows from them.
+// A career gap is a period without a job, so it is its own list, not a field of the job.
+function span(a,b){if(!a)return '';const x=new Date(a+'T12:00:00'),y=b?new Date(b+'T12:00:00'):new Date();if(isNaN(x)||isNaN(y)||y<x)return '';
+ let m=(y.getFullYear()-x.getFullYear())*12+y.getMonth()-x.getMonth();if(y.getDate()<x.getDate())m--;m=Math.max(m,0);
+ const yrs=Math.floor(m/12),mo=m%12;return [yrs?yrs+(yrs===1?' year':' years'):'',mo?mo+(mo===1?' month':' months'):''].filter(Boolean).join(' ')||'Less than a month'}
+function mvWorkDates(form){if(form.dataset.mvwork)return;form.dataset.mvwork='1';const s=student(),exp=form.elements.Experience,gap=form.elements['Career gap'],off=exp.disabled;
+ if(gap)gap.closest('label').hidden=true;
+ const make=(name,text)=>{const l=document.createElement('label');l.className='mvWork';l.append(text);const i=document.createElement('input');i.type='date';i.name=name;i.value=s[name]||'';i.disabled=off;i.max='2100-12-31';l.append(i);return l};
+ const from=make('Work from','From'),to=make('Work to','To (blank if still working)');exp.closest('label').before(from,to);
+ exp.title='Filled from the From and To dates';
+ const calc=()=>{const a=from.lastChild.value,b=to.lastChild.value;if(b&&a&&b<a){to.lastChild.setCustomValidity('To date cannot be before From date')}else to.lastChild.setCustomValidity('');const v=span(a,b);if(a){exp.value=v;exp.readOnly=true}else exp.readOnly=false};
+ from.lastChild.addEventListener('input',calc);to.lastChild.addEventListener('input',calc);calc()}
+const after=draw;draw=function(){after();if(!role||page!=='Student')return;const m=$('main'),s=student();if(!s)return;
+ const gaps=[...m.querySelectorAll('section')].find(x=>x.querySelector('h3')?.textContent.trim()==='Career gaps');
+ if(tab==='Education'&&gaps)gaps.remove();
+ if(tab!=='Professional')return;const exp=m.querySelector('form input[name=Experience]');if(!exp)return;mvWorkDates(exp.form);
+ if(!m.querySelector('.mvGaps')){s.gaps||=[];const box=document.createElement('div');box.className='mvGaps';
+  box.innerHTML=panel('Career gaps',inlineRows(s,'gaps',['Start date','End date','Reason'],!canEditProfile())+'<small>A career gap is a period when you were not working or studying. Add one row for each gap.</small>');
+  for(const i of box.querySelectorAll('input[aria-label="Start date"],input[aria-label="End date"]'))i.type='date';
+  (exp.form.closest('section')||exp.form).after(box)}};
+draw()})();</script>
+<style>.mvGaps{margin-top:10px}.mvWork input{width:100%;box-sizing:border-box}</style>
+<script>(()=>{
+// From 30 days before the validity ends, every student page reminds the student how many days are left
+// and what applying for extended validity before expiry saves (the same figures as the package table).
+function mvValidityReminder(s){const end=expiry(s);if(!/^\d{4}-\d{2}-\d{2}$/.test(end))return '';
+ const days=Math.round((new Date(end+'T12:00:00')-new Date(today()+'T12:00:00'))/86400000);if(days<0||days>30)return '';
+ const price=n=>({1:15000,3:30000,6:50000})[n]*1.18;
+ return '<div class="mvRemind" role="status"><b>'+(days===0?'Your course validity ends today':'Only '+days+' day'+(days===1?'':'s')+' left')+'</b> · your course validity ends on <b>'+E(end)+'</b>. <b>Apply for extended validity now and get 10% discount.</b> '+[1,3,6].map(n=>n+' month'+(n>1?'s':'')+': <b>'+money(price(n)*.9)+'</b> now, '+money(price(n))+' after expiry').join(' · ')+'. '+B('Extend validity now','mvExtendNow()')+'</div>'}
+window.mvExtendNow=()=>{page='Student';tab='Admission';draw();setTimeout(()=>document.querySelector('form.mvExt')?.scrollIntoView({block:'center'}),80)};
+// Extended validity is offered only once the student has been with us two months or has paid the fee in
+// full (or the validity is about to end): a new joiner should not be shown a further charge.
+function mvCanExtend(s){let paid=false;try{paid=Number(feeData(s).balance)<=0}catch(e){}
+ const j=new Date(String(s.Joining||'')+'T12:00:00');let two=false;if(!isNaN(j)){j.setMonth(j.getMonth()+2);two=new Date(today()+'T12:00:00')>=j}
+ let near=false;try{near=!!mvValidityReminder(s)}catch(e){}return paid||two||near}
+const before=draw;draw=function(){before();if(role!=='Student')return;const s=student(),m=$('main');if(!s||!m)return;
+ if(!mvCanExtend(s))for(const x of m.querySelectorAll('section'))if(/^Extend validity/.test(x.querySelector('h3')?.textContent.trim()||''))x.remove();
+ if(m.querySelector('.mvRemind'))return;
+ let h='';try{h=mvValidityReminder(s)}catch(e){}if(h)m.insertAdjacentHTML('afterbegin',h)};
+draw()})();</script>
+<style>.mvRemind{background:#fff6e5;border:1px solid #f0c36d;border-left:4px solid #d98a00;border-radius:6px;padding:9px 12px;margin:0 0 10px;font-size:13px;line-height:1.5;color:#4a3300}.mvRemind button{margin-left:8px}</style>
+<script>
+/*mvXlsx:start*/
+// A real .xlsx written in the browser: a ZIP of the five XML parts, stored without compression.
+function mvXlsx(sheet,rows,widths){const enc=new TextEncoder(),x=v=>String(v??'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,' ');
+ const col=i=>{let n='';for(i++;i;i=Math.floor((i-1)/26))n=String.fromCharCode(65+(i-1)%26)+n;return n};
+ const data=rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>'<c r="'+col(j)+(i+1)+'" t="inlineStr"'+(r.style?' s="'+r.style+'"':'')+'><is><t xml:space="preserve">'+x(v)+'</t></is></c>').join('')+'</row>').join('');
+ const files={'[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+  '_rels/.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  'xl/workbook.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+x(String(sheet).replace(/[\\\/?*\[\]:]/g,' ').slice(0,31))+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+  'xl/styles.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF243D59"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFAAB9CA"/></left><right style="thin"><color rgb="FFAAB9CA"/></right><top style="thin"><color rgb="FFAAB9CA"/></top><bottom style="thin"><color rgb="FFAAB9CA"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/></cellXfs></styleSheet>',
+  'xl/worksheets/sheet1.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+(widths?'<cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols>':'')+'<sheetData>'+data+'</sheetData></worksheet>'};
+ const table=new Uint32Array(256).map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0}),crc=b=>{let c=-1;for(const v of b)c=table[(c^v)&255]^(c>>>8);return (c^-1)>>>0};
+ const parts=[],dir=[];let at=0;const u16=n=>[n&255,n>>>8&255],u32=n=>[n&255,n>>>8&255,n>>>16&255,n>>>24&255];
+ for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),c=crc(b),head=[...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(b.length),...u32(b.length),...u16(n.length),...u16(0)];
+  parts.push(new Uint8Array([0x50,0x4b,3,4,...head]),n,b);dir.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...head,...u16(0),...u16(0),...u16(0),...u32(0),...u32(at)]),n);at+=30+n.length+b.length}
+ const size=dir.reduce((t,b)=>t+b.length,0),count=Object.keys(files).length;
+ return [...parts,...dir,new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(count),...u16(count),...u32(size),...u32(at),...u16(0)])]}
+// One row per interested student of a placement drive, as the sheet sent to the company's HR.
+function mvDriveSheet(d,students,items){const when=v=>{const t=new Date(v);return isNaN(t)?'':t.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\b(am|pm)\b/,m=>m.toUpperCase())};
+ const head=['S.No','Student name','Enrolment no.','Primary mobile','Secondary mobile','Preferred number','Email','Alternate email','Course','UG college','Branch','Passing year','Percentage / CGPA','Resume file','Marked interested on'];head.style=1;
+ const title=[(d.Company||'')+' · '+(d.Designation||'')+' · Interested students'];title.style=2;
+ const info=['Interview date: '+(d['Interview date']||'—')+'   ·   Location: '+(d.Location||'—')+'   ·   Generated: '+when(Date.now())];
+ const list=Object.entries(d.responses||{}).filter(([,r])=>r?.value==='Interested').sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
+ const body=list.map(([id,r],i)=>{const s=students.find(x=>x.id===id)||{},ug=(s.education||[]).find(e=>e.Level==='UG')||{},other=[s.Mobile,s['Alternate mobile'],r.mobile2].find(v=>v&&v!==r.mobile)||'';
+  const first=s.Mobile||r.mobile||'',second=[s['Alternate mobile'],r.mobile2,r.mobile,other].find(v=>v&&v!==first)||'';
+  const row=[i+1,s.Name||'',s.Enrolment||'',first,second,r.mobile||first,r.email||s.Email||'',[s.Email,s['Alternate email']].find(v=>v&&v!==(r.email||s.Email))||'',s.Course||'',ug.Institute||'',ug.Branch||'',ug['Passing year']||'',ug['Percentage / CGPA']||'',r.resumeName||items.find(x=>x.id===r.resumeId)?.filename||'',when(r.at)];row.style=3;return row});
+ return {rows:[title,info,[],head,...body],widths:[6,24,16,16,16,16,30,30,26,34,12,13,16,32,24],count:body.length}}
+/*mvXlsx:end*/
+(()=>{
+// Company drive: both mobile numbers go to the employer, the resume can be added from the card, and the
+// office downloads the interested students as an Excel sheet.
+const choices=wfChoices;wfChoices=function(d){const s=student();let h=choices(d),cut=h.indexOf('<div class="drive-choice"><strong>Email');if(cut<0)return h;
+ let mobile=h.slice(0,cut).replace(' · Alternate</span>',' · Secondary</span>');
+ if(!s['Alternate mobile'])mobile+='<div class="drive-choice"><strong>Secondary mobile</strong><div><input class="mvDrive2" name="Mobile2" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="Second number, 10 digits" aria-label="Secondary mobile"></div></div>';
+ return (mobile+h.slice(cut)).replace('<p>Upload a resume in Resume Library before applying.</p>','<p class="mvDriveNoResume">No resume uploaded yet. '+B('Upload resume now','mvGoResume()')+' then come back and mark Interested.</p>')};
+window.mvGoResume=()=>{if($('dlg')?.open)$('dlg').close();[...$('side').querySelectorAll('button')].find(b=>/^Resume Library$/.test(b.textContent.trim()))?.click()};
+const confirmDrive=wfConfirm;wfConfirm=function(i,f){const s=student(),second=String(f.elements.Mobile2?.value||'').trim();
+ if(second&&(!/^[0-9]{10}$/.test(second)||second===s.Mobile))return alert('Enter a different 10-digit secondary mobile number');
+ confirmDrive(i,f);const r=D.sharedDrives.find(x=>x.id===i)?.responses[sid];if(r?.value!=='Interested')return;
+ const other=[s.Mobile,s['Alternate mobile'],second].find(v=>v&&v!==r.mobile)||'';if(r.mobile2===other)return;r.mobile2=other;
+ if(second&&!s['Alternate mobile']&&!s.locked)s['Alternate mobile']=second;save('Drive response');draw()};
+window.mvDriveExcel=i=>{if(!office())return;const d=D.sharedDrives.find(x=>x.id===i);if(!d)return;const sheet=mvDriveSheet(d,D.students,D.portalItems);
+ if(!sheet.count)return alert('No student has marked Interested for this drive yet.');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(mvXlsx('Interested students',sheet.rows,sheet.widths),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+ a.download=(String(d.Company||'Drive')+'-'+String(d.Designation||'')+'-interested-'+today()).replace(/[^A-Za-z0-9._-]+/g,'-')+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+const responses=wfResponses;wfResponses=function(i){responses(i);const dlg=$('inlineEditor')||$('dlg'),first=[...(dlg?.querySelectorAll('button')||[])].find(b=>/^Copy interested/.test(b.textContent.trim()));if(!office()||!first||dlg.querySelector('.mvDriveXl'))return;
+ const d=D.sharedDrives.find(x=>x.id===i),n=Object.values(d?.responses||{}).filter(r=>r?.value==='Interested').length;
+ first.insertAdjacentHTML('afterend',' <button type="button" class="primary mvDriveXl" onclick="mvDriveExcel(\''+String(i).replace(/[^\w-]/g,'')+'\')">Download Excel · '+n+' interested</button>');
+ const head=[...dlg.querySelectorAll('th')].find(t=>/^Selected mobile/.test(t.textContent.trim()));if(head?.firstChild?.nodeType===3)head.firstChild.nodeValue=head.firstChild.nodeValue.replace('Selected mobile','Mobile (primary · secondary)');
+ const col=head?head.cellIndex:-1,keys=Object.keys(d.responses);if(col>=0)[...head.closest('table').tBodies[0].rows].forEach((row,j)=>{const r=d.responses[keys[j]];if(r?.mobile2&&row.cells[col])row.cells[col].textContent=r.mobile+' · '+r.mobile2})};
+})();</script>
+<style>.mvDrive2{width:100%;box-sizing:border-box}.mvDriveNoResume{color:#8a4b00}.mvDriveXl{margin:0 0 8px 6px}</style>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.
@@ -1004,7 +1162,9 @@ function close(except){d.querySelectorAll('.mvcols.open').forEach(b=>{if(b!==exc
 d.addEventListener('click',e=>close(e.target.closest?.('.mvcols')));d.addEventListener('keydown',e=>{if(e.key==='Escape')close()});d.addEventListener('scroll',()=>close(),true);
 function scan(){d.querySelectorAll('table:not(.worktable)').forEach(t=>{if(t.closest('.mvcols'))return;if(t.dataset.mvcols){applied.get(t)?.();return}let r=t.tHead?.rows[0]||t.rows[0];if(!r||r.cells.length<=8||[...r.cells].some(c=>c.colSpan!==1)||!([...r.cells].some(c=>c.tagName==='TH')))return;let n=r.cells.length;if([...t.rows].some(row=>row.cells.length!==n||[...row.cells].some(c=>c.colSpan!==1||c.rowSpan!==1)))return;t.dataset.mvcols='1';let names=[...r.cells].map(c=>c.textContent.replace(/[↕↑↓▲▼]/g,'').trim()),key='mvGlobalCols:'+[...r.cells].map(c=>c.textContent.trim()).join('|');
 const all=[...Array(n).keys()],tail=/^(actions?|open|view|edit|select)?$/i.test(names[n-1]);
-function preset(){if(n<=MAX)return [];let keep=all.slice(0,tail?MAX-1:MAX);if(tail)keep.push(n-1);return all.filter(i=>!keep.includes(i))}
+// Columns that give way first, so that a needed one such as Branch is not the one that drops off the end.
+const LOW=['College type','Registration number','Location','Start year'];
+function preset(){if(n<=MAX)return [];const order=[...LOW.map(x=>names.indexOf(x)).filter(i=>i>=0),...all.filter(i=>!(tail&&i===n-1)&&!LOW.includes(names[i])).reverse()];return order.slice(0,n-MAX).sort((a,b)=>a-b)}
 let hidden=null;try{hidden=JSON.parse(localStorage.getItem(key)||'null')}catch(e){}
 if(!Array.isArray(hidden)||hidden.some(i=>!Number.isInteger(i)||i<0||i>=n)||n-new Set(hidden).size>MAX||n-new Set(hidden).size<1)hidden=preset();
 let box=d.createElement('div');box.className='mvcols';let note=d.createElement('small'),btn=d.createElement('button');btn.type='button';btn.className='mvcolsBtn';btn.title='Choose which columns this grid shows';let menu=d.createElement('div');menu.className='mvcolsMenu';let head=d.createElement('b');head.textContent=n>MAX?'Show columns · up to '+MAX:'Show columns';let warn=d.createElement('p');warn.hidden=true;menu.append(head);

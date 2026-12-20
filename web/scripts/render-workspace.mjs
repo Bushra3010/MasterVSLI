@@ -215,7 +215,9 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       return [...root.querySelectorAll("input,select,textarea")]
         .filter((e) => e.name !== "Mobile country code")
         // The attendance month, date and present / not present filters are the ERP's own.
-        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther"))
+        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther") && !e.classList.contains("mvAddrOpt"))
+        // Career gaps moved from Education to Professional, where a job also has From / To dates.
+        .filter((e) => e.closest("section")?.querySelector("h3")?.textContent.trim() !== "Career gaps" && !e.closest(".mvWork"))
         .map((e) => [
           e.tagName,
           e.type,

@@ -28,7 +28,7 @@ import type {
   Payment,
   AttendanceRecord,
 } from "@/lib/types";
-import { empty, studentView, applyStudent, type Row } from "./model";
+import { empty, studentView, applyStudent, instituteHistory, type Row } from "./model";
 
 type Version = { revision: number; payload: Row };
 const memory = globalThis as typeof globalThis & { erpWorkspace?: Version };
@@ -281,6 +281,8 @@ export async function workspace() {
     ...new Set([...courses.map((c) => c.name), ...(d.masters.Course || [])]),
   ];
   const overrides: Row[] = d.students;
+  // Taken from every saved profile before a student's view is cut down to their own record.
+  const history = instituteHistory(overrides);
   const ids = new Set(base.map((x) => x.id));
   d.students = base.map((s) => {
     const extra = overrides.find((x) => x.id === s.id) ?? {};
@@ -356,6 +358,7 @@ export async function workspace() {
   );
   const view = student ? studentView(d, d.students[0], today) : { ...d };
   view.groupLinks = groupLinks(payload.groupLinks);
+  view.instituteHistory = history;
   const catalog=profileOptions(payload.profileOptions,masterOptions,colleges,payload.profileOptionsRemoved);
   view.profileOptions=catalog.choices;
   view.masters={...view.masters};
