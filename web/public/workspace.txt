@@ -1152,6 +1152,65 @@ draw()})();</script>
 <script>(()=>{const before=draw;draw=function(){before();if(!office()||page!=='Student'||tab!=='Admission')return;const s=student(),m=$('main');if(!s||!m||m.querySelector('.mvValidityOffice'))return;
  const a=[...m.querySelectorAll('section')].find(x=>/^Admission & training details/.test(x.querySelector('h3')?.textContent.trim()||''));if(!a)return;
  a.insertAdjacentHTML('afterend',panel('Validity',mvValidityGrid(s)));a.nextElementSibling?.classList.add('mvValidityOffice')};draw()})();</script>
+<script>(()=>{
+// Apply for Documents: college templates for students still in college (college name, university,
+// registration number and duration) and post-college templates for graduates (duration only). Every value
+// is filled from the student's record; the student may ask for other dates, and the office sees the change.
+const COLLEGE=['Student ID Card','Internship Offer Letter','Internship Completion Certificate'];
+const POST=[['Student ID Card','Duration / Validity'],['Internship Offer Letter','Internship duration'],['Internship Completion Certificate','Internship duration'],['Experience Letter','Experience duration']];
+const dmy=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?String(d).split('-').reverse().join('-'):(d||'—');
+const college=s=>{const rows=(s.education||[]).filter(e=>e.Institute),kind=l=>/^(pg|m\.?\s?tech|m\.?\s?e\b|mca|mba|master)/i.test(l)?2:/^(ug|b\.?\s?tech|b\.?\s?e\b|bca|bachelor|degree|diploma)/i.test(l)?1:0;
+ const e=rows.filter(e=>kind(String(e.Level||''))).sort((a,b)=>kind(b.Level)-kind(a.Level)||String(b['Passing year']||'').localeCompare(String(a['Passing year']||'')))[0]||rows.at(-1)||{};
+ return {'College name':e.Institute||'',University:e['Board / University']||'','Registration no.':e['Registration number']||s.USN||s['Registration number']||''}};
+// What the ERP holds: admission date to valid-until date, and the college row of the profile.
+window.mvDocRecord=s=>({Start:s?.Joining||'',End:(s&&expiry(s))||'',...college(s||{})});
+// Differences between an application and the student's record, for the office.
+window.mvDocChanges=x=>{const s=D.students.find(y=>y.id===x.sid);if(!s)return [];const r=mvDocRecord(s),out=[];
+ if(x.Start&&r.Start&&(x.Start!==r.Start||x.End!==r.End))out.push('Dates: record '+dmy(r.Start)+' to '+dmy(r.End)+', requested '+dmy(x.Start)+' to '+dmy(x.End));
+ if(x.Template==='College')for(const k of ['College name','University','Registration no.'])if(r[k]&&x[k]&&String(r[k]).trim().toLowerCase()!==String(x[k]).trim().toLowerCase())out.push(k+': record "'+r[k]+'", requested "'+x[k]+'"');
+ return out};
+const latest=(t,tpl)=>D.portalItems.filter(x=>x.kind==='Certificate application'&&x.sid===sid&&(x.Type||x['Certificate type'])===t&&(!x.Template||x.Template===tpl)).at(-1);
+const key=(tpl,t)=>(tpl==='College'?'c':'p')+'-'+t.replace(/[^A-Za-z]/g,'');
+const status=(t,tpl)=>{const a=latest(t,tpl);if(!a||['Rejected','Correction required'].includes(a.Status))return null;const c=D.certificates.find(c=>c.requestId===a.id);
+ return c?wfStatus('Issued')+' '+B('Print / Save PDF',`printCert('${c.id}')`):wfStatus(a.Status)};
+const dates=(k,r,a,lock)=>{const v=a||r;return '<span class="mvDocDates"><input type="date" class="mvDocIn" data-doc="'+k+'" data-f="Start" value="'+E(v.Start||'')+'" data-was="'+E(r.Start)+'" aria-label="Start date" '+(lock?'disabled':'')+'><span>–</span><input type="date" class="mvDocIn" data-doc="'+k+'" data-f="End" value="'+E(v.End||'')+'" data-was="'+E(r.End)+'" aria-label="End date" '+(lock?'disabled':'')+'></span>'};
+// A row shows what the student last applied with; data-was keeps the record value to spot changes.
+const text=(k,f,v,lock,a)=>{const now=(a&&a[f])||v||'';return '<label class="mvDocField"><span>'+E(f)+' *</span><input class="mvDocIn'+(a&&v&&now!==v?' mvDocMoved':'')+'" data-doc="'+k+'" data-f="'+E(f)+'" value="'+E(now)+'" data-was="'+E(v||'')+'" '+(lock?'disabled':'')+'></label>'};
+function table(tpl){const s=student(),r=mvDocRecord(s),list=tpl==='College'?COLLEGE.map(t=>[t,'Duration (start – end)']):POST;
+ const rows=list.map(([t,label],i)=>{const k=key(tpl,t),st=status(t,tpl),lock=!!st,a=latest(t,tpl);
+  const detail=tpl==='College'?'<div class="mvDocCollege">'+text(k,'College name',r['College name'],lock,a)+text(k,'University',r.University,lock,a)+text(k,'Registration no.',r['Registration no.'],lock,a)+'<label class="mvDocField"><span>'+E(label)+' *</span>'+dates(k,r,a,lock)+'</label></div>'
+   :'<div class="mvDocPost"><span>'+E(label)+' *</span>'+dates(k,r,a,lock)+'</div>';
+  return '<tr><td>'+(i+1)+'</td><td><b>'+E(t)+'</b></td><td><span class="mvDocChip">'+(tpl==='College'?'College':'Post-College')+' template</span></td><td>'+detail+'<div class="mvDocNote" id="note-'+k+'"></div></td><td>'+(st||'<button type="button" class="primary" onclick="mvDocApply(\''+tpl+'\',\''+E(t)+'\')">Apply</button>')+'</td></tr>'}).join('');
+ return '<table class="mvDocs"><thead><tr><th>#</th><th>Document type</th><th>Template</th><th>Required details</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table>'}
+window.mvDocApply=async(tpl,t)=>{if(role!=='Student')return;const k=key(tpl,t),o={};for(const el of document.querySelectorAll('[data-doc="'+k+'"]'))o[el.dataset.f]=el.value.trim();
+ if(!o.Start||!o.End||o.End<o.Start)return alert('Enter a start date and an end date after it.');
+ if(tpl==='College'&&(!o['College name']||!o.University||!o['Registration no.']))return alert('Fill college name, university and registration number.');
+ const r=mvDocRecord(student()),moved=o.Start!==r.Start||o.End!==r.End;let reason='Standard request';
+ if(moved){reason=await erpDialog.prompt('Your record shows '+dmy(r.Start)+' to '+dmy(r.End)+'. You asked for '+dmy(o.Start)+' to '+dmy(o.End)+'. Why do you need these dates? The office will review this.','');if(reason===null)return;reason=String(reason).trim();if(!reason)return alert('Please give the reason for the different dates.')}
+ D.portalItems.push({...o,Type:t,Template:tpl,kind:'Certificate application',id:id(),sid,Date:today(),Status:'Pending',Purpose:reason,recordStart:r.Start,recordEnd:r.End,dateChanged:moved});save('Certificate application');draw()};
+document.addEventListener('change',e=>{const el=e.target;if(!el.classList?.contains('mvDocIn'))return;const k=el.dataset.doc,n=document.getElementById('note-'+k);if(!n)return;
+ const all=[...document.querySelectorAll('[data-doc="'+k+'"]')],changed=all.filter(x=>x.dataset.was&&x.value.trim()!==x.dataset.was);all.forEach(x=>x.classList.toggle('mvDocMoved',changed.includes(x)));
+ n.textContent=changed.length?'Changed from your record ('+changed.map(x=>(x.dataset.f==='Start'?'start ':x.dataset.f==='End'?'end ':x.dataset.f+' ')+dmy(x.dataset.was)).join(', ')+'). The office will see this and may ask why.':''});
+const before=draw;draw=function(){before();if(role!=='Student'||page!=='Student'||tab!=='Certificates')return;const m=$('main');if(!m||m.querySelector('.mvDocs'))return;
+ const keep=D.certificateTypes,mine=new Set([...COLLEGE,...POST.map(x=>x[0])]);D.certificateTypes=keep.filter(t=>!mine.has(t));let other='';try{other=erCertGrid()}finally{D.certificateTypes=keep}
+ m.innerHTML='<div class=wf-title>Certificates & Letters</div>'+panel('Apply for documents','<h4 class="mvDocHead">College templates · for pursuing students (with college details)</h4>'+table('College')+'<h4 class="mvDocHead">Post-college templates · for graduated students (duration only)</h4>'+table('Post-College')+'<p class="mvDocHint">Details are filled from your profile and admission record. Change a date only if you need different dates; the office reviews every change.</p>')
+  +panel('Other documents',other)+panel('My applications',wfCertRows())+panel('Issued documents',certs(student()))};
+// Office: the application list and the review screen show where the student asked for something different.
+const rows=wfCertRows;wfCertRows=function(all=false){const list=D.portalItems.filter(x=>x.kind==='Certificate application'&&(all||x.sid===sid));
+ return grid(['Student','Certificate type','Template','Applied','Requested dates','Changed from record','Status','Office remarks','Action'],list.map(x=>{const ch=mvDocChanges(x);
+  return [E(D.students.find(s=>s.id===x.sid)?.Name),E(x.Type||x['Certificate type']),E(x.Template?x.Template+' template':'—'),E(x.Date),'<span class="'+(ch.length?'mvDocFlag':'')+'">'+E(dmy(x.Start||x['Start date'])+' to '+dmy(x.End||x['End date']))+'</span>',ch.length?'<span class="mvDocFlag">⚠ '+ch.map(E).join('<br>')+(x.Purpose&&x.Purpose!=='Standard request'?'<br><i>Reason: '+E(x.Purpose)+'</i>':'')+'</span>':'No change',wfStatus(x.Status),E(x.response||'—'),office()&&['Pending','Correction required'].includes(x.Status)?B('Review',`wfCertReview('${x.id}')`):E(x.number||'—')]}))};
+const review=wfCertReview;wfCertReview=function(i){review(i);const x=D.portalItems.find(y=>y.id===i),ch=x?mvDocChanges(x):[],box=$('inlineEditor')||$('dlg');if(!ch.length||!box||box.querySelector('.mvDocAlert'))return;
+ box.querySelector('h2')?.insertAdjacentHTML('afterend','<div class="mvDocAlert"><b>⚠ Student asked for details different from the record</b><br>'+ch.map(E).join('<br>')+(x.Purpose?'<br>Reason: '+E(x.Purpose):'')+'</div>')};
+// The issued document keeps the template and the college details of the application.
+const decide=wfCertDecision;wfCertDecision=function(i,f){decide(i,f);const x=D.portalItems.find(y=>y.id===i),c=x&&D.certificates.find(c=>c.requestId===i);if(!c||c.Template)return;
+ Object.assign(c,{Template:x.Template||'',"College name":x['College name']||'',University:x.University||'',"Registration no.":x['Registration no.']||''});save('Certificate details');draw()};
+})();</script>
+<style>#main table.mvDocs{width:100%!important;border-collapse:collapse;margin:4px 0 12px;table-layout:auto!important}#main table.mvDocs>colgroup{display:none!important}#main .mvDocs th,#main .mvDocs td{width:auto!important;min-width:0!important}.mvDocs th{background:#e3efdc;text-align:left;padding:6px 8px;font-size:13px}.mvDocs td{border-top:1px solid #dbe3ec;padding:6px 8px;vertical-align:middle;font-size:13px}#main .mvDocs :is(td,th):first-child{width:28px!important}#main .mvDocs :is(td,th):nth-child(2){width:220px!important}#main .mvDocs :is(td,th):nth-child(3){width:160px!important}#main .mvDocs :is(td,th):last-child{width:150px!important;text-align:center}
+.mvDocChip{display:inline-block;background:#e3edf9;color:#1f3f66;border-radius:12px;padding:3px 10px;font-size:12px;white-space:nowrap}.mvDocCollege{display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(110px,1fr) minmax(100px,.9fr) minmax(260px,1.6fr);gap:6px}.mvDocField{display:grid;gap:2px;margin:0}.mvDocField>span,.mvDocPost>span{font-size:11px;color:#475569}
+.mvDocPost{display:grid;grid-template-columns:170px minmax(260px,420px);align-items:center;gap:8px}.mvDocDates{display:flex;align-items:center;gap:4px}.mvDocDates input{min-width:115px!important;flex:1}#main .mvDocs input.mvDocIn{width:100%!important;box-sizing:border-box;border:1px solid #c4d1e0!important;border-radius:5px!important;background:#fff!important;padding:4px 6px!important;height:30px!important}#main .mvDocs input.mvDocIn:disabled{background:#f1f5f9!important;color:#64748b}#main .mvDocs input.mvDocIn.mvDocMoved{background:#fff4cc!important;border-color:#d99a00!important}
+.mvDocNote{color:#8a5a00;font-size:12px;margin-top:2px}.mvDocNote:empty{display:none}.mvDocHead{margin:10px 0 4px;font-size:14px;color:#1f3f66}.mvDocHint{color:#64748b;font-size:12px;margin:0}
+.mvDocFlag{background:#fff4cc;color:#6b4300;display:inline-block;padding:2px 4px;border-radius:4px}.mvDocAlert{background:#fff4cc;border:1px solid #e0b100;border-radius:6px;padding:8px;margin:6px 0;color:#5a3a00}
+@media(max-width:900px){.mvDocCollege{grid-template-columns:1fr 1fr}.mvDocPost{grid-template-columns:1fr}}</style>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.

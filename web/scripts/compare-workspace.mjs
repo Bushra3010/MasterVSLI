@@ -47,6 +47,10 @@ compare(
     `<input type="radio" name="'+name+'" value="'+E(v)+'" '+(v===sel?'checked':'')+' required>`,
     `<input type="radio" name="'+name+'" value="__alt" required>`,
     `<input class="mvDriveAlt" name="'+name+'Alt" type="'+type+'" '+rule+' placeholder="'+hint+'" aria-label="Alternate '+name.toLowerCase()+'">`,
+    // Apply for Documents: college and post-college templates, filled from the record and editable.
+    `<input class="mvDocIn'+(a&&v&&now!==v?' mvDocMoved':'')+'" data-doc="'+k+'" data-f="'+E(f)+'" value="'+E(now)+'" data-was="'+E(v||'')+'" '+(lock?'disabled':'')+'>`,
+    `<input type="date" class="mvDocIn" data-doc="'+k+'" data-f="End" value="'+E(v.End||'')+'" data-was="'+E(r.End)+'" aria-label="End date" '+(lock?'disabled':'')+'>`,
+    `<input type="date" class="mvDocIn" data-doc="'+k+'" data-f="Start" value="'+E(v.Start||'')+'" data-was="'+E(r.Start)+'" aria-label="Start date" '+(lock?'disabled':'')+'>`,
     // Attendance in the client's IN / OUT format: month, date and present / not present filters.
     `<input type=date value="'+E(day)+'" max="'+today()+'" onchange="mvAttDay=this.value;draw()">`,
     `<input type=month value="'+E(month)+'" max="'+today().slice(0,7)+'" onchange="mvAttMonth=this.value;draw()">`,
@@ -119,6 +123,7 @@ compare(
     "function mvDriveSheet(",
     "function mvSheetFile(",
     "function mvValidityGrid(",
+    "function table(",
     "function keep(",
     "function langOpen(",
     "function monthly(",

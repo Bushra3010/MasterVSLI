@@ -215,7 +215,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
       return [...root.querySelectorAll("input,select,textarea")]
         .filter((e) => e.name !== "Mobile country code")
         // The attendance month, date and present / not present filters are the ERP's own.
-        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther") && !e.classList.contains("mvAddrOpt"))
+        .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther") && !e.classList.contains("mvAddrOpt") && !e.classList.contains("mvDocIn"))
         // Career gaps moved from Education to Professional, where a job also has From / To dates.
         .filter((e) => e.closest("section")?.querySelector("h3")?.textContent.trim() !== "Career gaps" && !e.closest(".mvWork"))
         .map((e) => [
@@ -238,7 +238,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
           e.max,
         ]);
     }
-    const a = get(ref);
+    let a = get(ref);
     let b = get(app);
     // The inline certificate row also asks for the detail each document type needs.
     if (role === "Student" && [page, tab].includes("Certificates"))
@@ -246,6 +246,13 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         (field) =>
           !["Required by", "Term", "Reference details"].includes(field[2]),
       );
+    // Student ID card, internship offer and completion letters and the experience letter are applied
+    // from the "Apply for documents" tables (college / post-college templates), so the list of other
+    // documents has four fewer rows of type, start, end and purpose.
+    if (role === "Student" && [page, tab].includes("Certificates")) {
+      assert.equal(b.length, a.length - 4 * 4, "Certificates: other documents");
+      a = a.slice(0, b.length);
+    }
     if (page === "Student" && app.eval("sections").includes(tab)) {
       const main = app.document.querySelector("#main");
       if (role !== "Student")
