@@ -118,6 +118,7 @@ compare(
     "function mvXlsx(",
     "function mvDriveSheet(",
     "function mvSheetFile(",
+    "function mvValidityGrid(",
     "function keep(",
     "function langOpen(",
     "function monthly(",
