@@ -28,29 +28,35 @@ export function termsUploads(posted: Row[], next: Row[], by: string) {
   return { list, uploads };
 }
 
-/** Adds a private link that works for 12 hours. The link itself is never stored. */
-export async function termsLinks(list: Row[], demo: boolean) {
-  if (!list.length) return [];
-  if (demo)
-    return Promise.all(
-      list.map(async (x) => {
-        const f = await readFile(x.path);
-        return {
-          ...x,
-          url: f
-            ? `data:${f.type};base64,${Buffer.from(f.bytes).toString("base64")}`
-            : "",
-        };
-      }),
-    );
-  const { data, error } = await supabaseAdmin()
+/** Private links that work for 12 hours. They are never stored. */
+async function linksFor(paths: string[], demo: boolean) {
+  const links = new Map<string, string>();
+  if (!paths.length) return links;
+  if (demo) {
+    for (const path of paths) {
+      const f = await readFile(path);
+      if (f) links.set(path, `data:${f.type};base64,${Buffer.from(f.bytes).toString("base64")}`);
+    }
+    return links;
+  }
+  const { data } = await supabaseAdmin()
     .storage.from("student-docs")
-    .createSignedUrls(
-      list.map((x) => x.path),
-      43200,
-    );
+    .createSignedUrls(paths, 43200);
   // The workspace still opens if the pictures cannot be reached.
-  if (error) return list.map((x) => ({ ...x, url: "" }));
-  const links = new Map(data.map((x) => [x.path, x.signedUrl]));
+  for (const x of data ?? []) if (x.path && x.signedUrl) links.set(x.path, x.signedUrl);
+  return links;
+}
+export async function termsLinks(list: Row[], demo: boolean) {
+  const links = await linksFor(list.map((x) => x.path), demo);
   return list.map((x) => ({ ...x, url: links.get(x.path) || "" }));
+}
+
+/** Profile photos cannot use the signed-in document address inside the workspace frame. */
+export async function photoLinks(students: Row[], demo: boolean) {
+  const photos = students.map((s) => s.identityDocs?.["Profile photo"]).filter((p) => p?.path);
+  const links = await linksFor(photos.map((p) => p.path), demo);
+  for (const p of photos) {
+    p.url = links.get(p.path) || "";
+    delete p.path;
+  }
 }

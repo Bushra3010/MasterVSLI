@@ -6,6 +6,8 @@ import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
 import { admit, setFee } from "./admission";
 import { changeCourse } from "./courses";
+import { merge } from "./merge";
+import { changeResume } from "./resumes";
 import type { Row } from "./model";
 const PREFS = "mvWorkspacePrefs";
 function savedPrefs(): Record<string, string> {
@@ -30,39 +32,91 @@ export default function Frame({
   const router = useRouter();
   const ref = useRef<HTMLIFrameElement>(null);
   const [notice, setNotice] = useState("Loading MasterVLSI…");
+  const [retry, setRetry] = useState(false);
+  const again = useRef(() => {});
   useEffect(() => {
     const frame = ref.current!;
     let version = revision,
       active = true,
       saving = false,
       failed = false,
-      pending = "";
+      pending = "",
+      // What this page last sent, and the records the server holds after it.
+      local: Row = data,
+      server: Row = data;
+    const signedOut = () =>
+      Error("You are signed out. Sign in from another tab, then press Try again.");
+    async function send(value: Row) {
+      for (let attempt = 0; ; attempt++) {
+        const body = merge(local, value, server);
+        let result: Response;
+        try {
+          result = await fetch("/workspace/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: version, role, value: body }),
+          });
+        } catch {
+          if (attempt >= 3) throw Error("Not saved: check the internet connection, then press Try again.");
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+          // The first try may have reached the server, so read the records again.
+          await latest().catch(() => {});
+          continue;
+        }
+        if (result.redirected || result.status === 403) throw signedOut();
+        if (result.ok) {
+          version = (await result.json()).revision;
+          local = value;
+          server = body;
+          return;
+        }
+        if (result.status !== 409 || attempt >= 8)
+          throw Error((await result.json().catch(() => null))?.error || "Not saved. Press Try again.");
+        // Someone else saved in between: take their records and put this change on top.
+        const seen = version;
+        await latest();
+        if (version === seen)
+          throw Error("This change was not accepted. Reload the page and check the entry.");
+        await new Promise((r) => setTimeout(r, Math.random() * 300 * (attempt + 1)));
+      }
+    }
+    async function latest() {
+      const r = await fetch("/workspace/sync", { cache: "no-store" });
+      if (r.redirected || r.status === 403) throw signedOut();
+      if (!r.ok) throw Error("Not saved. Press Try again.");
+      const fresh = await r.json();
+      if (fresh.role !== role) throw signedOut();
+      version = fresh.revision;
+      server = fresh.value;
+    }
     async function flush() {
       if (saving || failed) return;
       saving = true;
+      setRetry(false);
       setNotice("Saving…");
+      let text = "";
       try {
         while (pending) {
-          const value = JSON.parse(pending);
+          text = pending;
           pending = "";
-          const result = await fetch("/workspace/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ revision: version, role, value }),
-          });
-          if (!result.ok) throw Error();
-          version = (await result.json()).revision;
+          await send(JSON.parse(text));
         }
         setNotice("");
-      } catch {
+      } catch (e) {
         failed = true;
-        setNotice(
-          "Changes not saved. Copy your edits and reload to check for newer records.",
-        );
+        // The entry is kept: the next change or Try again sends it once more.
+        pending ||= text;
+        setRetry(true);
+        setNotice((e as Error).message);
       } finally {
         saving = false;
       }
     }
+    again.current = () => {
+      if (saving || !pending) return;
+      failed = false;
+      void flush();
+    };
     function guard(e: BeforeUnloadEvent) {
       if (saving || failed) {
         e.preventDefault();
@@ -167,6 +221,17 @@ export default function Frame({
             admitting = false;
           });
       }
+      if (msg?.kind === "resume") {
+        const reply = (result: object) =>
+          frame.contentWindow?.postMessage({ kind: "resumeResult", ...result }, "*");
+        void (async () => {
+          // A resume added a moment ago must reach the server first.
+          while (saving && !failed) await new Promise((r) => setTimeout(r, 150));
+          if (failed) return reply({ error: "Your last change is not saved yet. Press Try again first." });
+          reply(await changeResume(String(msg.op), String(msg.id)));
+        })().catch(() => reply({ error: "The resume could not be changed. Try again." }));
+        return;
+      }
       if (msg?.kind === "course" && ["Admin", "Super Admin"].includes(role)) {
         const reply = (result: object) =>
           frame.contentWindow?.postMessage({ kind: "courseResult", ...result }, "*");
@@ -199,6 +264,7 @@ export default function Frame({
         router.push("/students/" + encodeURIComponent(msg.id));
       if (msg?.kind === "save" && typeof msg.value === "string") {
         pending = msg.value;
+        failed = false;
         void flush();
       }
     }
@@ -252,6 +318,11 @@ export default function Frame({
           className="fixed bottom-3 right-3 rounded bg-slate-900 p-3 text-sm text-white"
         >
           {notice}
+          {retry && (
+            <button type="button" className="ml-3 rounded bg-white px-2 py-1 font-semibold text-slate-900" onClick={() => again.current()}>
+              Try again
+            </button>
+          )}
         </div>
       )}
     </>

@@ -1,7 +1,7 @@
 import { cleanOptions, profileOptions } from "./options";
 import { accessRows, applyRequestDecision, groupLinks, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
-import { termsLinks } from "./terms";
+import { photoLinks, termsLinks } from "./terms";
 import "server-only";
 import { loadFiles } from "./files";
 import { loadCatalog, type Write } from "./catalog";
@@ -155,7 +155,8 @@ async function persist(
   if (error) throw error;
   return data === true;
 }
-export async function workspace() {
+/** `links` adds the private picture links, which only a page being opened needs. */
+export async function workspace(links = true) {
   const user = await getSession();
   if (!user || user.role === "college") return null;
   const student = user.role === "student",
@@ -191,6 +192,7 @@ export async function workspace() {
   const base: Row[] = students.map((s) => ({
     accessRows: accessRows({ id: s.id, Email: s.email }, access),
     "Hold reason": s.extra?.hold?.reason || "",
+    lockedResumes: (s.extra as Row | undefined)?.locked_resumes || [],
     lifecycle:
       s.status === "on_hold"
         ? "On hold"
@@ -302,6 +304,7 @@ export async function workspace() {
       Status: s.Status,
       Fee: s.Fee,
       Joining: s.Joining,
+      lockedResumes: s.lockedResumes,
       // "hybrid" and "Hybrid" are the same choice.
       "Training mode": String(
         extra["Training mode"] || s["Training mode"] || "",
@@ -402,7 +405,10 @@ export async function workspace() {
   }
   if (role !== "Super Admin" && !student)
     view.portalItems = view.portalItems.filter((x: Row) => !confidential(x));
-  view.termsImages = await termsLinks(d.termsImages || [], user.demo);
+  if (links) {
+    view.termsImages = await termsLinks(d.termsImages || [], user.demo);
+    await photoLinks(view.students, user.demo);
+  }
   // Sign only resources visible to this session. Never persist a signed link.
   const paths = (view.basicVideos || [])
     .map((v: Row) => trainingPath(v.mediaKey))

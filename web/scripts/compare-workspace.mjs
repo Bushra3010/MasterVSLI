@@ -69,6 +69,9 @@ compare(
     // Shown only while the live college list is empty.
     '<input name="Name" aria-label="College name" placeholder="College name" maxlength="150" required>',
     '<input name="City" aria-label="City" placeholder="City" maxlength="80">',
+    // Details sent to a company's HR, chosen per drive
+    `<input type="checkbox" name="part" value="'+E(k)+'" '+(hide.includes(k)?'':'checked')+'>`,
+    '<select name="upto">',
     // A lead is admitted into an existing ERP course.
     '<select name="Course" required>',
     // In-dropdown option manager
@@ -131,6 +134,9 @@ compare(
     "function mvXlsx(",
     "function mvDriveSheet(",
     "function mvSheetFile(",
+    // Resume library with lock; profile photo in the circle
+    "function library(",
+    "function small(",
     "function mvValidityGrid(",
     "function table(",
     "function keep(",

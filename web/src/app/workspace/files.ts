@@ -46,7 +46,7 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
   const portal = new Map<string, Row>(d.portalItems.map((x: Row) => [x.id, x]));
   const native = new Map<string, Row>();
   for (const doc of docs.sort((a, b) =>
-    String(a.uploaded_at).localeCompare(String(b.uploaded_at)),
+    String(a.uploaded_at || "").localeCompare(String(b.uploaded_at || "")),
   )) {
     const s = students.get(doc.student_id);
     if (
@@ -68,6 +68,7 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
         type: s.documentFields?.[doc.id]?.type || key,
         data: url,
         status: doc.verified ? "Verified" : "Pending",
+        ...(doc.kind === "photo" ? { path: doc.storage_path } : {}),
       };
     } else {
       portal.set(doc.id, {
@@ -87,9 +88,13 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
               Version: resume.version,
             }
           : {}),
+        ...(doc.kind === "resume"
+          ? { Locked: (s.lockedResumes || []).includes(doc.id) }
+          : {}),
       });
     }
   }
+  for (const s of students.values()) delete s.lockedResumes;
   d.portalItems = [...portal.values()];
   const postedTerms: Row[] = d.termsImages || [];
   const issued = new Set(d.certificates.map((x: Row) => x.id));
@@ -189,6 +194,8 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
           files.push({ action: "verify", id: x.id, student_id: x.sid });
         return false;
       }
+      // Removed since this page was opened.
+      if (x.file?.startsWith("/api/documents/")) return false;
       if (!x.file?.startsWith("data:")) return true;
       upload(
         x.sid,

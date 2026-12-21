@@ -153,7 +153,11 @@ export function applyStudent(d: Row, s: Row, input: Row, today: string) {
     "portalItems",
     "mvPlacementReports",
   ]) {
-    for (const x of input[k].slice(current[k].length)) {
+    const known = new Set(current[k].map((r: Row) => r.id));
+    for (const x of input[k]) {
+      if (known.has(x.id) || x.native) continue;
+      // A stored file that is no longer in the record was removed; an old page must not bring it back.
+      if (k === "portalItems" && String(x.file || "").startsWith("/api/documents/")) continue;
       if (
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
           x.id,
