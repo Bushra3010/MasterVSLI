@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { signOut } from "../auth-actions";
 import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
-import { admit } from "./admission";
+import { admit, setFee } from "./admission";
 import { changeCourse } from "./courses";
 import type { Row } from "./model";
 const PREFS = "mvWorkspacePrefs";
@@ -173,6 +173,17 @@ export default function Frame({
         void changeCourse({ op: msg.op, name: msg.name, months: msg.months })
           .then(reply)
           .catch(() => reply({ error: "Could not change the course. Try again." }));
+        return;
+      }
+      if (msg?.kind === "fee" && unified) {
+        const reply = (result: object) =>
+          frame.contentWindow?.postMessage({ kind: "feeResult", ...result }, "*");
+        void (async () => {
+          // The other admission settings are saved first.
+          while (saving && !failed) await new Promise((r) => setTimeout(r, 150));
+          if (failed) return reply({ error: "The fee was not saved. Reload and try again." });
+          reply(await setFee(String(msg.id), Number(msg.fee)));
+        })().catch(() => reply({ error: "The fee could not be saved. Try again." }));
         return;
       }
       if ((saving || failed) && ["back", "review"].includes(msg?.kind)) return;

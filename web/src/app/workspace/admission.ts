@@ -1,9 +1,10 @@
 "use server";
 
-import { getStore, requireStaff } from "@/lib/session";
+import { getSession, getStore, requireStaff } from "@/lib/session";
 import { getRepo } from "@/lib/server";
 import { todayISO } from "@/lib/format";
 import { studentWithEmail } from "@/lib/unique-email";
+import type { Student } from "@/lib/types";
 
 export async function admit(form: Record<string, string>) {
   await requireStaff();
@@ -48,7 +49,8 @@ export async function admit(form: Record<string, string>) {
     course_id: course.id,
     training_mode: "hybrid",
     admission_date: joining,
-    total_fee: 0,
+    // The course's standard fee. Super Admin can change it on the admission settings.
+    total_fee: Number(course.fee) || 0,
     allocations: [],
   });
   const alt_phone = form["Alternate mobile"]?.trim(),
@@ -61,5 +63,23 @@ export async function admit(form: Record<string, string>) {
     course: course.name,
     joining: student.admission_date,
     months: course.duration_months,
+    fee: Number(student.total_fee) || 0,
   };
+}
+
+/** Super Admin sets the course fee (without GST) of one student. */
+export async function setFee(id: string, amount: number) {
+  const session = await getSession();
+  if (session?.role !== "super_admin")
+    return { error: "Only Super Admin can change the course fee." };
+  const fee = Number(amount);
+  if (typeof id !== "string" || !Number.isFinite(fee) || fee < 0 || fee > 10000000)
+    return { error: "Enter a valid course fee." };
+  const [student] = await (await getStore()).select<Student>("students", {
+    eq: { id },
+    limit: 1,
+  });
+  if (!student) return { error: "Student not found." };
+  await (await getRepo()).updateStudent(id, { total_fee: Math.round(fee) });
+  return { id, fee: Math.round(fee) };
 }

@@ -37,6 +37,11 @@ compare(
     '<select aria-label="Demo student" onchange="mv360Open(this.value)">',
   ],
   [
+    // Private tenant profile link; confidential incident report form.
+    '<input id="mvLinkBox" readonly style="flex:1;min-width:260px" value="${esc(linkOf(p))}">',
+    "<select name=Contact>",
+    "<select name=Topic required>",
+    "<textarea name=Details required maxlength=3000 rows=5>",
     // Languages are picked from a list.
     `<input type=checkbox value="'+E(v)+'" checked>`,
     `<input type=checkbox value="'+E(x)+'" '+(picked.has(x)?'checked':'')+'>`,
@@ -78,7 +83,11 @@ compare(
   /\b(?:field|fields|selectField|inp|input|form|F|fld)\([^\n)]*\)/gi,
   // The ERP course sets validity and the Finance tab holds the fee plan.
   ["inp('Fee',0,'number')", "inp('Validity months',6,'number')"],
-  ["inp('Reference details','','text',true)", "inp('Required by','','date',true)", "inp('Term','','text',false)"],
+  ["inp('Reference details','','text',true)", "inp('Required by','','date',true)", "inp('Term','','text',false)",
+    // Confidential report, tenant contact details and earlier companies.
+    "field('Incident date','','date')", "field('Person involved (if known)", "field('Place')",
+    "field(`profiles.${i}.${k}`,p[k]??'',t||'text')",
+    "inp('Company','Company')", "inp('From','From','date')", "inp('To','To','date')"],
 );
 compare(
   "Named function declarations",
@@ -129,6 +138,9 @@ compare(
     "function monthly(",
     "function register(",
     "function mvTenantClean(",
+    // Fixed education rows and references, marks out of, local guardian, companies, ID upload,
+    // Terms & Conditions images, confidential reports and the tenant's own profile link
+    ...["mvGuardianPanel", "mvGuardianSync", "mvIdUpload", "mvJobs", "mvMarks", "mvPro", "mvRefs", "mvSelect", "mvTenantExtras", "mvTerms", "refTable", "reportList", "shrink"].map((name) => "function " + name + "("),
     "function quiet(",
     "function college(",
     "function tenant(",

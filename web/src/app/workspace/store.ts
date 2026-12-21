@@ -1,6 +1,7 @@
 import { cleanOptions, profileOptions } from "./options";
 import { accessRows, applyRequestDecision, groupLinks, officeRemovalQueue } from "./model";
 import { trainingPath } from "./training";
+import { termsLinks } from "./terms";
 import "server-only";
 import { loadFiles } from "./files";
 import { loadCatalog, type Write } from "./catalog";
@@ -28,11 +29,11 @@ import type {
   Payment,
   AttendanceRecord,
 } from "@/lib/types";
-import { empty, studentView, applyStudent, instituteHistory, type Row } from "./model";
+import { confidential, empty, studentView, applyStudent, instituteHistory, type Row } from "./model";
 
 type Version = { revision: number; payload: Row };
 const memory = globalThis as typeof globalThis & { erpWorkspace?: Version };
-async function read(demo: boolean): Promise<Version> {
+export async function read(demo: boolean): Promise<Version> {
   if (demo)
     return structuredClone(memory.erpWorkspace ?? { revision: 0, payload: {} });
   const { data, error } = await supabaseAdmin()
@@ -42,6 +43,12 @@ async function read(demo: boolean): Promise<Version> {
     .single();
   if (error) throw new Error("Apply the ERP workspace migration first");
   return data;
+}
+/** Demo only: stores the payload if nobody saved in between. */
+export function saveDemo(revision: number, payload: Row) {
+  if ((memory.erpWorkspace?.revision ?? 0) !== revision) return false;
+  memory.erpWorkspace = structuredClone({ revision: revision + 1, payload });
+  return true;
 }
 async function persist(
   user: Session,
@@ -295,6 +302,10 @@ export async function workspace() {
       Status: s.Status,
       Fee: s.Fee,
       Joining: s.Joining,
+      // "hybrid" and "Hybrid" are the same choice.
+      "Training mode": String(
+        extra["Training mode"] || s["Training mode"] || "",
+      ).replace(/^./, (c) => c.toUpperCase()),
       "Mobile country code": s["Mobile country code"],
       validityEnd: s.validityEnd,
       "Course duration": s["Course duration"],
@@ -389,6 +400,9 @@ export async function workspace() {
     delete view.tenant360;
     view.globalDirectory = {};
   }
+  if (role !== "Super Admin" && !student)
+    view.portalItems = view.portalItems.filter((x: Row) => !confidential(x));
+  view.termsImages = await termsLinks(d.termsImages || [], user.demo);
   // Sign only resources visible to this session. Never persist a signed link.
   const paths = (view.basicVideos || [])
     .map((v: Row) => trainingPath(v.mediaKey))
@@ -453,6 +467,11 @@ export async function workspace() {
         input.tenant360 = d.tenant360;
       }
       if (role !== "Super Admin") {
+        // These are not shown to other office users, so their saves must not drop or add any.
+        input.portalItems = [
+          ...input.portalItems.filter((x: Row) => !confidential(x)),
+          ...d.portalItems.filter(confidential),
+        ];
         for (const r of d.mvContent) {
           const changed = input.mvContent.find((x: Row) => x.id === r.id);
           if (!changed || changed.removed !== r.removed) return false;
@@ -524,6 +543,7 @@ export async function workspace() {
             "profileOptionsRemoved",
             "profileInstitutes",
             "admissionCourses",
+            "courseBatches",
           ].includes(key)
         )
           d[key] = input[key];
@@ -668,7 +688,14 @@ export async function workspace() {
       throw error;
     }
   }
-  if (!student) view.admissionCourses = courses.map((c) => c.name).sort();
+  if (!student) {
+    view.admissionCourses = courses.map((c) => c.name).sort();
+    view.courseBatches = courses.map((c) => ({
+      course: c.name,
+      fee: Number(c.fee) || 0,
+      batches: batches.filter((b) => b.course_id === c.id).map((b) => b.name),
+    }));
+  }
   view.demoMode = user.demo;
   return { view, role, revision, save };
 }

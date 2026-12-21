@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/no-access", "/manifest.webmanifest", "/verify", "/api/webhooks", "/api/cron", "/iclock", "/api/public", "/apply", "/auth", "/college-register"];
+const PUBLIC = ["/login", "/no-access", "/manifest.webmanifest", "/verify", "/api/webhooks", "/api/cron", "/iclock", "/api/public", "/apply", "/auth", "/college-register", "/tenant-profile"];
 
 /** Sends the browser to the sign-in page. A server action gets Next's own redirect header instead of a 307. */
 function toLogin(request: NextRequest) {

@@ -27,6 +27,7 @@ export const workspaceMenu = [
   "Certificate Requests",
   "Placement Drives",
   "Earnings Administration",
+  "Confidential Reports",
 ];
 
 export function workspaceModule(hash: string) {

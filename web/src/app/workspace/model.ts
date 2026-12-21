@@ -47,7 +47,7 @@ export function matches(r: Row, s: Row, payments: Row[], today: string) {
   return fields[r.target]?.some((x) => x && r.values.includes(String(x)));
 }
 const personal =
-  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|LinkedIn|Company|Designation|Experience|Work from|Work to|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|previousEvaluations|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
+  "Native place|District|Name|Mobile|Mobile country code|Email|Alternate mobile|Alternate email|Date of birth|Gender|Location|State|Address|Emergency contact|Local guardian|Local guardian name|Local guardian relation|Local guardian mobile|LinkedIn|Company|Designation|Experience|Work from|Work to|Skills|Career gap|Career objective|Employment status|education|previous|previousEvaluation|previousEvaluations|professional|family|addresses|references|gaps|pg|identity|photo|locked|profileSubmittedClean|Marital status|Blood group|Nationality|Languages|Aadhaar|PAN|WhatsApp|Resume".split(
     "|",
   );
 const ownLists = [
@@ -61,6 +61,8 @@ const ownLists = [
   "mvComplimentary",
   "mvHistory",
 ];
+/** Confidential reports reach only the student who wrote them and Super Admin. */
+export const confidential = (x: Row) => x.kind === "Confidential report";
 function eligible(d: Row, s: Row) {
   const y = Number(
     s.education?.find((x: Row) => x.Level === "UG")?.["Passing year"],
@@ -78,6 +80,7 @@ export function studentView(d: Row, s: Row, today: string) {
   view.students = [s];
   view.approvedOptions = d.approvedOptions || {};
   view.groupLinks = groupLinks(d.groupLinks);
+  view.termsImages = d.termsImages || [];
   view.learning = (d.learning || []).filter(
     (x: Row) => !x.Course || x.Course === s.Course,
   );

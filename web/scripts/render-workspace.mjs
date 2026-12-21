@@ -97,12 +97,15 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   // Developer reference holds the standalone prototypes and their sample data, so only the demo lists it.
   const live = (name) => name !== "Developer reference";
   const menu = buttons(ref).filter(live);
-  assert.deepEqual(buttons(app), menu);
+  // Confidential incident reports are the ERP's own page, for Super Admin only.
+  const own = (name) => name !== "Confidential Reports";
+  assert.equal(buttons(app).includes("Confidential Reports"), role === "Super Admin");
+  assert.deepEqual(buttons(app).filter(own), menu);
   const demo = boot(role, { ...data, demoMode: true });
-  assert.deepEqual(buttons(demo), buttons(ref));
+  assert.deepEqual(buttons(demo).filter(own), buttons(ref));
   demo.close();
   if (role === "Super Admin") {
-    assert.deepEqual(workspaceMenu.filter(live), menu);
+    assert.deepEqual(workspaceMenu.filter(live).filter(own), menu);
     const unified = boot(role, data, {
       unified: true,
       initialModule: "Student",
@@ -216,6 +219,10 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         .filter((e) => e.name !== "Mobile country code")
         // The attendance month, date and present / not present filters are the ERP's own.
         .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther") && !e.classList.contains("mvAddrOpt") && !e.classList.contains("mvDocIn"))
+        // Local guardian, Terms & Conditions images and earlier companies are the ERP's own.
+        .filter((e) => !e.closest(".mvGuardian,.mvTerms,.mvJobs"))
+        // Education and its references follow the office's rules (checked below), not the client's free rows.
+        .filter((e) => !/^(Education|College contacts)/.test(e.closest("section")?.querySelector("h3")?.textContent.trim() ?? ""))
         // Career gaps moved from Education to Professional, where a job also has From / To dates.
         .filter((e) => e.closest("section")?.querySelector("h3")?.textContent.trim() !== "Career gaps" && !e.closest(".mvWork"))
         .map((e) => [
@@ -229,7 +236,8 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
           e.disabled,
           e.maxLength,
           e.pattern,
-          e.accept,
+          // The Government ID says exactly which files are accepted.
+          e.id === "wholeID" ? "" : e.accept,
           e.min,
           e.multiple,
           e.labels?.[0]?.firstChild?.nodeValue?.trim(),
@@ -259,6 +267,34 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         assert.equal(main.querySelectorAll("nav button").length, 14, tab);
       if (["Overview", "Fees"].includes(tab))
         assert.doesNotMatch(main.textContent, /NaN|undefined%/);
+    }
+    // Employment status comes first, and a fresher's other fields are closed.
+    if (page === "Student" && tab === "Professional") {
+      const main = app.document.querySelector("#main");
+      const status = main.querySelector('[name="Employment status"]');
+      if (status && !status.disabled) {
+        const others = [...status.form.elements].filter((e) => e !== status && e.name);
+        const was = status.value;
+        status.value = "Fresher";
+        status.dispatchEvent(new app.Event("change"));
+        assert.ok(others.every((e) => e.disabled));
+        status.value = was === "Fresher" ? "Working" : was;
+        status.dispatchEvent(new app.Event("change"));
+        assert.ok(others.some((e) => !e.disabled));
+        b = get(app);
+      }
+      for (const list of [a, b]) {
+        for (const field of list) field[6] = false;
+        list.sort((x, y) => String(x[2]).localeCompare(String(y[2])));
+      }
+    }
+    // Only 10th, 12th and UG are fixed; the level of any other row is PG or PhD. References cannot change level.
+    if (page === "Student" && tab === "Education" && app.eval("canEditProfile()")) {
+      const main = app.document.querySelector("#main");
+      assert.deepEqual([...main.querySelectorAll("tr")].map((r) => r.cells[0]?.textContent.trim()).filter((t) => ["10th", "12th / PUC", "UG"].includes(t)).slice(0, 3), ["10th", "12th / PUC", "UG"]);
+      assert.equal(main.querySelector('select[aria-label="Level"]'), null);
+      for (const e of main.querySelectorAll('[aria-label^="Level (PG"]'))
+        assert.ok([...e.options].every((o) => !["10th", "UG", "12th / PUC"].includes(o.value)));
     }
     // Professional Details lists industry job titles in the ERP, not the client's college posts.
     if (page === "Student" && tab === "Professional")

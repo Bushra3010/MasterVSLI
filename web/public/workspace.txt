@@ -465,12 +465,13 @@ draw=function(){prior();if(role!=='Student'||page!=='Student')return;let m=$('ma
 if(['Personal','Education','Professional','Training'].includes(tab)){
  const old=m.querySelector('nav'),f=$('wholePersonal');
  // Personal, family and address details are one page: no separate tabs for them.
- const labels=['Personal Details','Education Details','Professional Details','Previous Training'];
- const current=({Personal:0,Education:1,Professional:2,Training:window.mvPrevious?3:-1}[tab]);
+ const labels=['Personal Details','Local Guardian','Education Details','Professional Details','Previous Training'];
+ const current=({Personal:window.mvGuardian?1:0,Education:2,Professional:3,Training:window.mvPrevious?4:-1}[tab]);
  const n=tabs(labels,current,i=>{
    // The last profile tab opens the previous-institute assessment; MasterVLSI Learning has its own menu entry.
-   window.mvPrevious=i===3;
-   tab=['Personal','Education','Professional','Training'][i];draw();
+   if($('wholePersonal')&&canEditProfile())mvSaveDraft(true);
+   window.mvPrevious=i===4;window.mvGuardian=i===1;
+   tab=['Personal','Personal','Education','Professional','Training'][i];draw();
  });
  if(old)old.replaceWith(n);else m.prepend(n);
  function show(){if(f)for(const x of f.querySelectorAll('.profile-tab-hidden'))x.classList.remove('profile-tab-hidden')}
@@ -921,10 +922,12 @@ draw()})();</script>
 <script>(()=>{
 // Every student has to give 10th, 12th and UG details, so those three rows are there from the start
 // with the Level filled in; the student only fills the rest.
-const MUST=[['10th',/^(10|x\b|sslc|ssc|matric)/i],['12th / PUC',/^(12|xii|puc|hsc|inter)/i],['UG',/^(ug|b\.?\s?(e|tech|sc)|under)/i]];
+const MUST=window.mvMust=[['10th',/^(10|x\b|sslc|ssc|matric)/i],['12th / PUC',/^(12|xii|puc|hsc|inter)/i],['UG',/^(ug|b\.?\s?(e|tech|sc)|under)/i]];
 function mvEduDefaults(s){if(!s)return;const rows=s.education||=[];let at=0;
  for(const [level,like] of MUST){const i=rows.findIndex(r=>like.test(String(r.Level||'').trim()));
-  if(i<0)rows.splice(at++,0,{Level:level});else at=Math.max(at,i+1)}}
+  if(i<0)rows.splice(at++,0,{Level:level});else at=Math.max(at,i+1)}
+ // Always in the same order, with PG and PhD after them.
+ const first=MUST.map(([,like])=>rows.find(r=>like.test(String(r.Level||'').trim())));if(first.some((r,i)=>rows[i]!==r)){const rest=rows.filter(r=>!first.includes(r));rows.splice(0,rows.length,...first,...rest)}}
 const before=draw;draw=function(){if(role&&page==='Student'){try{mvEduDefaults(student())}catch(e){}}before()};
 draw()})();</script>
 <script>(()=>{
@@ -1027,6 +1030,7 @@ const before=draw;draw=function(){if(role&&page==='Student'){try{const s=student
 function span(a,b){if(!a)return '';const x=new Date(a+'T12:00:00'),y=b?new Date(b+'T12:00:00'):new Date();if(isNaN(x)||isNaN(y)||y<x)return '';
  let m=(y.getFullYear()-x.getFullYear())*12+y.getMonth()-x.getMonth();if(y.getDate()<x.getDate())m--;m=Math.max(m,0);
  const yrs=Math.floor(m/12),mo=m%12;return [yrs?yrs+(yrs===1?' year':' years'):'',mo?mo+(mo===1?' month':' months'):''].filter(Boolean).join(' ')||'Less than a month'}
+window.mvSpan=span;
 function mvWorkDates(form){if(form.dataset.mvwork)return;form.dataset.mvwork='1';const s=student(),exp=form.elements.Experience,gap=form.elements['Career gap'],off=exp.disabled;
  if(gap)gap.closest('label').hidden=true;
  const make=(name,text)=>{const l=document.createElement('label');l.className='mvWork';l.append(text);const i=document.createElement('input');i.type='date';i.name=name;i.value=s[name]||'';i.disabled=off;i.max='2100-12-31';l.append(i);return l};
@@ -1211,6 +1215,168 @@ const decide=wfCertDecision;wfCertDecision=function(i,f){decide(i,f);const x=D.p
 .mvDocNote{color:#8a5a00;font-size:12px;margin-top:2px}.mvDocNote:empty{display:none}.mvDocHead{margin:10px 0 4px;font-size:14px;color:#1f3f66}.mvDocHint{color:#64748b;font-size:12px;margin:0}
 .mvDocFlag{background:#fff4cc;color:#6b4300;display:inline-block;padding:2px 4px;border-radius:4px}.mvDocAlert{background:#fff4cc;border:1px solid #e0b100;border-radius:6px;padding:8px;margin:6px 0;color:#5a3a00}
 @media(max-width:900px){.mvDocCollege{grid-template-columns:1fr 1fr}.mvDocPost{grid-template-columns:1fr}}</style>
+<script>(()=>{
+// Student profile: fixed 10th / 12th / UG rows, options that suit each level, marks with what they are out of,
+// a local guardian tab, more than one company, and a clear Government ID upload.
+const H=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(props))k==='class'?e.className=v:k==='text'?e.textContent=v:k.startsWith('aria-')||k==='list'?e.setAttribute(k,v):e[k]=v;e.append(...kids.filter(x=>x!=null));return e};
+const pick=(list,value)=>[...new Set([...list,...(value?[value]:[])])];
+function mvSelect(label,list,value,on){const s=H('select',{'aria-label':label});s.append(new Option('Select',''),...pick(list,value).map(x=>new Option(x,x,x===value,x===value)));if(on)s.setAttribute('onchange',on);return s}
+// ---- Education
+const DEG={'10th':['SSLC','SSC','Matriculation','CBSE Class 10','ICSE Class 10','Other'],'12th / PUC':['PUC','HSC','Intermediate','CBSE Class 12','ISC Class 12','Diploma','Other'],UG:['B.E.','B.Tech','B.Sc','BCA','B.Voc','BS','Other'],PG:['M.E.','M.Tech','M.Sc','MCA','MS','MBA','PG Diploma','Other'],PhD:['PhD','Other']};
+const STREAM=['Science (PCM)','Science (PCB)','Science (PCMB)','Commerce','Arts / Humanities','Vocational','Other'];
+const STOCK=['SSLC','Science','Diploma','B.E.','B.Tech','M.E.','M.Tech','PhD','Other'];
+const SCALES=[['100','% (out of 100)'],['10','out of 10 (India)'],['4','out of 4 (USA, Canada)'],['5','out of 5 (Singapore)'],['7','out of 7 (Australia)'],['20','out of 20 (France)'],['other','Other…']];
+// Branches taught here: electronics and computer science. An admin's own additions are kept.
+const BRANCH=['ECE','EEE','EIE','ETE','Electronics & Computer','VLSI Design','Embedded Systems','CSE','IT','AI & ML','Data Science','Other'],OLD=['ECE','EEE','CSE','IT','Mechanical','Civil','Other'];
+if(!choices.Branch.includes('VLSI Design'))choices.Branch=[...BRANCH.slice(0,-1),...choices.Branch.filter(x=>!OLD.includes(x)),'Other'];
+const fixedOf=rows=>{const at={};for(const [level,like] of window.mvMust){const i=rows.findIndex((r,n)=>!(n in at)&&like.test(String(r.Level||'').trim()));if(i>=0)at[i]=level}return at};
+const levelOf=(r,fixed)=>fixed||(/^(pg|m\.?\s?(e|tech|sc)\b|mca|mba|ms\b|post)/i.test(r.Level||'')?'PG':/^ph/i.test(r.Level||'')?'PhD':'');
+// "3.8 / 4", "80%" and "80 %" say what they are out of; a bare number does not.
+function mvMarks(v){v=String(v??'').trim();let m;if(m=v.match(/^([\d.]+)\s*%$/))return [m[1],'100'];if(m=v.match(/^([\d.]+)\s*(?:\/|out of)\s*([\d.]+)$/i))return [m[1],m[2]];if(m=v.match(/^([\d.]+)\s*C?GPA$/i))return [m[1],''];return [v,'']}
+const bare=v=>{const [n,s]=mvMarks(v);return n!==''&&!s&&/^[\d.]+$/.test(n)};
+window.mvMarksSet=async(i,el)=>{const box=el.closest('.mvMarks'),inp=box.querySelector('input'),sel=box.querySelector('select'),typed=mvMarks(inp.value);let n=typed[0],scale=typed[1]||sel.value;
+ const row=student()?.education?.[i];if(!row||!canEditProfile())return;
+ if(scale==='other'){const v=String(await erpDialog.prompt('The marks are out of how much? Enter the highest possible score, for example 12.')||'').trim();if(!(Number(v)>0)){draw();return}scale=v}
+ if(scale&&![...sel.options].some(o=>o.value===scale))sel.add(new Option('out of '+scale,scale),sel.options[sel.options.length-1]);
+ inp.value=n;sel.value=scale;
+ if(n&&/^[\d.]+$/.test(n)&&scale&&Number(n)>Number(scale)){box.classList.add('mvNeed');return alert('Marks cannot be more than '+scale+'. Check the marks or what they are out of.')}
+ cellEdit('education',i,'Percentage / CGPA',!n?'':!scale||!/^[\d.]+$/.test(n)?n:scale==='100'?n+'%':n+' / '+scale);
+ box.classList.toggle('mvNeed',!!n&&/^[\d.]+$/.test(n)&&!scale)};
+// Academic references follow the education rows: HOD and TPO for UG, and for PG / PhD only when that row exists.
+const refKind=v=>{v=String(v||'').trim();return /^ph/i.test(v)?'PhD':/^(pg|m\.?\s?(e|tech|sc)\b|mca|mba|ms\b|post)/i.test(v)?'PG':window.mvMust[2][1].test(v)?'UG':''};
+const hasContact=r=>['Faculty','Mobile','Email'].some(k=>String(r[k]||'').trim());
+function mvRefs(s){const refs=s.references||=[],was=JSON.stringify(refs),left=[...refs],out=[];
+ for(const level of ['UG','PG','PhD']){const e=(s.education||[]).find(r=>refKind(r.Level)===level);if(!e)continue;
+  for(const post of ['HOD','TPO']){const same=left.filter(r=>refKind(r.Level)===level&&r.Designation===post),r=same.find(hasContact)||same[0]||{};if(same.length)left.splice(left.indexOf(r),1);
+   r.Level=level;r.Designation=post;if(e.Institute)r.Institute=e.Institute;if(e.Branch)r.Department=e.Branch;out.push(r)}}
+ out.push(...left.filter(hasContact));if(JSON.stringify(out)===was)return false;s.references=out;return true}
+function refTable(html,s){const tmp=H('div');tmp.innerHTML=html;const seen=new Set();
+ [...tmp.querySelectorAll('table tr')].filter(tr=>tr.querySelector('[aria-label="Level"]')).forEach((tr,i)=>{const r=s.references[i];if(!r)return;const at=k=>tr.querySelector('[aria-label="'+k+'"]'),tag=r.Level+'|'+r.Designation,main=['HOD','TPO'].includes(r.Designation)&&!seen.has(tag);seen.add(tag);
+  at('Level').replaceWith(H('b',{class:'mvLevel',text:r.Level||'—'}));if(main)at('Designation')?.replaceWith(H('b',{class:'mvLevel',text:r.Designation}));
+  for(const k of ['Institute','Department'])at(k)?.replaceWith(H('span',{class:r[k]?'mvLevel':'mvLevelReq',title:'Taken from the Education table',text:r[k]||'Fill it in Education'}));
+  if(main)[...tr.querySelectorAll('button')].find(b=>/removeRow/.test(b.getAttribute('onclick')||''))?.replaceWith(H('span',{class:'mvLevelReq',text:'Fixed'}))});
+ [...tmp.querySelectorAll('button')].find(b=>/addRow/.test(b.getAttribute('onclick')||''))?.replaceWith(H('small',{class:'mvLevelReq',text:'HOD and TPO rows come from your Education rows. Change the institute or branch there; fill the name, mobile and email here.'}));
+ return tmp.innerHTML}
+const baseRows=inlineRows;inlineRows=function(s,key,cols,locked){const html=baseRows(s,key,cols,locked);if(locked||key!=='education'&&key!=='references')return html;if(key==='references')return refTable(html,s);
+ const tmp=H('div');tmp.innerHTML=html;const rows=s.education,fixed=fixedOf(rows),own=(choices.Degree||[]).filter(x=>!STOCK.includes(x));
+ [...tmp.querySelectorAll('table tr')].filter(tr=>tr.querySelector('[aria-label="Level"]')).forEach((tr,i)=>{const r=rows[i];if(!r)return;const level=levelOf(r,fixed[i]),at=k=>tr.querySelector('[aria-label="'+k+'"]'),edit=k=>`cellEdit('education',${i},${JSON.stringify(k)},this.value)`;
+  if(fixed[i]){at('Level').replaceWith(H('b',{class:'mvLevel',text:fixed[i]}));const del=[...tr.querySelectorAll('button')].find(b=>/removeRow/.test(b.getAttribute('onclick')||''));del?.replaceWith(H('span',{class:'mvLevelReq',text:'Required'}))}
+  else at('Level').replaceWith(mvSelect('Level (PG / PhD)',['PG','PhD'],r.Level,edit('Level')+';draw()'));
+  const list=DEG[level]||[];at('Degree')?.replaceWith(mvSelect('Degree · '+(level||'choose the level'),level==='UG'||level==='PG'?pick([...list,...own]):list,r.Degree,edit('Degree')));
+  const branch=at('Branch');
+  if(branch&&level==='10th')branch.replaceWith(r.Branch&&r.Branch!=='Other'?mvSelect('Branch · 10th',[],r.Branch,edit('Branch')):H('span',{class:'mvLevelReq',text:'Not applicable'}));
+  else if(branch&&level==='12th / PUC')branch.replaceWith(mvSelect('Stream · 12th / PUC',STREAM,r.Branch,edit('Branch')));
+  const marks=at('Percentage / CGPA');if(marks){const [n,scale]=mvMarks(r['Percentage / CGPA']),box=H('div',{class:'mvMarks'+(bare(r['Percentage / CGPA'])?' mvNeed':'')}),sel=H('select',{'aria-label':'Out of',title:'What the marks are out of'});
+   sel.append(new Option('Out of?',''),...SCALES.map(([v,t])=>new Option(t,v,v===scale,v===scale)));if(scale&&!SCALES.some(x=>x[0]===scale))sel.add(new Option('out of '+scale,scale,true,true),sel.options[sel.options.length-1]);
+   sel.setAttribute('onchange',`mvMarksSet(${i},this)`);marks.setAttribute('value',n);marks.setAttribute('onchange',`mvMarksSet(${i},this)`);marks.setAttribute('placeholder','Marks');marks.replaceWith(box);box.append(marks,sel)}
+ });
+ const add=[...tmp.querySelectorAll('button')].find(b=>/addRow/.test(b.getAttribute('onclick')||''));if(add){add.title='Add PG or PhD';add.insertAdjacentHTML('afterend','<small class="mvEduHint">10th, 12th and UG are required. Press + only if you have a PG or PhD.</small>')}
+ return tmp.innerHTML};
+// ---- Local guardian
+const G='Local guardian',GN=G+' name',GR=G+' relation',GM=G+' mobile',PARENT=['Father','Mother'];
+function mvGuardianSync(s){if(!PARENT.includes(s[G]))return false;const p=(s.family||[]).find(r=>r.Relationship===s[G])||{},next={[GN]:p.Name||'',[GR]:s[G],[GM]:p.Mobile||''};let moved=false;for(const [k,v] of Object.entries(next))if((s[k]||'')!==v){s[k]=v;moved=true}return moved}
+window.mvGuardianSet=(k,v)=>{const s=student();if(!s||!canEditProfile())return;v=String(v).trim().slice(0,100);
+ if(k===GM&&v&&!/^\+?\d{10,15}$/.test(v.replace(/[\s-]/g,'')))return alert('Enter a valid phone number of at least 10 digits');
+ if(k===G){const was=s[G];s[G]=v;if(!PARENT.includes(v)&&PARENT.includes(was))for(const x of [GN,GR,GM])s[x]=''}else s[k]=k===GM?v.replace(/[\s-]/g,''):v;
+ mvGuardianSync(s);save('Local guardian saved '+sid);if(k===G)draw()};
+function mvGuardianPanel(s){const lock=!canEditProfile(),same=PARENT.includes(s[G]),grid=H('div',{class:'mvGuardGrid'});
+ const who=H('select',{'aria-label':G,disabled:lock});who.append(new Option('Select',''),new Option('Same as parent: Father','Father'),new Option('Same as parent: Mother','Mother'),new Option('Other person','Other person'));who.value=s[G]||'';who.onchange=()=>mvGuardianSet(G,who.value);
+ grid.append(H('label',{text:'Who is the local guardian? *'},who));
+ if(s[G])for(const [k,t] of [[GN,'Name *'],[GR,'Relation'],[GM,'Phone number *']]){const i=H('input',{type:k===GM?'tel':'text',value:s[k]||'',disabled:lock,readOnly:same,maxLength:100,'aria-label':k});i.onchange=()=>mvGuardianSet(k,i.value);grid.append(H('label',{text:t},i))}
+ const hint=same&&(!s[GN]||!s[GM])?s[G]+"'s name or phone number is blank. Fill it under Personal Details, Family & emergency contact.":same?'Taken from the family details. It changes with them.':'The person near the training centre whom we can call in an emergency.';
+ return H('section',{class:'mvGuardian'},H('h3',{text:'Local guardian'}),grid,H('small',{text:hint,class:same&&(!s[GN]||!s[GM])?'mvWarn':''}))}
+const basePending=pending;pending=function(s){const a=basePending(s);for(const [i,r] of (s.education||[]).entries())if(bare(r['Percentage / CGPA']))a.push('education '+(i+1)+' · Out of');
+ mvGuardianSync(s);if(!s[G])a.push(G);else for(const k of [GN,GM])if(!String(s[k]||'').trim())a.push(k);return a};
+const baseJump=jumpPending;jumpPending=function(k){window.mvGuardian=k.startsWith(G);baseJump(k)};
+// ---- Professional: a fresher has nothing to fill; others can add every earlier company
+function mvJobs(s,box){const lock=!canEditProfile(),list=Array.isArray(s.professional)?s.professional:s.professional=[],keep=()=>save('Previous companies saved '+sid);
+ box.replaceChildren(H('h4',{text:'Previous companies'}));
+ list.forEach((r,i)=>{const line=H('div',{class:'mvJobRow'}),exp=H('input',{value:r.Experience||'',disabled:true,'aria-label':'Previous experience'});
+  const put=(k,v)=>{const next={...r,[k]:v};if(next.From&&next.To&&next.To<next.From){alert('To date cannot be before From date');mvJobs(s,box);return}r[k]=v;r.Experience=r.From&&r.To?mvSpan(r.From,r.To):'';exp.value=r.Experience;keep()};
+  const inp=(k,t,type='text')=>{const e=H('input',{type,value:r[k]||'',disabled:lock,'aria-label':'Previous '+t});e.maxLength=120;e.onchange=()=>put(k,e.value.trim());return H('label',{text:t},e)};
+  const job=mvSelect('Previous designation',choices['Job designation'],r.Designation);job.disabled=lock;job.onchange=()=>put('Designation',job.value);
+  line.append(inp('Company','Company'),H('label',{text:'Designation'},job),inp('From','From','date'),inp('To','To','date'),H('label',{text:'Experience'},exp));
+  if(!lock){const x=H('button',{type:'button',text:'Remove',title:'Remove this company'});x.onclick=async()=>{if((r.Company||r.Designation||r.From)&&!await erpDialog.confirm('Remove '+(r.Company||'this company')+' from your profile?'))return;list.splice(i,1);keep();mvJobs(s,box)};line.append(x)}
+  box.append(line)});
+ if(!lock){const add=H('button',{type:'button',class:'mvJobAdd',text:'+ Add company'});add.onclick=()=>{if(list.length>=15)return;list.push({Company:'',Designation:'',From:'',To:'',Experience:''});keep();mvJobs(s,box);box.querySelector('.mvJobRow:last-of-type input')?.focus()};box.append(add,H('small',{text:' Worked in more than one company? Press + for each earlier one.'}))}}
+function mvPro(form){if(form.dataset.mvpro)return;form.dataset.mvpro='1';const s=student(),status=form.elements['Employment status'];if(!status)return;const lock=!canEditProfile();
+ const label=status.closest('label');label.parentElement.prepend(label);const note=H('p',{class:'mvFresher',text:'Fresher: company details are not needed. Choose another employment status to fill them.'}),box=H('div',{class:'mvJobs'});
+ form.querySelector('.grid')?.after(note,box);if(!box.isConnected)form.append(note,box);mvJobs(s,box);
+ const others=[...form.elements].filter(e=>e!==status&&e.type!=='submit'&&!box.contains(e)).map(e=>[e,e.disabled]);
+ const apply=()=>{const f=status.value==='Fresher';for(const [e,was] of others)e.disabled=f||was;box.hidden=f;note.hidden=!f};
+ if(!lock)status.addEventListener('change',()=>{s['Employment status']=status.value;save('Employment status saved '+sid);apply()});apply()}
+// ---- Government ID: which files, how large, and its own Upload button
+const TYPES={'application/pdf':1,'image/jpeg':1,'image/png':1,'image/webp':1};
+function mvIdUpload(form){const file=form.querySelector('#wholeID');if(!file||file.dataset.mvid)return;file.dataset.mvid='1';file.accept='.pdf,.jpg,.jpeg,.png,.webp';const s=student(),host=file.closest('section'),kind=form.elements.Document,now=()=>s.identityDocs?.['Government ID'];
+ for(const x of host.querySelectorAll('small'))x.remove();
+ const say=H('span',{class:'mvIdState'}),show=()=>{const d=now();say.textContent=d?.name?'Uploaded: '+d.name+(d.type&&d.type!=='Government ID'?' ('+d.type+')':'')+' · '+(d.status==='Verified'?'Verified':'Waiting for office verification'):'Not uploaded yet'};
+ const up=H('button',{type:'button',class:'primary mvIdUp',text:'Upload',disabled:file.disabled});
+ up.onclick=async()=>{const x=file.files[0];if(!canEditProfile())return;if(!kind.value)return alert('Choose the document type first');if(!x)return alert('Choose the file first');if(!TYPES[x.type])return alert('This file type is not accepted. Use a PDF, JPG, PNG or WEBP file.');if(x.size>1000000)return alert('This file is '+(x.size/1e6).toFixed(1)+' MB. The limit is 1 MB.');
+  up.disabled=true;try{const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(x)});(s.identityDocs||={})['Government ID']={id:id(),name:x.name,type:kind.value,data,status:'Pending'};save('Government ID uploaded '+sid);file.value='';show()}catch(e){alert('The file could not be read. Please choose it again.')}finally{up.disabled=false}};
+ show();file.closest('label').after(up);host.append(H('div',{class:'mvIdNote'},H('b',{text:'Accepted: '}),'PDF, JPG, PNG or WEBP · up to 1 MB · one file. The name and address must be readable; if they are on two sides, put both in one PDF.',H('br'),say))}
+const before=draw;draw=function(){if(tab!=='Personal')window.mvGuardian=false;if(role&&page==='Student')try{const s=student();if(s&&canEditProfile()){if(mvGuardianSync(s))save('Local guardian updated from family details');if(mvRefs(s))save('Academic references follow education')}}catch(e){}
+ before();if(!role||page!=='Student')return;const s=student(),m=$('main');if(!s)return;const form=$('wholePersonal');
+ if(tab==='Personal'&&form){if(role==='Student'&&window.mvGuardian)form.replaceWith(mvGuardianPanel(s));else{mvIdUpload(form);if(role!=='Student'&&!m.querySelector('.mvGuardian'))form.after(mvGuardianPanel(s))}}
+ if(tab==='Professional'){const e=m.querySelector('form input[name=Experience]');if(e)mvPro(e.form)}};
+draw()})();</script>
+<style>#main .mvLevel{display:block;padding:4px 8px;font-weight:600;color:#16263a}.mvLevelReq{color:#64748b;font-size:12px}.mvEduHint{margin-left:8px;color:#526579}#main .mvMarks{display:grid;grid-template-columns:minmax(0,1fr);gap:1px}#main .mvMarks select{font-size:11px;color:#445468}#main .mvMarks :is(input,select){min-width:0!important;width:100%!important}#main .mvMarks.mvNeed select{outline:2px solid #c2410c;outline-offset:-2px;border-radius:4px}
+.mvGuardGrid,.mvJobRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end;margin:6px 0}.mvGuardGrid label,.mvJobRow label{display:grid;gap:3px;min-width:0}.mvGuardGrid :is(input,select),.mvJobRow :is(input,select){width:100%;box-sizing:border-box}.mvGuardian small{color:#526579}.mvGuardian small.mvWarn{color:#a33a16;font-weight:600}
+.mvJobs{margin:10px 0}.mvJobs[hidden],.mvFresher[hidden]{display:none!important}.mvJobs h4{margin:0 0 4px;font-size:13px;color:#16263a}.mvFresher{background:#eef6ff;border:1px solid #c9dff5;border-radius:6px;padding:7px 10px;margin:8px 0;color:#23354b}.mvIdNote{flex-basis:100%;grid-column:1/-1;font-size:12px;color:#445468;margin-top:4px}.mvIdState{font-weight:600;color:#1f5c3d}</style>
+<script>(()=>{
+// Admission settings, instalments, Terms & Conditions images and confidential reports.
+const H=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(props))k==='class'?e.className=v:k==='text'?e.textContent=v:k.startsWith('aria-')?e.setAttribute(k,v):e[k]=v;e.append(...kids.filter(x=>x!=null));return e};
+// ---- Instalments: 1 = full payment; otherwise half at joining and the rest in equal parts.
+// The dates are fixed: 2nd after 1 month, 3rd after 1.5 months, then every 15 days.
+const MAXI=6,DATES='1st at joining, 2nd after 1 month, 3rd after 1.5 months'+', then every 15 days.';
+feeData=function(s){const a=D.payments.filter(p=>p.sid===s.id),sum=l=>l.reduce((n,p)=>n+Number(p.Amount),0),approved=a.filter(p=>p.Status==='Approved'),paid=sum(approved),pending=sum(a.filter(p=>['Pending staff','Staff verified'].includes(p.Status))),fee=Number(s.Fee||0),
+ start=s['First installment date']||approved.map(p=>p.Date).filter(Boolean).sort()[0]||s.Joining,n=Math.min(MAXI,Math.max(1,parseInt(s.Installments)||3));let used=0;
+ const rows=Array.from({length:n},(_,i)=>{const amount=i===n-1?fee-used:Math.round(fee*(i?.5/(n-1):.5)),due=dayAdd(start,i?29+15*(i-1):0),remaining=Math.max(0,Math.min(amount,used+amount-paid));used+=amount;return {i:i+1,amount,due,remaining,status:!fee?'Fee not set':!remaining?'Paid':due<today()?'Overdue':'Pending'}});
+ return {paid,pending,rows,start,balance:Math.max(0,fee-paid)}};
+// ---- Admission settings
+const courseOf=name=>(D.courseBatches||[]).find(c=>c.course===name);
+const baseEdit=editAdmissionExtra;editAdmissionExtra=function(){baseEdit();const s=student(),mark=[...document.querySelectorAll('[name="First installment date"]')].at(-1),form=mark?.form;if(!form)return;mark.closest('label').remove();
+ const count=form.elements.Installments;if(count){const now=String(parseInt(s.Installments)||3);count.replaceChildren(...Array.from({length:MAXI},(_,i)=>new Option(i?String(i+1):'1 (full payment)',String(i+1))));count.value=now;count.closest('label').append(H('small',{class:'mvHint',text:DATES}))}
+ const course=form.elements.Course,old=form.elements.Batch;if(old){const pick=H('select',{name:'Batch'}),hint=H('small',{class:'mvHint'}),fill=()=>{const list=courseOf(course.value)?.batches||[],now=pick.options.length?pick.value:s.Batch||'';pick.replaceChildren(new Option('Select',''),...[...new Set([...list,...(now&&(course.value===s.Course||!list.length)?[now]:[])])].map(x=>new Option(x,x)),new Option('+ New batch name…','+new'));pick.value=[...pick.options].some(o=>o.value===now)?now:'';hint.textContent=list.length?'':'No batch is saved for this course yet.'};
+  pick.onchange=async()=>{if(pick.value!=='+new')return;const v=String(await erpDialog.prompt('Batch name')||'').trim().slice(0,80);if(v)pick.add(new Option(v,v),pick.options[pick.options.length-1]);pick.value=v};old.replaceWith(pick);pick.after(hint);fill();course?.addEventListener('change',fill)}
+ const fee=H('input',{type:'number',min:0,step:1,name:'Course fee',value:Number(s.Fee)||courseOf(s.Course)?.fee||'',disabled:!root()}),note=H('small',{class:'mvHint',text:!root()?'Only Super Admin can change the fee.':Number(s.Fee)?'':'Fee is not set yet.'+(fee.value?' This is the standard fee of the course; press Save to apply it.':'')});
+ (old?.isConnected?old:form.elements.Installments)?.closest('label').after(H('label',{text:'Course fee (₹, without GST)'},fee,note))};
+let feeFor=null;const baseSave=saveAdmissionExtra;saveAdmissionExtra=function(o){const s=student(),raw=o['Course fee'];delete o['Course fee'];if(o.Batch==='+new')o.Batch='';
+ if(raw!==undefined&&raw!==''&&!(Number(raw)>=0&&Number(raw)<=1e7))return alert('Enter a valid course fee');
+ baseSave(o);if(raw===undefined||raw===''||!root()||Math.round(Number(raw))===Number(s.Fee||0))return;feeFor=s.id;parent.postMessage({kind:'fee',id:s.id,fee:Number(raw)},'*')};
+window.addEventListener('message',e=>{if(e.source!==parent||e.data?.kind!=='feeResult'||!feeFor)return;const s=D.students.find(x=>x.id===feeFor);feeFor=null;if(e.data.error)return alert(e.data.error);if(s&&s.id===e.data.id){s.Fee=e.data.fee;draw()}});
+// ---- Terms & Conditions: the office posts images, every student sees them
+async function shrink(file){const bmp=await createImageBitmap(file),max=2600,k=Math.min(1,max/Math.max(bmp.width,bmp.height));if(k===1&&file.size<=1400000)return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)});
+ const c=H('canvas',{width:Math.round(bmp.width*k),height:Math.round(bmp.height*k)}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);for(const q of [.92,.85,.75,.6]){const d=c.toDataURL('image/jpeg',q);if(d.length*.75<1450000)return d}throw Error('large')}
+function mvTerms(edit,title='Terms & Conditions'){const list=D.termsImages||[],box=H('section',{class:'panel mvTerms'},H('h3',{text:title}));
+ if(edit){const file=H('input',{type:'file',multiple:true,accept:'.jpg,.jpeg,.png,.webp','aria-label':'Terms and conditions images'}),up=H('button',{type:'button',class:'primary',text:'Upload images'});
+  up.onclick=async()=>{const files=[...file.files];if(!files.length)return alert('Choose one or more images first');if((D.termsImages||[]).length+files.length>20)return alert('Up to 20 images can be posted. Remove an old one first.');up.disabled=true;up.textContent='Uploading…';const bad=[];
+   for(const f of files){if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>15e6){bad.push(f.name);continue}try{const data=await shrink(f);(D.termsImages||=[]).push({id:id(),name:f.name.slice(0,120),data,at:new Date().toISOString()})}catch(e){bad.push(f.name)}}
+   if(bad.length<files.length)save('Terms & Conditions images posted');draw();if(bad.length)alert('Not uploaded: '+bad.join(', ')+'. Use JPG, PNG or WEBP images up to 15 MB.')};
+  box.append(H('div',{class:'mvTermsBar'},file,up,H('small',{text:'You can choose several images together. JPG, PNG or WEBP. Every student sees them at once.'})))}
+ if(!list.length)box.append(H('p',{text:edit?'No image is posted yet.':'The office has not posted any terms and conditions yet.'}));
+ for(const x of list){const src=x.url||x.data;box.append(H('figure',{},src?H('img',{src,alt:x.name||'Terms and conditions',loading:'lazy'}):H('p',{text:'This image could not be loaded. Reload the page.'}),edit?H('figcaption',{},H('span',{text:x.name||'Image'}),H('button',{type:'button',text:'Remove',onclick:async()=>{if(!await erpDialog.confirm('Remove this image? Students will no longer see it.'))return;D.termsImages=D.termsImages.filter(y=>y.id!==x.id);save('Terms & Conditions image removed');draw()}})):null))}
+ return box}
+// ---- Confidential reports: only the student and Super Admin can open them
+const KIND='Confidential report',TOPICS=['Harassment or misbehaviour','Unsafe place or situation','Bullying or ragging','Misconduct by staff or trainer','PG or accommodation problem','Other'],PAGE='Confidential Reports';
+window.mvReportOpen=()=>{if(role!=='Student')return;modal('<h3>Report an incident confidentially</h3><p>Only the Super Admin can read this report. Staff, trainers and other students cannot see it.</p><form onsubmit="event.preventDefault();mvReportSend(this)"><div class=grid><label>What is it about? *<select name=Topic required><option value="">Select</option>'+TOPICS.map(t=>'<option>'+E(t)+'</option>').join('')+'</select></label>'+field('Incident date','','date')+field('Place')+field('Person involved (if known)')+'</div><label>What happened? *<textarea name=Details required maxlength=3000 rows=5></textarea></label><label>How should we contact you?<select name=Contact><option>Call me</option><option>WhatsApp or message only</option><option>Email only</option><option>Do not contact me</option></select></label><p><button class=primary>Send confidential report</button></p></form><p><b>In immediate danger, call 112.</b> Women helpline: 181.</p>')};
+window.mvReportSend=f=>{if(role!=='Student')return;const o=Object.fromEntries(new FormData(f));if(o['Incident date']>today())return alert('The incident date cannot be in the future');if(!o.Details.trim())return alert('Write what happened');D.portalItems.push({...o,kind:KIND,id:id(),sid,Date:today(),Status:'Pending'});save('Confidential report sent');$('dlg').close();draw();alert('Your report has been sent to the Super Admin only.')};
+window.mvReportReply=async i=>{const x=root()&&D.portalItems.find(r=>r.id===i&&r.kind===KIND);if(!x)return;const reply=await erpDialog.prompt('Reply to the student (only this student can read it)',x.response||'');if(reply===null)return;x.response=String(reply).trim().slice(0,2000);x.Status=await erpDialog.confirm('Is this matter closed? Press Cancel to keep it in progress.')?'Closed':'In progress';save('Confidential report updated');draw()};
+const reports=()=>D.portalItems.filter(x=>x.kind===KIND);
+function reportList(){const all=reports().slice().reverse();return panel('Confidential reports',all.length?grid(['Date','Student','About','Incident','Details','Contact','Status','Reply','Action'],all.map(x=>{const s=D.students.find(r=>r.id===x.sid);return [E(x.Date),E(s?.Name||'')+(s?'<br>'+E(s.Mobile||''):''),E(x.Topic),E([x['Incident date'],x.Place,x['Person involved (if known)']].filter(Boolean).join(' · ')||'—'),'<div class=mvLong>'+E(x.Details)+'</div>',E(x.Contact),E(x.Status),E(x.response||'—'),B('Reply',`mvReportReply('${x.id}')`)]})):'<p>No report has been received.</p>')}
+const allowedBefore=allowed;allowed=function(){const a=allowedBefore();return root()&&!a.includes(PAGE)?[...a,PAGE]:a};
+const plusBefore=plusRows;plusRows=function(...a){return plusBefore(...a).filter(x=>x.kind!==KIND)};
+const before=draw;draw=function(){
+ if(page===PAGE&&root()){page='Dashboard';before();page=PAGE;for(const b of $('side').querySelectorAll('button'))b.classList.toggle('active',b.textContent.trim()===PAGE);$('main').innerHTML=reportList();return}
+ before();if(!role)return;const m=$('main');
+ if(office()&&page==='Earnings Administration')m.append(mvTerms(true));
+ if(page!=='Student')return;
+ for(const h of m.querySelectorAll('h3')){if(h.textContent.trim()==='3. Terms & Conditions')h.closest('section')?.replaceWith(mvTerms(office(),'3. Terms & Conditions'));else if(h.textContent.trim()==='Institute terms'){const old=h.closest('section');old?.before(mvTerms(false));h.textContent='Training terms';for(const n of old.childNodes)if(n.nodeType===3&&/Official terms/.test(n.textContent))n.textContent=''}}
+ if(role==='Student'){const s=student(),ask=[...m.querySelectorAll('h3')].find(h=>h.textContent.trim()==='New request')?.closest('section');
+  if(ask&&!m.querySelector('.mvSafe')){const mine=reports().filter(x=>x.sid===sid);ask.append(H('button',{type:'button',class:'mvSafe',text:'Report an incident (confidential)',onclick:mvReportOpen}));if(mine.length)ask.insertAdjacentHTML('afterend',panel('My confidential reports',grid(['Date','About','Status','Reply'],mine.map(x=>[E(x.Date),E(x.Topic),E(x.Status),E(x.response||'—')]))))}
+  if(s&&!Number(s.Fee)&&!/corporate/i.test(s.Type||'')&&['Fees','Finance'].includes(tab)&&!m.querySelector('.mvNoFee'))m.querySelector('.cards')?.before(H('p',{class:'mvNoFee',text:'Your course fee has not been entered by the office yet, so the amounts below show ₹0.'}))}};
+draw()})();</script>
+<style>.mvHint{display:block;color:#526579;font-weight:400;font-size:11px;white-space:normal}.mvTermsBar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.mvTerms figure{margin:0 0 14px}.mvTerms img{display:block;width:100%;max-width:1200px;height:auto;border:1px solid #d5dfe9;border-radius:6px}.mvTerms figcaption{display:flex;gap:10px;align-items:center;padding:5px 0;font-size:12px;color:#445468}
+#main button.mvSafe{border-color:#b42318;color:#b42318;font-weight:700}#main .mvLong{white-space:pre-wrap;max-height:180px;overflow:auto}#main .mvNoFee{background:#fff4e5;border:1px solid #f0c98a;border-radius:6px;padding:8px 10px;color:#6b4200;margin:8px 0}</style>
 <style>.mvAttBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:12px}.mvAttBar input,.mvAttBar select{width:auto!important}.mvAttReg{max-height:460px;overflow:auto}.mvAttP{color:#12703f;font-weight:600}.mvAttA{color:#b3261e;font-weight:600}.mvAttN{color:#8a5a00}</style>
 <script>(()=>{
 // Attendance in the client's format: one row per day (or per student), with IN / OUT for each source.
@@ -1376,16 +1542,33 @@ html body table td select.mvKeyboardActive {background:#e5effb!important;outline
   if(d.expenses)d.expenses=d.expenses.filter(x=>!/^Sample /.test(x.payee||''));
   return d;
  }
+ // Runs inside the tenant module: no vendor columns, and a private link where each tenant fills in their own profile.
+ function mvTenantExtras(){
+  const baseGrid=grid;grid=(head,rows,foot)=>{const keep=head.map((h,i)=>/^(Sub-)?vendor$/i.test(h)?-1:i).filter(i=>i>=0);if(keep.length===head.length)return baseGrid(head,rows,foot);const cut=r=>r.length===head.length?keep.map(i=>r[i]):r;return baseGrid(cut(head),rows.map(cut),foot&&cut(foot))};
+  verify=(i,status)=>{if(tenant())return;const p=D.payments[i];if(status==='Approved'&&p.mode!=='Cash'&&(!p.utr||!p.proof)&&!confirm('Payment evidence incomplete. Confirm you independently verified this receipt.'))return;p.status=status;save();draw()};
+  expenseApprove=i=>{if(!admin())return;const x=D.expenses[i];if(!x.payee||!(x.amount>0)){alert('Complete payee and amount');return}x.status='Approved';save();draw()};
+  const linkOf=p=>new URL('/tenant-profile?k='+p.linkKey,document.baseURI).href;
+  window.mvLink=i=>{const p=D.profiles[i];if(p.linkKey&&!confirm('Make a new link? The old link will stop working.'))return;p.linkKey=[...crypto.getRandomValues(new Uint8Array(20))].map(b=>b.toString(16).padStart(2,'0')).join('');save();draw()};
+  window.mvLinkCopy=()=>{const e=document.getElementById('mvLinkBox');e.select();document.execCommand('copy');document.getElementById('mvLinkSay').textContent='Copied'};
+  const more=[['Father / spouse','guardian'],['Alternate mobile','altPhone'],['Email','email','email'],['Emergency contact','emergencyName'],['Emergency mobile','emergencyPhone'],['Permanent address','address']];
+  const baseOffice=officeProfile;officeProfile=()=>{const i=profileIndex,p=D.profiles[i];if(i===6)return baseOffice();const when=p.tenantUpdated?new Date(p.tenantUpdated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'';
+   const link=panel('Tenant profile link',(p.linkKey?`<div class="toolbar"><input id="mvLinkBox" readonly style="flex:1;min-width:260px" value="${esc(linkOf(p))}"><button class="primary" onclick="mvLinkCopy()">Copy link</button><button onclick="mvLink(${i})">New link</button><span id="mvLinkSay" class="good"></span></div>`:`<div class="toolbar"><button class="primary" onclick="mvLink(${i})">Create tenant link</button></div>`)
+    +`<small>Send this link only to this tenant. They fill in and update their own details without a login; rent, deposit and dates stay with the office. ${when?'<b class="good">Last updated by the tenant: '+esc(when)+'</b>':'The tenant has not filled it in yet.'}</small>`);
+   const extra=panel('Contact, emergency & address',grid(more.map(x=>x[0]),[more.map(([l,k,t])=>field(`profiles.${i}.${k}`,p[k]??'',t||'text'))]));
+   const tmp=document.createElement('div');tmp.innerHTML=baseOffice();const first=tmp.querySelector('section');first?first.insertAdjacentHTML('beforebegin',link):tmp.insertAdjacentHTML('beforeend',link);tmp.insertAdjacentHTML('beforeend',extra);return tmp.innerHTML};
+  draw();
+ }
  function tenant(html,frame){
   const vendors=(window.mvVendorRows?.()||[]).map(r=>({alias:r.alias,parent:r.parent,active:r.active}));
   return boot(html.replaceAll('window.frameElement','mvFrame').replaceAll('window.parent.','mvHost.')
     .replace('localStorage.getItem(key)','mvHost.stored').replace('localStorage.setItem(key,JSON.stringify(D))','mvHost.store(D)')
     // Live records start blank: the module's sample tenants, readings, payments and expenses stay in the demo only.
     .replace('||seed()}catch(e){D=seed()}','||mvStart()}catch(e){D=mvStart()}')
-    .replace('<div class="notice">','<div class="notice" style="display:none">'),
+    .replace('<div class="notice">','<div class="notice" style="display:none">')
+    .replace('<\/script></html>',()=>'<\/script><script>('+mvTenantExtras+')()<\/script></html>'),
    'const mvBoot='+json({role:frame.dataset.role,flat:frame.dataset.flat,stored:D.tenant360?JSON.stringify(D.demoMode?D.tenant360:mvTenantClean(D.tenant360)):null,demo:D.demoMode===true,vendors,root:root()})
    +';const mvTenantClean='+mvTenantClean+';const mvStart=()=>{const d=seed();if(mvBoot.demo)return d;d.payments.forEach(p=>p.utr="DEMO0");d.expenses=[];return mvTenantClean(d,true)}'
-   +';const mvPost=(kind,v)=>parent.postMessage({kind,...v},"*");const mvHost={stored:mvBoot.stored,store:value=>mvPost("mvTenantSave",{value}),scrollTo:()=>mvPost("mvScrollTop"),mvVendorRows:()=>mvBoot.vendors,mvOpenVendor:mvBoot.root?()=>mvPost("mvOpenVendor"):null};const mvFrame={dataset:{role:mvBoot.role,flat:mvBoot.flat},style:{set height(v){mvPost("mvFrameHeight",{height:parseFloat(v)})}}};');
+   +';const mvPost=(kind,v)=>parent.postMessage({kind,...v},"*");const mvHost={stored:mvBoot.stored,store:value=>mvPost("mvTenantSave",{value}),scrollTo:()=>mvPost("mvScrollTop"),mvVendorRows:()=>mvBoot.vendors,mvOpenVendor:null};const mvFrame={dataset:{role:mvBoot.role,flat:mvBoot.flat},style:{set height(v){mvPost("mvFrameHeight",{height:parseFloat(v)})}}};');
  }
  Object.defineProperty(HTMLIFrameElement.prototype,'srcdoc',{configurable:true,enumerable:true,
   get(){return srcdoc.get.call(this)},
@@ -1482,7 +1665,7 @@ window.addEventListener('message',e=>{
    if(form){for(const b of form.querySelectorAll('button'))b.disabled=false;form.querySelector('.primary').textContent='Save admission'}
    return alert(result.error)
  }
- const s={...fields,id:result.id,Enrolment:result.enrolment,Course:result.course,Joining:result.joining,'Course duration':result.months,'Mandatory months':result.months,'Complementary months':0,'Validity months':result.months,Fee:0,Status:'active',education:[],previous:[],family:[{Relationship:'Father'},{Relationship:'Mother'}],addresses:[{Type:'Permanent'},{Type:'Current'}],references:[],gaps:[],history:[],pg:{},'Training mode':'hybrid'}
+ const s={...fields,id:result.id,Enrolment:result.enrolment,Course:result.course,Joining:result.joining,'Course duration':result.months,'Mandatory months':result.months,'Complementary months':0,'Validity months':result.months,Fee:Number(result.fee)||0,Status:'active',education:[],previous:[],family:[{Relationship:'Father'},{Relationship:'Mother'}],addresses:[{Type:'Permanent'},{Type:'Current'}],references:[],gaps:[],history:[],pg:{},'Training mode':'hybrid'}
  if(fields.leadId){
   const lead=D.leads.find(x=>x.id===fields.leadId)
   if(lead){

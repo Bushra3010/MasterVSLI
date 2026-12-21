@@ -9,6 +9,7 @@ import { docFileName } from "@/lib/types";
 import type { Store } from "@/lib/store/types";
 import type { Session } from "@/lib/session";
 import type { Row } from "./model";
+import { termsUploads } from "./terms";
 import { uuidPattern } from "./profile-sync";
 
 const templates: Record<string, string> = {
@@ -22,7 +23,7 @@ const templates: Record<string, string> = {
   "Training Completion": "training_certificate",
   "Experience Letter": "experience_letter",
 };
-function decode(data: string, name: string, photo: boolean) {
+export function decode(data: string, name: string, photo: boolean) {
   const match = /^data:([\w.+/-]+);base64,([a-z0-9+/]+=*)$/i.exec(data);
   if (
     !match ||
@@ -90,6 +91,7 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
     }
   }
   d.portalItems = [...portal.values()];
+  const postedTerms: Row[] = d.termsImages || [];
   const issued = new Set(d.certificates.map((x: Row) => x.id));
   const existingMedia = new Set<string>(
     [...(d.basicVideos || []), ...(d.basicHistory || [])]
@@ -103,6 +105,9 @@ export async function loadFiles(db: Store, user: Session, d: Row) {
         input,
         user.role === "admin" || user.role === "super_admin",
       );
+    const terms = termsUploads(postedTerms, input.termsImages || [], user.name);
+    input.termsImages = terms.list;
+    uploads.push(...terms.uploads);
     const owners = new Map<string, Row>(
       input.students.map((s: Row) => [s.id, s]),
     );
