@@ -118,6 +118,25 @@ export async function teamviewerDevices() {
   return ((await tv("/devices", token)) as { devices?: { remotecontrol_id?: string; alias?: string; online_state?: string }[] }).devices ?? [];
 }
 
+/** One connection made from the company's own TeamViewer account (what the API reports on a Premium licence). */
+export type TvConnection = { id: string; username?: string; deviceid?: string; devicename?: string; start_date?: string; end_date?: string };
+/** Connections made from the company's TeamViewer account in a period. Students' own accounts are not part of this report. */
+export async function teamviewerConnections(from: string, to: string) {
+  const token = (await integrationSettings()).teamviewer_token;
+  if (!token) throw new Error("TeamViewer is not connected yet.");
+  const out: TvConnection[] = [];
+  let offset = "", more = false;
+  for (let i = 0; i < 5; i++) {
+    const q = new URLSearchParams({ from_date: from, to_date: to, ...(offset ? { offset_id: offset } : {}) });
+    const j = (await tv(`/reports/connections?${q}`, token)) as { records?: TvConnection[]; records_remaining?: number; next_offset?: string };
+    out.push(...(j.records ?? []));
+    more = Number(j.records_remaining ?? 0) > 0;
+    if (!more || !j.next_offset || j.next_offset === offset) break;
+    offset = j.next_offset;
+  }
+  return { records: out, more };
+}
+
 // ---------------------------------------------------------------- Lab PCs (TeamViewer log on each PC)
 /**
  * Lab PCs are shared: any student may connect to any free PC from their own laptop's TeamViewer. TeamViewer's

@@ -2,7 +2,7 @@ import "server-only";
 import { istDate } from "../format";
 import type { Store } from "../store/types";
 import type { AccessRow, LabSystem, Student } from "../types";
-import { labPcReports, punchLog, teamviewerDevices, zoomMatcher } from "./attendance-import";
+import { labPcReports, punchLog, teamviewerConnections, teamviewerDevices, zoomMatcher } from "./attendance-import";
 import { listRegistrants, zoom, zoomConfig } from "./zoom-registrants";
 
 /**
@@ -123,8 +123,13 @@ export async function teamviewerConnected(db: Store, days: number, files: string
   }
   // Students whose TeamViewer ID is saved but who have not connected in this period still appear, so nobody is missed.
   for (const [id, sid] of owner) if (!rows.has(id)) add(id, { ref: id, student_id: sid, place: "" });
-  const devices = await teamviewerDevices().catch(() => null);
-  return { rows: finish(rows, students), reporting: [...reports.values()].filter((r) => r.at >= since).length, pcs: codes.size, devices };
+  const [devices, account] = await Promise.all([
+    teamviewerDevices().catch(() => null),
+    teamviewerConnections(since, new Date().toISOString())
+      .then((r) => ({ ...r, error: "" }))
+      .catch((e) => ({ records: [], more: false, error: e instanceof Error ? e.message : String(e) })),
+  ]);
+  return { account, rows: finish(rows, students), reporting: [...reports.values()].filter((r) => r.at >= since).length, pcs: codes.size, devices };
 }
 
 /** Biometric: every card number that punched (OnTime, eSSL machine or the office bridge). */

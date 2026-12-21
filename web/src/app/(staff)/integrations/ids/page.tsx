@@ -39,6 +39,7 @@ export default async function ConnectedIds({ searchParams }: { searchParams: Pro
   let rows: ConnectedRow[] = [];
   let note = "";
   let problem = "";
+  let tv: Awaited<ReturnType<typeof teamviewerConnected>> | null = null;
   try {
     if (tab === "zoom") {
       const z = await zoomConnected(db, days);
@@ -47,6 +48,7 @@ export default async function ConnectedIds({ searchParams }: { searchParams: Pro
       if (!z.connected) problem = "Zoom is not connected. Add the Zoom details in Settings.";
     } else if (tab === "teamviewer") {
       const t = await teamviewerConnected(db, days, (await listFolder("settings/lab-pcs")).map((f) => f.name));
+      tv = t;
       rows = t.rows;
       note = `${t.reporting} of ${t.pcs} lab PCs sent a report in this period${t.devices ? ` · TeamViewer account shows ${t.devices.length} devices` : ""}`;
       if (!t.reporting) problem = "No lab PC has sent its TeamViewer log yet. Run the setup line from Settings on each lab PC (PowerShell as Administrator); IDs appear here within 10 minutes.";
@@ -115,6 +117,31 @@ export default async function ConnectedIds({ searchParams }: { searchParams: Pro
           </table>
         </div>
       </Card>
+      {tv && <Card title="Lab PCs in the TeamViewer account">
+        {!tv.devices ? <p className="text-[#9a3412]">Could not read the device list. Check the script token in Settings.</p> :
+          <div className="overflow-x-auto"><table className="table whitespace-nowrap">
+            <thead><tr>{["#", "Lab PC", "TeamViewer ID", "Now"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{tv.devices.map((d, i) => <tr key={i}>
+              <td>{i + 1}</td><td>{d.alias || "—"}</td><td className="font-mono">{(d.remotecontrol_id ?? "").replace(/\D/g, "") || "—"}</td>
+              <td><Badge tone={d.online_state === "Online" ? "green" : "slate"}>{d.online_state || "Unknown"}</Badge></td>
+            </tr>)}</tbody>
+          </table></div>}
+      </Card>}
+      {tv && <Card title="Connections made from the MasterVLSI TeamViewer account">
+        <p className="mb-3">Read from TeamViewer. This report covers only the company&apos;s own account. Students who connect from their own TeamViewer appear in the list above, from the lab PC logs.</p>
+        {tv.account.error ? <p className="break-words text-[#9a3412]">TeamViewer did not give this report: {tv.account.error.slice(0, 250)}</p> :
+          <div className="overflow-x-auto"><table className="table whitespace-nowrap">
+            <thead><tr>{["#", "Account", "Connected to", "TeamViewer ID", "Start", "End"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {tv.account.records.map((c, i) => <tr key={c.id || i}>
+                <td>{i + 1}</td><td>{c.username || "—"}</td><td>{c.devicename || "—"}</td><td className="font-mono">{(c.deviceid ?? "").replace(/^[dr]/, "") || "—"}</td>
+                <td>{when(c.start_date ?? "")}</td><td>{when(c.end_date ?? "")}</td>
+              </tr>)}
+              {!tv.account.records.length && <tr><td colSpan={6} className="py-6 text-center text-slate-500">No connections from this account in this period.</td></tr>}
+            </tbody>
+          </table></div>}
+        {tv.account.more && <p className="mt-2">Only the first {tv.account.records.length} are shown. Choose a shorter period to see the rest.</p>}
+      </Card>}
       <p className="text-slate-500">
         Zoom is read live from Zoom. TeamViewer IDs come from each lab PC&apos;s log (kept 30 days). Biometric punches are listed from the day this page went live (20 Dec 2026) onward.
         &quot;Not linked&quot; means the ERP could not tell which student it is: link it once and its entries are counted for that student from then on (lab PCs resend the last 3 days, so those are counted too).
