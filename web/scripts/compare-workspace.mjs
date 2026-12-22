@@ -69,6 +69,8 @@ compare(
     // Shown only while the live college list is empty.
     '<input name="Name" aria-label="College name" placeholder="College name" maxlength="150" required>',
     '<input name="City" aria-label="City" placeholder="City" maxlength="80">',
+    // Sample file and bulk upload on every list
+    `<input type=file accept=".xlsx,.csv" hidden onchange="mvBulkFile('+JSON.stringify(n).replace(/"/g,'&quot;')+',this)">`,
     // Details sent to a company's HR, chosen per drive
     `<input type="checkbox" name="part" value="'+E(k)+'" '+(hide.includes(k)?'':'checked')+'>`,
     '<select name="upto">',
@@ -136,6 +138,9 @@ compare(
     "function mvSheetFile(",
     // Resume library with lock; profile photo in the circle
     "function library(",
+    "function csvRows(",
+    "function ensure(",
+    "function xlsxRows(",
     "function small(",
     "function mvValidityGrid(",
     "function table(",

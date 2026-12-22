@@ -275,16 +275,25 @@ export async function workspace(links = true) {
         ),
       };
     }),
-    dailyAttendance: attendance
-      .filter((a) => a.student_id === s.id)
-      .map((a) => ({
-        Date: a.session_date,
-        Source: a.source,
-        In: a.check_in,
-        Out: a.check_out,
-        Hours: (a.duration_minutes ?? 0) / 60,
+    // One row per day and source, from the first in to the last out.
+    dailyAttendance: [
+      ...Map.groupBy(
+        attendance.filter((a) => a.student_id === s.id),
+        (a) => a.session_date + "|" + a.source,
+      ).values(),
+    ].map((day) => {
+      const ins = day.map((a) => a.check_in).filter(Boolean).sort();
+      const outs = day.map((a) => a.check_out).filter(Boolean).sort();
+      return {
+        Date: day[0].session_date,
+        Source: day[0].source,
+        In: ins[0] ?? null,
+        Out: outs.length === day.length ? outs[outs.length - 1] : null,
+        Hours: day.reduce((n, a) => n + (a.duration_minutes ?? 0), 0) / 60,
+        Sessions: day.length,
         Status: "Present",
-      })),
+      };
+    }),
   }));
   d.masters.Course = [
     ...new Set([...courses.map((c) => c.name), ...(d.masters.Course || [])]),

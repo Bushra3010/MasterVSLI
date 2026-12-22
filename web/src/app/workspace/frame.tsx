@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { signOut } from "../auth-actions";
 import { workspaceModule } from "@/lib/workspace-menu";
 import { COUNTRY_CODES } from "@/lib/phone";
-import { admit, setFee } from "./admission";
+import { admit, bulkAdmit, setFee } from "./admission";
 import { changeCourse } from "./courses";
 import { merge } from "./merge";
 import { changeResume } from "./resumes";
@@ -220,6 +220,23 @@ export default function Frame({
             if (!failed && !saving) setNotice("");
             admitting = false;
           });
+      }
+      if (msg?.kind === "bulkStudents" && role !== "Student" && !admitting) {
+        const reply = (result: object) =>
+          frame.contentWindow?.postMessage({ kind: "bulkStudentsResult", ...result }, "*");
+        if (saving || failed || pending)
+          return reply({ error: "Finish saving the current changes first." });
+        admitting = true;
+        void bulkAdmit(Array.isArray(msg.rows) ? msg.rows : [])
+          .then(reply)
+          .catch(() => reply({ error: "The upload stopped. Check the student list before uploading again." }))
+          .finally(() => (admitting = false));
+        return;
+      }
+      // New students are read from the server, so the page opens again once nothing is waiting to be saved.
+      if (msg?.kind === "reload" && role !== "Student") {
+        if (!saving && !pending && !failed) window.location.reload();
+        return;
       }
       if (msg?.kind === "resume") {
         const reply = (result: object) =>

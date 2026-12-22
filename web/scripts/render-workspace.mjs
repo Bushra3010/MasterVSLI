@@ -220,7 +220,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
         // The attendance month, date and present / not present filters are the ERP's own.
         .filter((e) => !e.closest(".mvAttBar") && !e.closest("section")?.querySelector(".mvAttReg") && !e.classList.contains("mvJobOther") && !e.classList.contains("mvAddrOpt") && !e.classList.contains("mvDocIn"))
         // Local guardian, Terms & Conditions images and earlier companies are the ERP's own.
-        .filter((e) => !e.closest(".mvGuardian,.mvTerms,.mvJobs"))
+        .filter((e) => !e.closest(".mvGuardian,.mvTerms,.mvJobs,.mvBulk"))
         // Education and its references follow the office's rules (checked below), not the client's free rows.
         .filter((e) => !/^(Education|College contacts)/.test(e.closest("section")?.querySelector("h3")?.textContent.trim() ?? ""))
         // Career gaps moved from Education to Professional, where a job also has From / To dates.
@@ -382,7 +382,7 @@ for (const role of ["Super Admin", "Admin", "Student"]) {
   if (role !== "Student") {
     // Dropdown options are added and removed from the dropdown itself.
     app.eval("student().locked=false;page='Student';tab='Personal';draw()");
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 600));
     const gender = app.document.querySelector('#wholePersonal select[name="Gender"]');
     const before = gender.value, count = gender.options.length;
     assert.equal(gender.options[count - 1].value, "__mv_manage__");

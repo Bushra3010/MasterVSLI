@@ -46,7 +46,15 @@ export function buildReport(
   // Never ship participant emails, meeting UUIDs or raw API payloads to the browser.
   function identity(id: string | null, email: string, name: string) {
     const student = id ? names.get(id) : undefined;
-    const ref = id || (email ? "email:" + email : "unknown:" + ids.size);
+    // Without an email, the same display name on the same day is the same person rejoining.
+    const plainName = name.trim().toLowerCase().replace(/\s+/g, " ");
+    const ref =
+      id ||
+      (email
+        ? "email:" + email
+        : plainName && !plainName.includes("@")
+          ? "name:" + plainName
+          : "unknown:" + ids.size);
     if (!ids.has(ref)) ids.set(ref, String(ids.size + 1));
     return {
       key: ids.get(ref)!,
@@ -81,11 +89,15 @@ export function buildReport(
       });
     }
   }
+  const liveStudents = new Set([...replaced].map((k) => k.split("|")[0]));
   for (const r of records) {
     const source = sources.find((s) => s.toLowerCase() === r.source);
+    // A student already shown from today's Zoom report is not listed again from the ERP copy.
     if (
       !source ||
-      (source === "Zoom" && replaced.has(r.student_id + "|" + r.external_ref))
+      (source === "Zoom" &&
+        (replaced.has(r.student_id + "|" + r.external_ref) ||
+          liveStudents.has(r.student_id)))
     )
       continue;
     rows.push({
@@ -155,10 +167,8 @@ export function csvCell(value: string) {
 export function dailyAttendance(rows: Entry[]) {
   const groups = new Map<string, Entry[]>();
   rows.forEach((r, i) => {
-    const key =
-      r.source === "Zoom" && r.status === "Present"
-        ? "zoom:" + r.key
-        : String(i);
+    // One row per person and source for the day: first in, last out, connected time.
+    const key = r.status === "Present" ? r.source + ":" + r.key : String(i);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(r);
   });

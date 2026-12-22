@@ -104,3 +104,16 @@ test("Zoom reconnects preserve each login and sum connected time only", () => {
     3,
   );
 });
+test("a person appears once a day per source", () => {
+  const p = (name, join) => ({ name, user_email: "", join_time: "2026-12-16T" + join + "Z", duration: 60 });
+  const r = buildReport([], [], { ...zoom, sessions: [{ uuid: "u", start, participants: [p("Ravi K", "01:00:00"), p("ravi  k", "02:00:00"), p("Asha", "01:00:00")] }] }, () => null);
+  assert.equal(dailyAttendance(r.rows).length, 2);
+  const tv = (h) => ({ student_id: "1", source: "teamviewer", check_in: "2026-12-16T0" + h + ":00:00Z", check_out: "2026-12-16T0" + h + ":30:00Z", duration_minutes: 30 });
+  const day = dailyAttendance(buildReport([tv(1), tv(3)], students, null, match).rows);
+  assert.equal(day.length, 1);
+  assert.equal(duration(day[0].seconds), "01:00:00");
+  assert.equal(day[0].sessions.length, 2);
+  // The ERP copy of a Zoom class is not listed beside today's Zoom report.
+  const again = buildReport([{ ...row, external_ref: "other" }], students, zoom, match);
+  assert.equal(again.rows.filter((x) => x.status === "Present").length, 1);
+});

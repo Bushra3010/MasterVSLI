@@ -125,7 +125,7 @@ export function Report({
     duration(r.seconds),
     r.status,
     r.origin,
-    r.source === "Zoom" && r.status === "Present"
+    r.status === "Present" && r.sessions.length > 1
       ? r.sessions
           .map(
             (s, i) =>
@@ -327,12 +327,12 @@ export function Report({
         </section>
       )}
       <p className="mb-3 text-xs leading-5">
-        Zoom shows first login, last logout and total connected time per person.
+        Each person appears once per source: first login, last logout and total connected time.
         Gaps are excluded and overlapping sessions count once. Incomplete totals
         show a dash. Each login and logout is listed in the last column. *{" "}
         {warning} A dash means absence cannot be confirmed. In and out count
         populated time fields. Biometric rows show first and last punches per
-        day and device. TeamViewer rows may combine multiple connections. Device
+        day and device. Each TeamViewer connection is listed in the last column. Device
         status is current. {batch && "Summary limited to " + batchName + "."}
       </p>
       <section className="rounded-xl border border-line bg-white p-4">

@@ -83,3 +83,25 @@ export async function setFee(id: string, amount: number) {
   await (await getRepo()).updateStudent(id, { total_fee: Math.round(fee) });
   return { id, fee: Math.round(fee) };
 }
+
+/** Bulk upload of students: each row goes through the same admission checks as the form. */
+export async function bulkAdmit(rows: Record<string, string>[]) {
+  await requireStaff();
+  if (!Array.isArray(rows) || rows.length > 300)
+    return { added: 0, errors: ["Upload at most 300 students at a time."] };
+  const errors: string[] = [];
+  let added = 0;
+  for (const [i, raw] of rows.entries()) {
+    const row = Object.fromEntries(
+      Object.entries(raw ?? {}).map(([k, v]) => [k, String(v ?? "").trim().slice(0, 200)]),
+    );
+    try {
+      const r = await admit(row);
+      if ("error" in r) errors.push(`Row ${i + 2}: ${r.error}`);
+      else added++;
+    } catch (e) {
+      errors.push(`Row ${i + 2}: ${String((e as Error)?.message ?? e).slice(0, 120)}`);
+    }
+  }
+  return { added, errors: errors.slice(0, 50) };
+}
