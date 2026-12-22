@@ -192,7 +192,8 @@ export async function recordLabLog(db: Store, pc: { name: string; log_found?: bo
   const tvId = digits(pc.teamviewer_id);
   const sys = systems.find((s) => tvId && digits(s.teamviewer_id) === tvId) ?? systems.find((s) => lc(s.code) === lc(pc.name));
   const ref = sys?.code ?? pc.name.toUpperCase();
-  const offset = pc.utc_offset_minutes ?? 330;
+  // The lab is in India: a PC reporting UTC has its time zone set wrongly and its log is in Indian time.
+  const offset = pc.utc_offset_minutes || 330;
   const since = Date.now() - days * 864e5;
   const { match, nameOf } = await teamviewerIdMatcher(db);
   const rows: Session[] = [];

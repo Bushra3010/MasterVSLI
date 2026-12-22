@@ -117,3 +117,8 @@ test("a person appears once a day per source", () => {
   const again = buildReport([{ ...row, external_ref: "other" }], students, zoom, match);
   assert.equal(again.rows.filter((x) => x.status === "Present").length, 1);
 });
+test("an unlinked person joining from two Zoom accounts is one row", () => {
+  const p = (user_email, join) => ({ name: "Jyoti Kumari", user_email, join_time: "2026-12-17T01:" + join + ":00Z", duration: 60 });
+  const r = buildReport([], [], { ...zoom, roster: [], sessions: [{ uuid: "u", start, participants: [p("j1@x.com", "06"), p("j2@x.com", "07")] }] }, () => null);
+  assert.equal(dailyAttendance(r.rows).length, 1);
+});

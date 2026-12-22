@@ -46,14 +46,14 @@ export function buildReport(
   // Never ship participant emails, meeting UUIDs or raw API payloads to the browser.
   function identity(id: string | null, email: string, name: string) {
     const student = id ? names.get(id) : undefined;
-    // Without an email, the same display name on the same day is the same person rejoining.
     const plainName = name.trim().toLowerCase().replace(/\s+/g, " ");
+    // Someone not linked to a student may join from two Zoom accounts under the same name.
     const ref =
       id ||
-      (email
-        ? "email:" + email
-        : plainName && !plainName.includes("@")
-          ? "name:" + plainName
+      (plainName && !plainName.includes("@")
+        ? "name:" + plainName
+        : email
+          ? "email:" + email
           : "unknown:" + ids.size);
     if (!ids.has(ref)) ids.set(ref, String(ids.size + 1));
     return {

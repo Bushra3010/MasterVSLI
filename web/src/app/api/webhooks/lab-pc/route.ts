@@ -21,8 +21,21 @@ const Body = z.object({
   pc: z.string().trim().min(1).max(80),
   teamviewer_id: z.coerce.string().max(40).optional(),
   utc_offset_minutes: z.coerce.number().int().min(-900).max(900).optional(),
+  local_time: z.string().max(40).optional(),
   sessions: z.array(Line).max(5000).default([]),
 });
+
+/**
+ * The PC's clock compared with the real time gives the offset its TeamViewer log is written in, even when the PC's
+ * time zone is set wrongly (for example UTC on a clock showing Indian time).
+ */
+function clockOffset(local?: string) {
+  const m = local?.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+  if (!m) return undefined;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  const minutes = Math.round((wall - Date.now()) / 60000 / 15) * 15;
+  return Math.abs(minutes) <= 900 ? minutes : undefined;
+}
 
 export async function POST(req: Request) {
   const repo = getServiceRepo();
@@ -34,6 +47,6 @@ export async function POST(req: Request) {
   const { recordLabLog } = await import("@/lib/integrations/attendance-import");
   const { getServiceStore } = await import("@/lib/session");
   const b = parsed.data;
-  const r = await recordLabLog(getServiceStore(), { name: b.pc, log_found: b.log_found, teamviewer_id: b.teamviewer_id, utc_offset_minutes: b.utc_offset_minutes }, b.sessions);
+  const r = await recordLabLog(getServiceStore(), { name: b.pc, log_found: b.log_found, teamviewer_id: b.teamviewer_id, utc_offset_minutes: clockOffset(b.local_time) ?? b.utc_offset_minutes }, b.sessions);
   return NextResponse.json({ system: r.system, sessions: r.sessions, saved: r.saved, blocked: r.blocked, not_linked: r.unknown.length });
 }

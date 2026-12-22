@@ -26,7 +26,7 @@ foreach ($f in $files) {
   }
 }
 $offset = [int][TimeZoneInfo]::Local.GetUtcOffset((Get-Date)).TotalMinutes
-$body = @{ pc = $env:COMPUTERNAME; log_found = (@($files).Count -gt 0); teamviewer_id = $tvid; utc_offset_minutes = $offset; sessions = @($sessions) } | ConvertTo-Json -Depth 4 -Compress
+$body = @{ pc = $env:COMPUTERNAME; log_found = (@($files).Count -gt 0); teamviewer_id = $tvid; utc_offset_minutes = $offset; local_time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); sessions = @($sessions) } | ConvertTo-Json -Depth 4 -Compress
 try {
   $r = Invoke-RestMethod -Uri "$ERP/api/webhooks/lab-pc" -Method Post -Headers @{ 'x-api-key' = $KEY } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
   "$(Get-Date -Format s)  OK  lab system: $($r.system)  sessions: $($r.sessions)  saved: $($r.saved)  not linked: $($r.not_linked)" | Set-Content -Path "$dir\last-run.txt"
