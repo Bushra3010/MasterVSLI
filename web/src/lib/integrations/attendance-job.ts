@@ -18,6 +18,8 @@ export async function syncAttendance(job: Job) {
   const result = await importZoomAttendance(getServiceStore(), job === "manual" ? 7 : 3)
     .catch((e: unknown) => ({ error: e instanceof Error ? e.message.slice(0, 220) : "Zoom import failed" }));
   await putFile(path(job), new File([JSON.stringify({ at, ...result })], "attendance.json", { type: "application/json" }), { upsert: true });
+  // Punches whose number was given to a student later now count for that student.
+  await import("./punches").then((m) => m.relinkPunches(getServiceStore())).catch(() => null);
   await recordZoomSync(job === "scheduled" ? "10-minute job" : "Attendance only", { skipped: "Separate" }, result);
   return result;
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { istDate } from "../format";
 import type { Store } from "../store/types";
 import type { AccessRow, LabSystem, Student } from "../types";
-import { labPcReports, punchLog, teamviewerConnections, teamviewerDevices, zoomMatcher } from "./attendance-import";
+import { labPcReports, biometricMatcher, punchLog, teamviewerConnections, teamviewerDevices, zoomMatcher } from "./attendance-import";
 import { listRegistrants, zoom, zoomConfig } from "./zoom-registrants";
 
 /**
@@ -136,13 +136,15 @@ export async function teamviewerConnected(db: Store, days: number, files: string
 export async function biometricConnected(db: Store, days: number) {
   const students = await db.select<Student>("students");
   const punches = await punchLog(days);
+  // A number given to a student after the punch shows as linked.
+  const match = await biometricMatcher(db);
   const { rows, add } = bucket();
   const byDay = new Map<string, { first: string; last: string }>();
   for (const p of punches) {
     const k = lc(p.code) + "|" + istDate(p.at), d = byDay.get(k);
     byDay.set(k, { first: !d || p.at < d.first ? p.at : d.first, last: !d || p.at > d.last ? p.at : d.last });
   }
-  for (const p of punches) add(lc(p.code), { ref: p.code, name: p.name, student_id: p.student_id, at: p.at, place: p.device });
+  for (const p of punches) add(lc(p.code), { ref: p.code, name: p.name, student_id: match(p.code) ?? p.student_id, at: p.at, place: p.device });
   // Time in office = first to last punch of each day.
   for (const [k, d] of byDay) {
     const r = rows.get(k.split("|")[0]);

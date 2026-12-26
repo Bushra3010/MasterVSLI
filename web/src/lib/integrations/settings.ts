@@ -15,6 +15,9 @@ export interface IntegrationSettings {
   teamviewer_token?: string;
   /** Key the lab PC tool sends with each PC's TeamViewer connection log (Settings → TeamViewer → Create key). */
   lab_pc_key?: string;
+  /** SHA-256 of the token the institute's attendance software sends with punches. The token itself is never stored. */
+  punch_token_hash?: string;
+  punch_token_at?: string;
   /** Serial numbers of the biometric machines allowed to push punches (comma-separated). Empty = any device with the key. */
   biometric_devices?: string;
   /** OnTime Employee Manager attendance API address (processed or raw-punch endpoint). Empty = the standard address. */
@@ -111,6 +114,18 @@ export async function recordIntegrationStatus(patch: StatusPatch) {
   const current = await readJson<StatusPatch>(STATUS_PATH);
   await putFile(STATUS_PATH, json({ ...current, ...patch }, "integrations-status.json"), { upsert: true });
   cache = null;
+}
+
+/** Creates (or replaces) the punch token. Only its hash is kept, so it is shown once; the old token stops at once. */
+export async function newPunchToken(by: string) {
+  const current = withoutStatus(await readJson<IntegrationSettings>(PATH));
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const punch_token_hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await putFile(PATH, json({ ...current, punch_token_hash, punch_token_at: new Date().toISOString(), updated_at: new Date().toISOString(), updated_by: by }, "integrations.json"), { upsert: true });
+  cache = null;
+  return token;
 }
 
 /** Creates (or replaces) the key the lab PC tool uses; PCs set up with an old key stop sending until set up again. */

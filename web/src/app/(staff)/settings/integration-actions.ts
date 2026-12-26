@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { importZoomAttendance, labPcReports, teamviewerDevices, teamviewerPing } from "@/lib/integrations/attendance-import";
-import { newLabPcKey, saveIntegrationSettings } from "@/lib/integrations/settings";
+import { newLabPcKey, newPunchToken, saveIntegrationSettings } from "@/lib/integrations/settings";
 import { syncRegistrants, zoomConfig } from "@/lib/integrations/zoom-registrants";
 import { lookupMeetingTopic, recordZoomSync, runZoomCheck } from "@/lib/integrations/zoom-check";
 import { getServiceRepo } from "@/lib/server";
@@ -108,4 +108,18 @@ export async function newLabPcKeyAction() {
   }
   revalidatePath("/settings");
   back("saved", "Lab PC key created. Now run the setup line on each lab PC.");
+}
+
+export type PunchTokenResult = { token?: string; error?: string };
+/** Creates the token the institute's attendance software sends with punches. It is returned once; only its hash is saved. */
+export async function newPunchTokenAction(): Promise<PunchTokenResult> {
+  const s = await requireStaff();
+  if (!isAdmin(s)) return { error: "Only admins can create the punch token." };
+  try {
+    const token = await newPunchToken(s.name ?? s.email ?? "admin");
+    revalidatePath("/settings");
+    return { token };
+  } catch (e) {
+    return { error: `Could not create the token: ${why(e)}` };
+  }
 }

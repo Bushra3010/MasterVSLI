@@ -56,7 +56,7 @@ export default async function ConnectedIds({ searchParams }: { searchParams: Pro
       const b = await biometricConnected(db, days);
       rows = b.rows;
       note = `${b.punches} punch(es) in this period`;
-      if (!b.punches) problem = "No punches received yet. Punches appear here as soon as OnTime, the office bridge or the eSSL machine sends them (OnTime needs the static-IP access first).";
+      if (!b.punches) problem = "No punches received yet. Punches appear here within a minute once the attendance software at the institute is connected (Settings → Biometric: address and token).";
     }
   } catch (e) {
     problem = `Could not read ${TABS[tab]}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);

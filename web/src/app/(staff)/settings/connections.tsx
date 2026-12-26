@@ -6,12 +6,15 @@ import { fromCloudflare, integrationSettings } from "@/lib/integrations/settings
 import { istDateTime } from "@/lib/format";
 import { newLabPcKeyAction, ontimeNowAction, saveIntegrationsAction, syncNowAction, testZoomAction } from "./integration-actions";
 import { ONTIME_DEFAULT_URL } from "@/lib/integrations/ontime";
+import { punchStatus, punchWarning } from "@/lib/integrations/punches";
+import { PunchToken } from "./punch-token";
 
 const step = "list-decimal space-y-1 pl-5 text-[12px] text-[#475569]";
 
 /** Admin: connect Zoom (class approvals + attendance), TeamViewer (lab-system attendance) and biometric machines. */
 export async function Connections() {
-  const [s, devices, h] = await Promise.all([integrationSettings(), seenDevices(), headers()]);
+  const [s, devices, h, punches] = await Promise.all([integrationSettings(), seenDevices(), headers(), punchStatus().catch(() => ({}) as Awaited<ReturnType<typeof punchStatus>>)]);
+  const punchWarn = punchWarning(punches);
   const cf = fromCloudflare();
   const host = h.get("host") ?? "your-erp-domain";
   const url = `https://${host}`;
@@ -146,6 +149,20 @@ export async function Connections() {
           {cf.length > 0 && <p className="text-[11px] text-muted">Greyed boxes are set on the Cloudflare server and can only be changed there.</p>}
           <FormActions><button className="btn-primary">Save connections</button></FormActions>
         </form>
+        <FormGroup title={<span className="flex items-center gap-2">Biometric — attendance software at the institute {s.punch_token_hash ? <Badge tone="green">Token created</Badge> : <Badge tone="amber">No token yet</Badge>}</span>}>
+          <ol className={step}>
+            <li>The attendance software at the institute sends new punches to the ERP every minute. The ERP never connects to the institute.</li>
+            <li>Address to type into the attendance software: <b className="select-all font-mono">{url}/api/webhooks/punches</b></li>
+            <li>Create the token below and type it into the attendance software yourself. It can only add punches; it cannot read, change or delete anything.</li>
+            <li>Download the <a className="underline" href={`/api/export/biometric-students?v=1`} download>student list (CSV)</a> and load it into the attendance software. Each student&apos;s biometric number is under the student&apos;s Access tab, and one number belongs to one student only.</li>
+          </ol>
+          <p className={`mt-2 rounded-[7px] px-3 py-2 text-xs ${punchWarn ? "bg-red-50 text-red-800" : "bg-slate-50 text-[#334155]"}`}>
+            {punches.received_at
+              ? <><b>Last punch received at</b> {istDateTime(punches.received_at)} · latest punch time {punches.last_punch} · {punches.total ?? 0} punches stored{punches.unmatched?.length ? <> · {punches.unmatched.length} day(s) have punches of numbers <a className="underline" href={`/integrations/ids?tab=biometric&show=no&days=30`}>not registered</a></> : null}{punchWarn ? <><br /><b>{punchWarn}</b></> : null}</>
+              : <>No punch received yet.</>}
+          </p>
+          <PunchToken exists={Boolean(s.punch_token_hash)} />
+        </FormGroup>
         <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           <form action={testZoomAction}><button className="btn-ghost border border-line" disabled={!zoomOn}>Test Zoom</button></form>
           <form action={syncNowAction.bind(null, "zoom")}><button className="btn-ghost border border-line" disabled={!zoomOn}>Run Zoom approvals + attendance now</button></form>

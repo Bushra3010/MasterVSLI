@@ -249,7 +249,7 @@ export type Punch = { device_id: string; user_code: string; timestamp: string; n
 /** Every punch is kept for 30 days in a per-day log, so the office can see all card numbers, linked or not. */
 export type PunchLogEntry = { code: string; name: string; at: string; device: string; student_id: string | null };
 const PUNCH_LOG = "settings/punch-log";
-async function logPunches(punches: Punch[], match: (code: string) => string | null) {
+export async function logPunches(punches: Punch[], match: (code: string) => string | null) {
   const byDay = new Map<string, Punch[]>();
   for (const p of punches) if (p.user_code && p.timestamp) byDay.set(istDate(p.timestamp), [...(byDay.get(istDate(p.timestamp)) ?? []), p]);
   for (const [day, list] of byDay) {

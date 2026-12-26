@@ -490,8 +490,16 @@ export function createRepo(db: Store) {
       if (keep.length) await db.insert<Education>("student_education", keep.map((r) => ({ ...r, student_id })));
     },
     async setExternalRefs(student_id: string, refs: Partial<Record<Channel, string | null>>) {
+      // A biometric number belongs to one student only.
+      const bio = refs.biometric?.trim().toLowerCase();
+      if (bio) {
+        const taken = (await db.select<AccessRow>("student_access", { eq: { channel: "biometric" } })).find((a) => a.student_id !== student_id && a.external_ref?.trim().toLowerCase() === bio);
+        if (taken) throw new Error("This biometric number is already given to another student.");
+      }
       for (const [channel, ref] of Object.entries(refs))
         await db.update<AccessRow>("student_access", { student_id, channel }, { external_ref: ref || null });
+      // Earlier punches of this number now count for this student.
+      if (bio) await import("./integrations/punches").then((m) => m.relinkPunches(db)).catch(() => null);
     },
 
     // ---- documents ----------------------------------------------------------
